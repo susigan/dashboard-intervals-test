@@ -10,6 +10,11 @@
 - A pasta local é um clone deste repositório. Para atualizá-la, rode `git pull`
   dentro dela. Não edite arquivos lá sem depois fazer commit/push para cá,
   senão a mudança fica só na máquina e os outros chats não a veem.
+- **Atualização automática da cópia local:** `scripts/atualizar_backup.ps1`
+  (agendado no Windows a cada 3 semanas) confere se a pasta está igual à `main`
+  do GitHub. Se estiver atrasada, pergunta ao usuário se quer atualizar; se ele
+  responder "Não", na verificação seguinte (3 semanas depois) atualiza sozinho.
+  Por isso: **mudanças só valem para o backup depois de entrarem na `main`.**
 
 ## Registro de mudanças (para outros chats saberem o que foi feito)
 

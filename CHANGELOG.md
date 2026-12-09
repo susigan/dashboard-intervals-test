@@ -4,6 +4,9 @@ Registro das mudanças no dashboard. Mais recente no topo.
 Formato: `AAAA-MM-DD — o que mudou (branch ou PR)`.
 
 ## 2026-12-09
+- Adicionado `scripts/atualizar_backup.ps1`: a cada 3 semanas confere se a cópia local
+  está igual à `main`; pergunta se quer atualizar e, se recusado, atualiza sozinho
+  na verificação seguinte. (claude/confident-hamilton-tyory4)
 - Adicionados `CLAUDE.md` (regras: este repositório é a fonte da verdade e o backup;
   cópia local em `C:\Users\user\Downloads\Dashboard-intervals-test`) e este `CHANGELOG.md`.
   (claude/confident-hamilton-tyory4)

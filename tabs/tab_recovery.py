@@ -66,7 +66,7 @@ BODY = """
 <div id="rcPuxa"></div>
 
 <h2 style="font-size:15px;margin-top:18px;">Fisiologia em repouso: HRV, FC e CV juntos</h2>
-<p class="mut" style="margin:0 0 6px;">Linha: média de 7 dias. Faixa: média de 60 dias ± 1 SD. Pontos laranja: HRV mais de 1,5 SD acima (atenção, não prontidão). Tira do topo: tendência dos últimos 14 dias. Triângulos: dias marcados como doente.</p>
+<p class="mut" style="margin:0 0 6px;">Linha: média de 7 dias. Faixa: média de 60 dias ± 1 SD. Pontos laranja: HRV mais de 1,5 SD acima (atenção, não prontidão). Tira do topo e fundo colorido dos gráficos: tendência de 14 dias (o CV tem fundo próprio, a leitura do CV com o nível do HRV). Triângulos: dias marcados como doente.</p>
 <div class="chartbox"><svg id="rcFis" role="img" aria-label="Tendência, HRV, FC de repouso, CV do HRV e HRV normalizado"></svg></div>
 <div id="rcLegFis" class="legend"></div>
 
@@ -1226,7 +1226,11 @@ function rc7Painel(){
   return '<span>'+rc7Esc(nome)+'</span><div class="cells" style="grid-template-columns:repeat('+H+',minmax(0,1fr))">'+cel.join('')+'</div>';
  };
  const tit=v=>v===1?'melhor que o habitual':v===-1?'pior que o habitual':v===0?'habitual':'sem resposta';
- let h=linha('Doente (1 = sim)', P.doente.map(d=>d===1?-1:0), v=>v===-1?'doente':'—');
+ let h='<span></span><div class="cells" style="grid-template-columns:repeat('+H+',minmax(0,1fr));height:auto">';
+ for(let i=i0;i<N;i++) h+='<span class="mut" style="white-space:nowrap;display:flex;justify-content:flex-end;font-size:10px">'
+  +((N-1-i)%7===0?rc7D(RC.datas[i]):'')+'</span>';
+ h+='</div>';
+ h+=linha('Doente (1 = sim)', P.doente.map(d=>d===1?-1:0), v=>v===-1?'doente':'—');
  Object.keys(P.mapa).forEach(function(k){ h+=linha(k, P.mapa[k], tit); });
  h+='<span></span><div class="mut" style="display:flex;justify-content:space-between"><span>'
   +rc7D(RC.datas[i0])+'</span><span>'+rc7D(RC.datas[N-1])+'</span></div>';
@@ -1250,10 +1254,15 @@ function rc7Fis(){
   ['CV do HRV, 7 dias (%)', null, P.cv7, P.cm60, P.cs60, 80, 1, P.classe_cv.map(c=>c?RC7_CV[c]:null)],
   ['HRV normalizado (rMSSD ÷ RR médio)', P.nh, P.n7, P.nm60, P.ns60, 80, 1]
  ];
- let out='', y0=34;
+ let out='', y0=50;
  if(N>14) out+='<rect x="'+x(N-14)+'" y="0" width="'+(x(N-1)-x(N-14)+4)+'" height="9999" fill="var(--sh)"/>';
- for(let i=0;i<N;i++) if(P.tendencia[i]) out+='<rect x="'+x(i).toFixed(1)+'" y="6" width="'+cw+'" height="14" fill="'+RC7_TEND[P.tendencia[i]]+'"/>';
- for(let i=0;i<N;i++) if(P.doente[i]===1) out+='<path d="M'+(x(i)-4).toFixed(1)+',22 l8,0 l-4,7 Z" fill="var(--red)"/>';
+ const tHoje=P.tendencia[N-1];
+ out+='<text x="0" y="12" font-size="13" font-weight="600" fill="var(--ink)">Tendência de 14 dias</text>';
+ out+='<text x="'+(pl+gw)+'" y="12" font-size="13" font-weight="600" text-anchor="end" fill="'
+  +(tHoje&&tHoje!=='estavel'?RC7_TEND[tHoje]:'var(--mut)')+'">hoje: '
+  +(tHoje?rc7Esc(P.nomes_tendencia[tHoje]):'—')+'</text>';
+ for(let i=0;i<N;i++) if(P.tendencia[i]) out+='<rect x="'+x(i).toFixed(1)+'" y="20" width="'+cw+'" height="14" fill="'+RC7_TEND[P.tendencia[i]]+'"/>';
+ for(let i=0;i<N;i++) if(P.doente[i]===1) out+='<path d="M'+(x(i)-4).toFixed(1)+',36 l8,0 l-4,7 Z" fill="var(--red)"/>';
  strips.forEach(function(st){
   const nome=st[0], dia=st[1], base=st[2], m=st[3], s=st[4], h=st[5], dc=st[6], fundo=st[7];
   const vals=[];
@@ -1269,6 +1278,8 @@ function rc7Fis(){
   out+='<text x="'+(pl-6)+'" y="'+(top+4)+'" font-size="11" text-anchor="end" fill="var(--mut)">'+(hi+pad).toFixed(dc)+'</text>';
   out+='<text x="'+(pl-6)+'" y="'+bot+'" font-size="11" text-anchor="end" fill="var(--mut)">'+(lo-pad).toFixed(dc)+'</text>';
   if(fundo) for(let i=0;i<N;i++) if(fundo[i]) out+='<rect x="'+x(i).toFixed(1)+'" y="'+top+'" width="'+cw+'" height="'+(bot-top)+'" fill="'+fundo[i]+'" opacity="0.35"/>';
+  if(!fundo) for(let i=0;i<N;i++){ const t=P.tendencia[i];
+   if(t&&t!=='estavel') out+='<rect x="'+x(i).toFixed(1)+'" y="'+top+'" width="'+cw+'" height="'+(bot-top)+'" fill="'+RC7_TEND[t]+'" opacity="0.13"/>'; }
   let up='', dn='';
   for(let i=0;i<N;i++) if(m[i]!=null&&s[i]!=null){
    up+=(up?'L':'M')+x(i).toFixed(1)+','+y(m[i]+s[i]).toFixed(1);

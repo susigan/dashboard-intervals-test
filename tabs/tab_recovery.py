@@ -30,7 +30,7 @@ BODY = """
    vermelho = recuar, e só para isso. Melhor/pior que o habitual usa uma
    escala azul ↔ vermelho (legível com daltonismo vermelho-verde). */
 .rcpg { --grn:#3FB950; --amb:#D29922; --red:#F85149; --neu:#30363d;
-  --mut:#9198a1; --ink:#e6e6e6; --band:rgba(93,173,226,.20);
+  --mut:#9198a1; --ink:#e6e6e6; --band:rgba(145,152,161,.16);
   --mel:#58A6FF; --pio:#F47067; --sh:rgba(255,255,255,.035);
   --sup:#161b22; --lin:#30363d; }
 .rcpg p, .rcpg .alerta { max-width:72ch; text-wrap:pretty; }
@@ -63,28 +63,34 @@ BODY = """
 
 /* bloco de decisão */
 .rcpg .dec { border:1px solid var(--lin); border-radius:10px; background:var(--sup);
-  padding:16px 18px; margin:6px 0 14px; min-height:120px; }
-.rcpg .dec .top { display:flex; gap:18px; flex-wrap:wrap; align-items:flex-start;
-  justify-content:space-between; }
+  padding:16px 20px; margin:6px 0 20px; min-height:120px; max-width:1180px; }
+.rcpg .dec .grade { display:grid; grid-template-columns:minmax(0,1fr) minmax(280px,340px);
+  grid-template-areas:"cab lado" "sin lado"; gap:4px 36px; align-items:start; }
+.rcpg .dec .cab { grid-area:cab; }
+.rcpg .dec .lado { grid-area:lado; padding-top:6px; }
+.rcpg .dec .sinais { grid-area:sin; }
+@media (max-width:900px){
+  .rcpg .dec .grade { grid-template-columns:1fr; grid-template-areas:"cab" "lado" "sin"; }
+}
 .rcpg .dec .q { font-size:12px; color:var(--mut); }
 .rcpg .dec .ver { font-size:34px; font-weight:700; line-height:1.1; margin:4px 0 6px;
   display:flex; align-items:center; gap:10px; }
 .rcpg .dec .ver svg { width:28px; height:28px; flex:none; }
 .rcpg .dec .por { font-size:14px; color:var(--ink); max-width:62ch; }
-.rcpg .dec .gauge { min-width:240px; flex:1; max-width:360px; }
-.rcpg .dec .sinais { margin:14px 0 0; padding:0; list-style:none;
-  border-top:1px solid var(--lin); padding-top:10px; }
-.rcpg .dec .sinais li { font-size:13px; padding:4px 0; display:flex; gap:8px;
-  align-items:baseline; }
-.rcpg .dec .sinais li .k { color:var(--mut); min-width:150px; }
-.rcpg .dec .faixas { margin-top:12px; }
+.rcpg .dec .sinais { margin:12px 0 0; padding:10px 0 0; list-style:none;
+  border-top:1px solid var(--lin); }
+.rcpg .dec .sinais li { font-size:13px; padding:5px 0; display:grid;
+  grid-template-columns:170px 104px minmax(0,72ch); gap:10px; align-items:baseline; }
+.rcpg .dec .sinais li .k { color:var(--mut); }
+.rcpg .dec .chip { display:inline-flex; align-items:center; gap:4px; font-weight:600;
+  font-size:12px; white-space:nowrap; }
+.rcpg .dec .chip svg { width:13px; height:13px; flex:none; }
+.rcpg .dec .faixas { margin-top:16px; }
 .rcpg .skel { color:var(--mut); font-size:13px; }
 .rcpg .dec.erro { border-color:var(--red); }
 .rcpg .dec button { background:#1c2331; border:1px solid var(--lin); color:#58A6FF;
   padding:8px 14px; border-radius:6px; font-size:13px; cursor:pointer; min-height:40px; }
 
-.rcpg .pers { border:1px solid var(--lin); border-radius:8px; padding:10px 14px;
-  margin:0 0 14px; }
 .rcpg .kp { display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr));
   gap:10px; margin-bottom:6px; }
 .rcpg .kp > div { background:var(--sup); border:1px solid var(--lin); border-radius:8px;
@@ -113,6 +119,7 @@ BODY = """
 .rcpg .hm .datas span { position:absolute; top:0; font-size:11px; color:var(--mut);
   white-space:nowrap; transform:translateX(-100%); }
 .rcpg svg { display:block; width:100%; }
+.rcpg #rcSintese table { width:100%; max-width:900px; }
 .rcpg .notas { margin:6px 0; padding-left:18px; font-size:13px; max-width:90ch; }
 .rcpg .notas li { margin:4px 0; }
 @media (max-width:600px){
@@ -121,7 +128,8 @@ BODY = """
   .rcpg .hm { grid-template-columns:1fr; }
   .rcpg .hm > span:empty { display:none; }
   .rcpg .dec .ver { font-size:28px; }
-  .rcpg .dec .sinais li { flex-direction:column; gap:0; }
+  .rcpg .dec .sinais li { grid-template-columns:auto 1fr; gap:2px 10px; }
+  .rcpg .dec .sinais li > :last-child { grid-column:1 / -1; }
 }
 </style>
 
@@ -130,7 +138,6 @@ BODY = """
 
 <div id="rcCorpo" hidden>
 <!-- 2. há quanto tempo se está assim -->
-<div id="rcPersistencia"></div>
 
 <!-- 3. os números de hoje contra a tua faixa -->
 <div id="rcKpis" class="kp"></div>
@@ -299,7 +306,7 @@ function rcCarregar(){
   est.textContent=p.n_com_hrv+' de '+p.n_dias+' dias com HRV ('
    +rcN(p.cobertura_pct,1)+' %) · de '+rc7D(p.de)+' a '+rc7D(p.ate);
   document.getElementById('rcCorpo').hidden=false;
-  const passos=[rcDecisao, rcPersistencia, rcSintese, rcGrafico, rcModelos,
+  const passos=[rcDecisao, rcSintese, rcGrafico, rcModelos,
    rcGlossario, rcCorrelacoes, rcCobertura, rc7Tudo];
   passos.forEach(function(f){ try{ f(); }catch(e){ console.error(f.name, e); } });
  }).catch(function(e){ est.textContent=''; rcErro(e.message); });
@@ -348,7 +355,8 @@ function rcDecisao(){
             : z==='Declínio leve' ? 'moderado'
             : ['Recuperação','Supercompensação'].indexOf(z)>=0 ? 'carga' : null;
   const disc = (est==='recuar' && e7!=='recuar') || (est==='carga' && e7==='recuar');
-  sinais.push(['Persistência (PSlope)', est, rc7Esc(z)+' há '+ps.dias_na_zona+' dia(s): '
+  sinais.push(['Persistência (PSlope)', est, rc7Esc(z)+' há '+ps.dias_na_zona+' dia(s)'
+   +(ps.vs_media_historica?' ('+rcN(ps.vs_media_historica,1)+'× a tua média)':'')+': '
    +rc7Esc((ps.leitura||{}).significa||'')+(disc&&est==='recuar'?'. Vigiar amanhã.':''), disc]);
  }
  if(P.ok && P.conselho && P.conselho.doente)
@@ -366,16 +374,18 @@ function rcDecisao(){
   else if(e7!=='recuar' && sc-(-0.2)<=0.1) perto=' Perto do limiar de Recuar (−0,2).';
  }
 
- box.innerHTML='<div class="top"><div>'+linhaData
+ box.innerHTML='<div class="grade"><div class="cab">'+linhaData
   +'<div class="ver" style="color:'+RC_COR[e7]+'">'+rcIcone(e7)+RC_ROT[e7]+'</div>'
   +'<p class="por">Pela síntese de 7 dias dos modelos de HRV (score '+rcSinal(sc)+').'+perto+' '+conf+'</p>'
-  +'</div><div class="gauge"><svg id="rcGauge" role="img" aria-label="Score '+rcSinal(sc)+' entre −1 e +1; recuar abaixo de −0,2, forte acima de 0,5"></svg></div></div>'
-  +avisoData
-  +'<ul class="sinais">'+sinais.map(function(x){
-    return '<li><span class="k">'+rcDot(x[1]?RC_COR[x[1]]:'var(--mut)')+x[0]+'</span><span>'
-     +(x[3]?'<b>Discorda.</b> ':'')+x[2]+'</span></li>'; }).join('')+'</ul>'
+  +avisoData+'</div>'
+  +'<div class="lado"><svg id="rcGauge" role="img" aria-label="Score '+rcSinal(sc)+' entre −1 e +1; recuar abaixo de −0,2, forte acima de 0,5"></svg>'
   +'<div class="faixas"><p class="mut" style="margin:0 0 2px">Últimos 21 dias da recomendação</p>'
-  +'<svg id="rcFaixas" role="img" aria-label="Recomendação de cada um dos últimos 21 dias"></svg></div>';
+  +'<svg id="rcFaixas" role="img" aria-label="Recomendação de cada um dos últimos 21 dias"></svg></div></div>'
+  +'<ul class="sinais">'+sinais.map(function(x){
+    const chip = x[1] ? '<span class="chip" style="color:'+RC_COR[x[1]]+'">'+rcIcone(x[1])+RC_CURTO[x[1]]+'</span>'
+                      : '<span class="chip" style="color:var(--mut)">—</span>';
+    return '<li><span class="k">'+x[0]+'</span>'+chip+'<span>'
+     +(x[3]?'<b>Discorda.</b> ':'<b>Concorda.</b> ')+x[2]+'</span></li>'; }).join('')+'</ul></div>';
  rcDesenhaDecisao();
  try{ localStorage.setItem('rcUltimo', JSON.stringify({d:dUlt, e:e7, sc:sc})); }catch(e){}
 }
@@ -404,7 +414,7 @@ function rcDesenhaDecisao(){
  }
  const f=document.getElementById('rcFaixas');
  if(f){
-  const D=Math.min(21,N), i0=N-D, W=f.clientWidth||600, pl=78, gw=W-pl-12;
+  const D=Math.min(21,N), i0=N-D, W=f.clientWidth||320, pl=70, gw=W-pl-8;
   const x=i=>pl+(i-i0+0.5)/D*gw, lane={carga:10,moderado:28,recuar:46};
   let o='';
   [['carga','Forte'],['moderado','Moderado'],['recuar','Recuar']].forEach(function(r){
@@ -434,27 +444,6 @@ function rcErro(msg){
   +(ult&&ult.e?'<p class="por">Último veredicto conhecido: <b style="color:'+RC_COR[ult.e]+'">'
     +RC_ROT[ult.e]+'</b>, com dados até '+rc7D(ult.d)+'.</p>':'')
   +'<p style="margin-top:10px"><button type="button" onclick="rcCarregar()">Tentar de novo</button></p>';
-}
-
-// ── 2. persistência ──────────────────────────────────────────────────
-// fadiga há um dia é o efeito de um treino; há cinco dias é outra coisa
-function rcPersistencia(){
- const box=document.getElementById('rcPersistencia');
- const p=(RC||{}).pslope||{};
- if(!p.ok){ box.innerHTML='<p class="mut">Persistência: '+rc7Esc(p.motivo||'sem dados')+'</p>'; return; }
- const l=p.leitura||{};
- const z=p.zona_actual;
- const cor = ['Fadiga','NFOR crítico'].indexOf(z)>=0 ? 'var(--red)'
-   : z==='Declínio leve' ? 'var(--amb)'
-   : ['Recuperação','Supercompensação'].indexOf(z)>=0 ? 'var(--grn)' : 'var(--mut)';
- box.innerHTML='<div class="pers" style="border-color:'+cor+'">'
-  +'<span class="mut">Persistência (<abbr title="Declive do LnRMSSD em 7 dias, classificado em zonas pelo desvio face à tua média">PSlope</abbr>)</span><br>'
-  +'<b style="color:'+cor+';font-size:16px">'+rc7Esc(z)+'</b> '
-  +'<span class="mut">há '+p.dias_na_zona+' dia(s)'
-  +(p.vs_media_historica?' · '+rcN(p.vs_media_historica,1)+'× a tua média':'')+'</span>'
-  +'<br><span style="font-size:13px">'+rc7Esc(l.significa||'')+'</span>'
-  +'<br><span class="mut">'+rc7Esc(l.contexto||'')+'</span>'
-  +(l.aviso?rcAlerta(rc7Esc(l.aviso)):'')+'</div>';
 }
 
 // ── 4. como os modelos chegam lá (o sinal do dia) ────────────────────
@@ -605,10 +594,10 @@ function rcGrafico(){
   st?g.lineTo(X(i),Y(v)):(g.moveTo(X(i),Y(v)),st=true); }
  for(let i=n-1;i>=0;i--){ const v=inf[i];
   if(v==null) continue; g.lineTo(X(i),Y(v)); }
- g.closePath(); g.fillStyle='rgba(93,173,226,0.12)'; g.fill();
+ g.closePath(); g.fillStyle='rgba(145,152,161,0.12)'; g.fill();
 
  [sup,inf].forEach(function(serie){
-  g.strokeStyle='#5DADE2'; g.globalAlpha=0.5; g.lineWidth=1;
+  g.strokeStyle=RC_HEX.mut; g.globalAlpha=0.6; g.lineWidth=1;
   g.setLineDash([4,3]); g.beginPath(); let s3=false;
   for(let i=0;i<n;i++){ const v=serie[i];
    if(v==null){ s3=false; continue; }
@@ -629,8 +618,8 @@ function rcGrafico(){
  const javRot=jpF.map(p=>p?RC_JAV[p]||p:null);
  rcHover('rcCanvas', PL, w, n, [
   {rot:'LnRMSSD 7 d', v:ln7, cor:RC_HEX.ink, dec:2},
-  {rot:'banda sup.', v:sup, cor:'#5DADE2', dec:2},
-  {rot:'banda inf.', v:inf, cor:'#5DADE2', dec:2},
+  {rot:'banda sup.', v:sup, cor:RC_HEX.mut, dec:2},
+  {rot:'banda inf.', v:inf, cor:RC_HEX.mut, dec:2},
   {rot:'Javaloyes', v:javRot, cor:RC_HEX.mut}]);
  const L=n-1;
  cv.setAttribute('aria-label','LnRMSSD média de 7 dias: '+rcN(rc7Ult(ln7),2)
@@ -638,7 +627,7 @@ function rcGrafico(){
 
  document.getElementById('rcLegenda').innerHTML='<div class="legend">'
   +'<span><i style="background:'+RC_HEX.ink+';height:2px;vertical-align:3px"></i>LnRMSSD, média de 7 dias</span>'
-  +'<span><i style="background:rgba(93,173,226,.35)"></i>banda <abbr title="Smallest worthwhile change: a variação que se espera de ti quando nada mudou">SWC</abbr> (média de 28 d ± 0,5 SD)</span>'
+  +'<span><i style="background:rgba(145,152,161,.35)"></i>banda <abbr title="Smallest worthwhile change: a variação que se espera de ti quando nada mudou">SWC</abbr> (média de 28 d ± 0,5 SD)</span>'
   +'<span>fundo, Javaloyes:</span>'
   +'<span><i style="background:rgba(63,185,80,.5)"></i>Forte</span>'
   +'<span><i style="background:rgba(145,152,161,.3)"></i>Leve</span>'
@@ -728,14 +717,14 @@ function rcGraficoBeta(){
  g.strokeStyle=RC_HEX.mut; g.setLineDash([4,3]); g.lineWidth=1.5;
  g.beginPath(); g.moveTo(PL,Y(50)); g.lineTo(PL+w,Y(50)); g.stroke();
  g.setLineDash([]);
- g.strokeStyle='#5DADE2'; g.lineWidth=2; g.beginPath(); let st=false;
+ g.strokeStyle=RC_HEX.roxo; g.lineWidth=2; g.beginPath(); let st=false;
  for(let i=0;i<n;i++){ const v=(b.beta||[])[i];
   if(v==null){ st=false; continue; }
   st?g.lineTo(X(i),Y(v)):(g.moveTo(X(i),Y(v)),st=true); }
  g.stroke();
  for(let i=n-1;i>=0;i--){ const v=(b.beta||[])[i];
   if(v==null) continue;
-  g.fillStyle='#5DADE2'; g.beginPath(); g.arc(X(i),Y(v),4,0,6.284); g.fill(); break; }
+  g.fillStyle=RC_HEX.roxo; g.beginPath(); g.arc(X(i),Y(v),4,0,6.284); g.fill(); break; }
  g.fillStyle=RC_HEX.mut; g.font='11px sans-serif'; g.textAlign='right';
  [0,25,50,75,100].forEach(function(v){ g.fillText(v, PL-5, Y(v)+4); });
  g.textAlign='left';
@@ -743,7 +732,7 @@ function rcGraficoBeta(){
  g.fillText('mediana', PL+w+6, Y(50)+4);
  g.fillText('fadiga?', PL+w+6, Y(20)+4);
  _rcEixoX(g, X, n, w, H);
- rcHover('rcBeta', PL, w, n, [{rot:'β', v:b.beta, cor:'#5DADE2', dec:0}]);
+ rcHover('rcBeta', PL, w, n, [{rot:'β', v:b.beta, cor:RC_HEX.roxo, dec:0}]);
 }
 
 // β agudo e crónico: são diferenças, por isso barras a partir do zero
@@ -847,7 +836,7 @@ function rcGraficoSwc(){
   st?g.lineTo(X(i),Y(v)):(g.moveTo(X(i),Y(v)),st=true); }
  for(let i=n-1;i>=0;i--){ const v=inf[i];
   if(v==null) continue; g.lineTo(X(i),Y(v)); }
- g.closePath(); g.fillStyle='rgba(93,173,226,0.14)'; g.fill();
+ g.closePath(); g.fillStyle='rgba(145,152,161,0.14)'; g.fill();
  g.strokeStyle='#21262d'; g.lineWidth=1;
  for(let i=0;i<=3;i++){ const y=PT+h*i/3;
   g.beginPath(); g.moveTo(PL,y); g.lineTo(PL+w,y); g.stroke(); }
@@ -877,7 +866,7 @@ function rcGraficoSwc(){
  rcHover('rcSwc', PL, w, n, [
   {rot:'LnRMSSD', v:ln, cor:RC_HEX.ink, dec:2},
   {rot:'média 7 d', v:ln7, cor:RC_HEX.ink, dec:2},
-  {rot:'Plews', v:m.estado, cor:'#5DADE2'},
+  {rot:'Plews', v:m.estado, cor:RC_HEX.mut},
   {rot:'Altini', v:((RC||{}).altini||{}).estado, cor:RC_HEX.roxo}]);
 }
 
@@ -1003,6 +992,9 @@ function rcModelos(){
   return '<p class="mut">'+rc7Esc(m.metodo)+'</p>'
    +'<p style="font-size:13px">Declive hoje: <b>'+rcN(m.declive_actual,3)+'</b> '
    +'<span class="mut">(média '+rcN(m.media,3)+' · SD '+rcN(m.sd,3)+')</span></p>'
+   +(m.leitura&&m.leitura.significa?'<p style="font-size:13px"><b>'+rc7Esc(m.zona_actual)+'</b> há '+m.dias_na_zona+' dia(s): '+rc7Esc(m.leitura.significa)+'</p>':'')
+   +(m.leitura&&m.leitura.contexto?'<p class="mut">'+rc7Esc(m.leitura.contexto)+'</p>':'')
+   +(m.leitura&&m.leitura.aviso?rcAlerta(rc7Esc(m.leitura.aviso)):'')
    +rcMini('rcSlope', 170, 'Declive do LnRMSSD com as seis zonas')
    +'<div class="tsc"><table style="max-width:520px;margin-top:8px"><thead><tr><th>Zona</th><th>Vezes</th><th>Média</th><th>Máximo</th></tr></thead><tbody>'
    +zonas.map(function(k){
@@ -1367,7 +1359,7 @@ function rc7Fis(){
   if(up) out+='<path d="'+up+dn+'Z" fill="var(--band)"/>';
   if(dia) for(let i=0;i<N;i++) if(dia[i]!=null){
    const alto=dia===ln&&m[i]!=null&&s[i]!=null&&dia[i]>m[i]+1.5*s[i];
-   out+='<circle cx="'+x(i).toFixed(1)+'" cy="'+y(dia[i]).toFixed(1)+'" r="'+(alto?3.2:2)+'" fill="'+(alto?'#E3864F':'var(--mut)')+'" opacity="'+(alto?1:0.6)+'"/>';
+   out+='<circle cx="'+x(i).toFixed(1)+'" cy="'+y(dia[i]).toFixed(1)+'" r="'+(alto?3.2:2)+'" fill="'+(alto?'var(--amb)':'var(--mut)')+'" opacity="'+(alto?1:0.6)+'"/>';
   }
   let p='';
   for(let i=0;i<N;i++) if(base[i]!=null) p+=(p?'L':'M')+x(i).toFixed(1)+','+y(base[i]).toFixed(1);
@@ -1418,7 +1410,9 @@ function rc7Sintese(){
  let out='';
  [['de 7 dias',e7,4],['do dia',eD,26]].forEach(function(r){
   out+='<text x="0" y="'+(r[2]+13)+'" font-size="13" fill="var(--ink)">'+r[0]+'</text>';
-  for(let i=0;i<N;i++) if(r[1][i]) out+='<rect x="'+x(i).toFixed(1)+'" y="'+r[2]+'" width="'+cw+'" height="18" fill="'+RC_COR[r[1][i]]+'" opacity="'+(r[0]==='do dia'?0.6:1)+'"/>';
+  const dy={carga:0, moderado:6, recuar:12};
+  out+='<rect x="'+pl+'" y="'+r[2]+'" width="'+gw+'" height="18" fill="#21262d" opacity="0.5"/>';
+  for(let i=0;i<N;i++) if(r[1][i]) out+='<rect x="'+x(i).toFixed(1)+'" y="'+(r[2]+dy[r[1][i]])+'" width="'+cw+'" height="6" fill="'+RC_COR[r[1][i]]+'" opacity="'+(r[0]==='do dia'?0.7:1)+'"/>';
  });
  const top=64, bot=194, y=v=>bot-(v+1)/2*(bot-top);
  out+='<text x="0" y="'+(top+10)+'" font-size="13" fill="var(--ink)">score</text>';
@@ -1437,7 +1431,7 @@ function rc7Sintese(){
  svg.setAttribute('viewBox','0 0 '+W+' '+(bot+26)); svg.setAttribute('height',bot+26);
  svg.innerHTML=out;
  const lg=document.getElementById('rcS7Leg');
- const html='<div class="legend" id="rcS7Leg"><span><i style="background:var(--ink);height:2px;vertical-align:3px"></i>síntese de 7 dias (a recomendação)</span><span><i style="background:var(--mut);height:2px;vertical-align:3px"></i>sinal do dia</span><span>tracejado: limiares de Forte (0,5) e Recuar (−0,2)</span></div>';
+ const html='<div class="legend" id="rcS7Leg"><span><i style="background:var(--ink);height:2px;vertical-align:3px"></i>síntese de 7 dias (a recomendação)</span><span><i style="background:var(--mut);height:2px;vertical-align:3px"></i>sinal do dia</span><span>tracejado: limiares de Forte (0,5) e Recuar (−0,2)</span><span>faixas: Forte em cima, Moderado no meio, Recuar em baixo</span></div>';
  if(lg) lg.outerHTML=html; else svg.parentNode.insertAdjacentHTML('afterend', html);
 }
 

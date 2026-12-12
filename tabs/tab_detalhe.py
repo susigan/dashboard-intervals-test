@@ -365,7 +365,8 @@ def _cp_wp_da_modalidade(mod):
 BODY = r"""<a href="/">&larr; Voltar a lista</a>
 <h1 id="title">A carregar...</h1>
 <div class="sub" id="subtitle"></div>
-<div class="cards" id="cards"></div>
+<div class="cards prim" id="cards"></div>
+<details class="expl mais"><summary>Mais m&eacute;tricas da sess&atilde;o</summary><div class="expl-corpo"><div class="cards sec" id="cards2"></div></div></details>
 
 <style>
 .chip{display:inline-block;padding:1px 8px;border-radius:10px;font-size:11px;font-weight:600;
@@ -382,19 +383,29 @@ table.lim td{padding:6px 8px;border-bottom:1px solid #21262d;text-align:right;
  font-variant-numeric:tabular-nums}
 table.lim tr.fraco td{color:#8b949e}
 .nc{text-transform:none}
+table.dfa-iv th{text-transform:none;letter-spacing:0}
+.tag{display:inline-block;margin-left:6px;padding:0 6px;border-radius:4px;font-size:11px;line-height:16px;border:1px solid currentColor;white-space:nowrap}
+.tag.rec{color:#48C9B0}.tag.aviso{color:#E3B341}
+table.lim tr.rec td{font-weight:600}table.lim tr.incoer td{color:#8b949e}
+.cards.prim .card .value{font-size:26px}
+.cards.sec{margin:0}.cards.sec .card .value{font-size:16px;color:#c9d1d9}
+details.mais{margin:-8px 0 20px}
+.erro-box{color:#F0883E;font-size:13px}.erro-box button{margin-left:8px;background:#161b22;border:1px solid #30363d;color:#c9d1d9;border-radius:6px;padding:4px 10px;cursor:pointer}
 .seg{display:inline-flex;border:1px solid #30363d;border-radius:6px;overflow:hidden;margin-left:auto}
 .seg button{background:#161b22;color:#8b949e;border:0;padding:3px 10px;font-size:11px;cursor:pointer}
 .seg button.on{background:#1c2331;color:#5DADE2}
 </style>
 <div id="dfaSection" style="display:none">
-<h2>DFA &alpha;1 <span class="sub" style="font-size:12px;font-weight:400;margin-left:8px">
-  stream do alphaHRV &middot; AER &ge; 0.75 &middot; TRN 0.50&ndash;0.75 &middot; ANA &lt; 0.50</span></h2>
+<h2>DFA <span class="nc">&alpha;1</span> desta sess&atilde;o</h2>
+<p class="sub" style="margin:-6px 0 12px">Stream do alphaHRV. Regimes: aer&oacute;bio (AER) &alpha;1 &ge; 0.75 &middot;
+  transi&ccedil;&atilde;o (TRN) 0.50&ndash;0.75 &middot; anaer&oacute;bio (ANA) &lt; 0.50.
+  Tudo nesta sec&ccedil;&atilde;o &eacute; calculado s&oacute; com os dados desta sess&atilde;o.</p>
 <div class="cards dfa-cards" id="dfaCards"></div>
 <div class="grid2">
   <div class="chartbox">
     <div class="legend"><span>Tempo em cada regime (s&oacute; segundos v&aacute;lidos)</span></div>
     <div id="dfaZonas"></div>
-    <div class="legend" style="margin-top:14px"><span>Limiares desta sess&atilde;o</span></div>
+    <div class="legend" style="margin-top:14px"><span>Limiares estimados nesta sess&atilde;o</span></div>
     <table class="lim" id="dfaLim"><tr><td class="sub">a calcular&hellip;</td></tr></table>
     <p class="sub" id="dfaLimNota" style="margin:8px 0 0"></p>
   </div>
@@ -412,7 +423,7 @@ table.lim tr.fraco td{color:#8b949e}
   <canvas id="rra1" height="240"></canvas>
 </div>
 <h3 style="margin-top:18px"><span class="nc">&alpha;1</span> por intervalo</h3>
-<div class="wrap" style="max-height:420px"><table>
+<div class="wrap"><table class="dfa-iv">
   <thead><tr><th>#</th><th>Tipo</th><th>In&iacute;cio</th><th>Dura&ccedil;&atilde;o</th><th>W m&eacute;d</th>
   <th>FC m&eacute;d</th><th>&alpha;1 fim (60 s)</th><th>&alpha;1 m&eacute;dio (&ge;120 s)</th>
   <th>% v&aacute;lido</th><th>Artef. %</th><th>Resp.</th></tr></thead>
@@ -474,13 +485,6 @@ table.lim tr.fraco td{color:#8b949e}
 <h2>Tempo em zonas</h2>
 <div id="zones"></div>
 
-<h2>Custom fields do atleta</h2>
-<div class="sub" id="cfCount"></div>
-<div class="kv" id="customkv"></div>
-
-<h2>Streams disponiveis</h2>
-<div id="streamPills"></div>
-
 <h2>Intervalos
   <span style="font-size:12px;font-weight:normal;margin-left:12px">
     <button id="btnBlocosAuto" onclick="mudarModoBlocos('automatico')"
@@ -505,16 +509,23 @@ table.lim tr.fraco td{color:#8b949e}
   <span id="mxSalvarStatus" style="font-size:11px;color:#8b949e;"></span>
 </div>
 
-<div class="wrap" style="max-height:360px"><table>
+<div class="wrap"><table>
   <thead><tr id="ivHead"></tr></thead><tbody id="ivBody"></tbody></table></div>
 
-<h2>Campos standard (Intervals.icu)</h2>
+<details class="expl bruto" style="margin-top:28px"><summary>Dados brutos do Intervals.icu</summary>
+<div class="expl-corpo">
+<h3>Campos personalizados do atleta</h3>
+<div class="sub" id="cfCount"></div>
+<div class="kv" id="customkv"></div>
+<h3>Streams dispon&iacute;veis</h3>
+<div id="streamPills"></div>
+<h3>Campos standard</h3>
 <div class="kv" id="rawkv"></div>
-
-<div class="sub" style="margin-top:24px">
+<div class="sub" style="margin-top:16px">
   <a href="/api/activity/__AID__/full" target="_blank">JSON completo</a> &middot;
   <a href="/api/activity/__AID__/debug" target="_blank">Debug de todos os endpoints</a>
-</div>"""
+</div>
+</div></details>"""
 
 JS = r"""
 const AID="__AID__";
@@ -811,7 +822,7 @@ function fmtv(v){
 // /api/hrv/limiares e o a1 por intervalo de /api/activity/<id>/dfa.
 const A1C={AER:'#3FB950',TRN:'#E3B341',ANA:'#F85149'};
 const A1_YMAX=1.75;
-let DFA=null, LIM=null, A1X_EIXO='watts';
+let ERRO_DFA=null, ERRO_LIM=null, DFA=null, LIM=null, A1X_EIXO='watts';
 function regimeA1(v){return v==null?null:(v>=0.75?'AER':(v>=0.5?'TRN':'ANA'));}
 function chipA1(v){
  if(v==null) return '<span class="sub">&mdash;</span>';
@@ -844,6 +855,14 @@ function limiaresLinhas(){
  if(q.ok) out.push({k:'vt2r',nome:'VT2 · quebra RRa1 × FC',bpm:q.VT2_bpm,w:q.PT2_w,dp:q.VT2_dp,cor:'#F0883E'});
  if(li.HRVT2) out.push({k:'2',nome:'HRVT2 · α1 0.50',
   bpm:val(li.HRVT2,'heartrate'),w:val(li.HRVT2,'watts'),motivo:motivo(li.HRVT2),cor:'#F85149'});
+ // Recomendado: quebra de RRa1 (sem ela, HRVT1c/HRVT2). Um VT1 que fique
+ // igual ou acima do VT2 da mesma sessao nao serve como limiar aerobio.
+ const vt2=out.find(l=>l.k==='vt2r'&&l.w!=null)||out.find(l=>l.k==='2'&&l.w!=null);
+ const rec=q.ok?['vt1r','vt2r']:['c','2'];
+ out.forEach(function(l){
+  l.rec=rec.indexOf(l.k)>=0;
+  l.incoer=!!(vt2&&['vt1r','c','s'].indexOf(l.k)>=0&&l.w!=null&&l.w>=vt2.w-2);
+ });
  return out;
 }
 
@@ -945,21 +964,25 @@ function drawRRa1(){
 
 function renderDFA(){
  const s=(DFA&&DFA.ok&&DFA.sessao)||null, linhas=limiaresLinhas();
- const vt1=linhas.find(l=>l.k==='vt1r'&&l.bpm!=null)||linhas.find(l=>l.k==='c'&&l.bpm!=null);
- const vt2=linhas.find(l=>l.k==='vt2r'&&l.bpm!=null)||linhas.find(l=>l.k==='2'&&l.bpm!=null);
+ const usa=l=>l.bpm!=null&&!l.incoer;
+ const vt1=linhas.find(l=>l.k==='vt1r'&&usa(l))||linhas.find(l=>l.k==='c'&&usa(l));
+ const vt2=linhas.find(l=>l.k==='vt2r'&&usa(l))||linhas.find(l=>l.k==='2'&&usa(l));
+ const metodo=l=>({vt1r:'quebra RRa1 × FC',vt2r:'quebra RRa1 × FC',c:'HRVT1c (sem RRa1)',2:'α1 0.50 (sem RRa1)'})[l.k]
+  +(l.dp?' · ±'+l.dp:'');
  function card(lab,val,sub){return '<div class="card"><div class="label">'+lab+'</div><div class="value">'
   +val+'</div>'+(sub?'<div class="sub2">'+sub+'</div>':'')+'</div>';}
  function lim(l){return l?Math.round(l.bpm)+'<small>bpm</small>'+(l.w!=null?' '+Math.round(l.w)+'<small>W</small>':''):'&mdash;';}
  let h='';
  if(s){
-  h+=card('<span class="nc">α1</span> médio',s.a1_medio!=null?s.a1_medio.toFixed(2):'&mdash;',s.a1_medio!=null?chipA1(s.a1_medio):'');
+  h+=card('<span class="nc">α1</span> médio',s.a1_medio!=null?s.a1_medio.toFixed(2):'&mdash;',s.a1_medio!=null?'<span class="chip '+regimeA1(s.a1_medio)+'">'+regimeA1(s.a1_medio)+'</span>':'');
   h+=card('<span class="nc">α1</span> válido',s.pct_valido+'<small>%</small>',s.validos_s+' de '+s.n_s+' s');
   h+=card('Artefactos',(s.artefactos_medio_pct!=null?s.artefactos_medio_pct:'&mdash;')+'<small>%</small>',
    'segundos acima de '+DFA.artefacto_max+'% ficam de fora');
   if(s.resp_media!=null) h+=card('Respiração',s.resp_media+'<small>rpm</small>','do alphaHRV · derivada do HRV, tende a sobrestimar');
  }
- h+=card('VT1',lim(vt1),vt1?vt1.nome:'sem estimativa');
- h+=card('VT2',lim(vt2),vt2?vt2.nome:'sem estimativa');
+ const semLim=ERRO_LIM?'não foi possível calcular':'sem estimativa nesta sessão';
+ h+=card('VT1 desta sessão',lim(vt1),vt1?metodo(vt1):semLim);
+ h+=card('VT2 desta sessão',lim(vt2),vt2?metodo(vt2):semLim);
  document.getElementById('dfaCards').innerHTML=h;
 
  if(s){const r=s.regimes_s,t=(r.AER+r.TRN+r.ANA)||1;
@@ -968,14 +991,20 @@ function renderDFA(){
    +'</div><div class="sub" style="margin:0">'+['AER','TRN','ANA'].map(k=>k+' '+mmss(r[k])).join(' · ')+'</div>';}
 
  const tb=document.getElementById('dfaLim');
- if(!LIM){tb.innerHTML='<tr><td class="sub">Limiares indisponíveis para esta sessão.</td></tr>';}
+ if(ERRO_LIM){tb.innerHTML='<tr><td class="erro-box">Não foi possível obter os limiares ('+ERRO_LIM+').'
+  +'<button onclick="carregarDFA()">Tentar de novo</button></td></tr>';}
+ else if(!LIM){tb.innerHTML='<tr><td class="sub">Esta sessão não tem dados suficientes para estimar limiares.</td></tr>';}
  else tb.innerHTML='<tr><th>Método</th><th>FC</th><th>Potência</th><th>±</th></tr>'+linhas.map(function(l){
   const vazio='<span title="'+(l.motivo||'')+'">&mdash;</span>';
-  return '<tr class="'+(l.fraco?'fraco':'')+'"><td><i style="display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:6px;background:'+l.cor+'"></i>'+l.nome+'</td>'
+  const ok=l.rec&&!l.incoer;
+  const tags=(ok?'<span class="tag rec">recomendado</span>':'')
+   +(l.incoer?'<span class="tag aviso" title="Fica igual ou acima do VT2 desta sessão: não serve como limiar aeróbio.">≥ VT2, ignorar</span>':'');
+  return '<tr class="'+(l.fraco?'fraco ':'')+(ok?'rec ':'')+(l.incoer?'incoer':'')+'"><td><i style="display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:6px;background:'+l.cor+'"></i>'+l.nome+tags+'</td>'
    +'<td>'+(l.bpm!=null?Math.round(l.bpm)+' bpm':vazio)+'</td><td>'+(l.w!=null?Math.round(l.w)+' W':vazio)+'</td>'
    +'<td>'+(l.dp?'±'+l.dp:'')+'</td></tr>';}).join('');
  document.getElementById('dfaLimNota').textContent=LIM?
   ((LIM.sessao_adequada?'':'Sessão pouco adequada para limiares ('+(LIM.nota_qualidade||'')+'). ')
+   +'Estimativas só desta sessão: mudam com o estado do dia e o tipo de treino. Compara-as entre várias sessões antes de ajustar zonas. '
    +'O 0.75 clássico sobrestima o limiar aeróbio. A quebra de RRa1 não usa constante de α1; o ± é a distância entre o ajuste de 2 e de 3 rectas.'):'';
 
  const body=document.getElementById('dfaIvBody'), ivs=(DFA&&DFA.intervalos)||[];
@@ -986,7 +1015,9 @@ function renderDFA(){
    +'<td class="num">'+f(r.average_heartrate!=null?Math.round(r.average_heartrate):null)+'</td>'
    +'<td>'+chipA1(r.a1_cauda_60)+'</td><td class="num">'+f(r.a1_medio_pos120!=null?r.a1_medio_pos120.toFixed(2):null)+'</td>'
    +'<td class="num">'+f(r.pct_valido)+'</td><td class="num">'+f(r.artefactos_pct)+'</td><td class="num">'+f(r.resp_media)+'</td></tr>';
- }).join(''):'<tr><td class="loading" colspan="11">Sem intervalos</td></tr>';
+ }).join(''):(ERRO_DFA?'<tr><td class="erro-box" colspan="11">Não foi possível calcular o α1 por intervalo ('+ERRO_DFA+').'
+   +'<button onclick="carregarDFA()">Tentar de novo</button></td></tr>'
+   :'<tr><td class="loading" colspan="11">Esta sessão não tem intervalos.</td></tr>');
  document.getElementById('dfaIvNota').textContent=(DFA&&DFA.nota)||'';
  desenharDFA();
 }
@@ -1011,16 +1042,26 @@ async function carregarDFA(){
  A1X_EIXO=STREAMS_ORIG.watts?'watts':'heartrate';
  if(!STREAMS_ORIG.RRa1) document.getElementById('rra1Box').style.display='none';
  desenharDFA();
- const r=await Promise.all([
-  fetch('/api/activity/'+AID+'/dfa').then(x=>x.json()).catch(()=>null),
-  fetch('/api/hrv/limiares/'+AID).then(x=>x.json()).catch(()=>null)]);
- DFA=r[0]; LIM=(r[1]&&r[1].status==='ok')?r[1]:null;
+ // Falha de rede/servidor e' diferente de "sem dados": guarda-se o motivo
+ // para mostrar "Tentar de novo" em vez de uma tabela vazia.
+ const pede=u=>fetch(u).then(x=>x.ok?x.json():Promise.reject(new Error('erro '+x.status)))
+  .then(j=>({j:j}),e=>({erro:e.message==='Failed to fetch'?'sem ligação':e.message}));
+ const r=await Promise.all([pede('/api/activity/'+AID+'/dfa'),pede('/api/hrv/limiares/'+AID)]);
+ DFA=r[0].j||null; ERRO_DFA=r[0].erro||null;
+ LIM=(r[1].j&&r[1].j.status==='ok')?r[1].j:null; ERRO_LIM=r[1].erro||null;
  renderDFA();
 }
 
 async function load(){
- const d=await fetch('/api/activity/'+AID+'/full').then(r=>r.json());
- if(d.error){document.getElementById('title').textContent='Erro: '+d.error;return;}
+ let d;
+ try{d=await fetch('/api/activity/'+AID+'/full').then(r=>r.ok?r.json():Promise.reject(new Error('erro '+r.status)));}
+ catch(e){
+  document.getElementById('title').textContent='Não foi possível carregar a atividade';
+  document.getElementById('subtitle').innerHTML='<span class="erro-box">O Intervals.icu ou o servidor não respondeu ('
+   +(e.message==='Failed to fetch'?'sem ligação':e.message)+').<button onclick="location.reload()">Tentar de novo</button></span>';
+  return;}
+ if(d.error){document.getElementById('title').textContent='Não foi possível carregar a atividade';
+  document.getElementById('subtitle').textContent='Resposta do Intervals.icu: '+d.error;return;}
  DATA=d;
  const a=d.activity||{},cf=d.custom_fields||{};
  window.__ELAPSED__=a.elapsed_time||a.moving_time||0;
@@ -1028,23 +1069,26 @@ async function load(){
  document.getElementById('subtitle').textContent=
   (a.start_date_local||'')+'  ·  '+(a.type||'')+'  ·  '+(a.device_name||a.source||'');
 
- const cards=[['Duracao',Math.round((a.elapsed_time||0)/60)+' min'],
-  ['Distancia',((a.icu_distance||a.distance||0)/1000).toFixed(1)+' km'],
+ const cards=[['Duração',Math.round((a.elapsed_time||0)/60)+' min'],
+  ['Distância',((a.icu_distance||a.distance||0)/1000).toFixed(1)+' km'],
   ['TL',a.icu_training_load],['NP',(a.icu_weighted_avg_watts||0)+' W'],
   ['eFTP da atividade',a.icu_pm_ftp>0?a.icu_pm_ftp+' W':'—'],
   ['FTP configurado',a.icu_ftp>0?a.icu_ftp+' W':'—'],
   ['IF',a.icu_intensity!=null?(a.icu_intensity>3?a.icu_intensity.toFixed(0)+'%':a.icu_intensity.toFixed(2)):'-'],
-  ['HR med',(a.average_heartrate||0)+' bpm'],['HR max',(a.max_heartrate||0)+' bpm'],
+  ['FC média',(a.average_heartrate||0)+' bpm'],['FC máx.',(a.max_heartrate||0)+' bpm'],
   ['kJ',Math.round((a.icu_joules||0)/1000)],
-  ['kJ do stream',d.kj_stream!=null?Math.round(d.kj_stream):'-'],['W prime',a.icu_pm_w_prime||0],
-  ['W bal min',a.icu_max_wbal_depletion||0],
+  ['kJ do stream',d.kj_stream!=null?Math.round(d.kj_stream):'-'],['W′ (J)',a.icu_pm_w_prime||0],
+  ['W′bal mín. (J)',a.icu_max_wbal_depletion||0],
   ['Decoupling',(a.decoupling!=null?a.decoupling.toFixed(2):'-')+'%'],
   ['PI',a.polarization_index!=null?a.polarization_index.toFixed(2):'-'],
   ['VI',a.icu_variability_index!=null?a.icu_variability_index.toFixed(2):'-'],
   ['EF',a.icu_efficiency_factor!=null?a.icu_efficiency_factor.toFixed(2):'-'],
-  ['kJ acima do limiar (ref. Intervals.icu, não confirmada)',Math.round((a.icu_joules_above_ftp||0)/1000)]];
- document.getElementById('cards').innerHTML=cards.map(c=>
-  '<div class="card"><div class="label">'+c[0]+'</div><div class="value">'+(c[1]==null?'-':c[1])+'</div></div>').join('');
+  ['kJ acima do FTP',((a.icu_joules_above_ftp||0)/1000).toFixed(1),'Valor do Intervals.icu, ainda não confirmado']];
+ // Os 5 que respondem a "como correu" ficam à vista; o resto fica em "Mais métricas".
+ const PRIM=['Duração','NP','TL','IF','FC média'];
+ const tile=c=>'<div class="card"'+(c[2]?' title="'+c[2]+'"':'')+'><div class="label">'+c[0]+'</div><div class="value">'+(c[1]==null?'-':c[1])+'</div></div>';
+ document.getElementById('cards').innerHTML=PRIM.map(n=>cards.find(c=>c[0]===n)).filter(Boolean).map(tile).join('');
+ document.getElementById('cards2').innerHTML=cards.filter(c=>PRIM.indexOf(c[0])<0).map(tile).join('');
 
  STREAMS=d.streams||{};
  META=d.stream_meta||[];
@@ -1158,7 +1202,7 @@ async function load(){
  drawZones(a);
 
  const cfKeys=Object.keys(cf).sort();
- document.getElementById('cfCount').textContent=cfKeys.length+' custom fields definidos por ti';
+ document.getElementById('cfCount').textContent=cfKeys.length+' campos definidos por ti';
  document.getElementById('customkv').innerHTML=cfKeys.map(k=>
   '<div><span class="k">'+k+'</span><span class="v cf">'+fmtv(cf[k])+'</span></div>').join('');
 
@@ -1218,7 +1262,7 @@ async function load(){
 
 
  document.getElementById('rawkv').innerHTML=Object.keys(a).sort()
-  .filter(k=>!(k in cf)).map(k=>'<div><span class="k">'+k+'</span><span class="v">'+fmtv(a[k])+'</span></div>').join('');
+  .filter(k=>!(k in cf)&&a[k]!=null).map(k=>'<div><span class="k">'+k+'</span><span class="v">'+fmtv(a[k])+'</span></div>').join('');
 }
 window.addEventListener('resize',function(){
  if(!DATA)return;drawChart();

@@ -667,7 +667,7 @@ def sintetizar(swc=None, jav=None, kiv=None, ps=None, beta=None,
         fam['subjectivo'] = {'voto': wellness, 'n_modelos': 1,
                              'unanime': True, 'dispersao': 0}
         detalhe.append({'modelo': 'Wellness', 'familia': 'subjectivo',
-                        'estado': f'{wellness:+.0f}', 'voto': wellness})
+                        'estado': f'{wellness:+.2f}', 'voto': wellness})
 
     if not fam:
         return {'ok': False, 'motivo': 'nenhuma família com dados'}
@@ -1291,3 +1291,396 @@ def correlacoes_multi_alvo(series_alvo, series_preditoras, lags=LAGS,
             'numa escala ordenada. O Spearman usa as ordens, portanto o '
             'que conta é a sequência e não a distância entre os valores'),
     }
+
+
+# ══════════════════════════════════════════════════════════════════════════
+# PAINEL DE 7 DIAS (método do HRV4Training, guia do Altini)
+#
+# O conselho sai da MÉDIA DE 7 DIAS contra a faixa normal de 60 dias
+# (± 1 SD), e não do valor de um dia. HRV, FC de repouso e CV do HRV são
+# lidos juntos: o CV sozinho é ambíguo (estável pode ser bom ou suprimido).
+# Os modelos acima continuam todos; isto é uma leitura a mais, ao lado.
+# ══════════════════════════════════════════════════════════════════════════
+
+def _janela(serie, i, n):
+    """Valores não nulos de serie[i-n+1 .. i] (vazio se i < 0)."""
+    if i < 0:
+        return []
+    return [v for v in serie[max(0, i - n + 1):i + 1] if v is not None]
+
+
+def _dir(a, b, s):
+    if a is None or b is None or not s:
+        return 0
+    return 1 if a - b > 0.5 * s else (-1 if a - b < -0.5 * s else 0)
+
+
+TENDENCIA = {
+    'estavel': 'Estável',
+    'bem': 'A lidar bem com o treino',
+    'ma': 'Má adaptação',
+    'fadiga': 'Fadiga acumulada',
+    'sat': 'Saturação (experimental)',
+}
+
+CLASSE_CV = {
+    'bom': 'Estável, HRV na faixa: boa resposta',
+    'instavel': 'Instável, HRV na faixa: atenção',
+    'mau': 'Instável e HRV baixo: má resposta',
+    'suprimido': 'Estável mas suprimido: longe do ideal',
+    'normal': 'CV habitual',
+}
+
+
+def _voto_altini_7d(b7, m60, s60):
+    """Média de 7 dias contra a faixa de 60 dias. Acima de 1,5 SD é atenção
+    (o corpo ainda a recuperar), não prontidão: vota 0."""
+    if b7 is None or m60 is None or s60 is None:
+        return None
+    if b7 < m60 - s60:
+        return -1
+    if b7 > m60 + 1.5 * s60:
+        return 0
+    if b7 > m60 + s60:
+        return 1
+    return 0
+
+
+def _juntar_familias(votos_ln, voto_hf, voto_wl, pesos):
+    fam = []
+    vl = [v for v in votos_ln if v is not None]
+    if vl:
+        fam.append((sum(vl) / len(vl), pesos.get('lnrmssd', 0)))
+    if voto_hf is not None:
+        fam.append((voto_hf, pesos.get('hf', 0)))
+    if voto_wl is not None:
+        fam.append((voto_wl, pesos.get('subjectivo', 0)))
+    den = sum(p for _v, p in fam)
+    if not fam or not den:
+        return None
+    return sum(v * p for v, p in fam) / den
+
+
+def _estado_score(s):
+    if s is None:
+        return None
+    return 'carga' if s >= 0.5 else ('moderado' if s >= -0.2 else 'recuar')
+
+
+def sintese_series(ln, swc=None, altini=None, jav=None, kiv=None, ps=None,
+                   beta=None, wellness=None, pesos=None):
+    """Score da síntese dia a dia: a do dia (a de sempre) e a de 7 dias.
+
+    A de 7 dias troca o Altini do dia pelo Altini da média de 7 dias, o β
+    do dia pela média de 7 dias do β, e o HF e o wellness pela média dos
+    votos dos últimos 7 dias. Plews, Javaloyes e PSlope já são de 7 dias.
+    """
+    pesos = pesos or PESOS_POR_OMISSAO
+    n = len(ln)
+
+    def _serie(d, k):
+        v = (d or {}).get(k) if isinstance(d, dict) else None
+        return v if isinstance(v, list) and len(v) == n else [None] * n
+
+    pl = _serie(swc, 'estado')
+    al = _serie(altini, 'estado') if (altini or {}).get('ok') else [None] * n
+    jv = _serie(jav, 'prescricao')
+    pz = _serie(ps, 'zonas') if (ps or {}).get('ok') else [None] * n
+    if (beta or {}).get('ok'):
+        bt, ag, cr = beta['beta'], beta['agudo'], beta['cronico']
+    else:
+        bt = ag = cr = [None] * n
+    bt7 = _rolling(bt, 7, _media, minimo=4)
+    if (kiv or {}).get('ok'):
+        kv = [(_VOTO.get(p) if h is not None else None)
+              for p, h in zip(kiv['prescricao'], kiv['hf'])]
+    else:
+        kv = [None] * n
+    wl = wellness if wellness and len(wellness) == n else [None] * n
+    b7 = _rolling(ln, 7, _media, minimo=4)
+    m60 = _rolling(ln, 60, _media, minimo=30)
+    s60 = _rolling(ln, 60, _sd, minimo=30)
+
+    dia, sete = [], []
+    for i in range(n):
+        base = [_VOTO.get(pl[i]), _VOTO.get(jv[i]), _VOTO.get(pz[i])]
+        dia.append(_juntar_familias(
+            base + [_VOTO.get(al[i]), _voto_beta(bt[i], ag[i], cr[i])],
+            kv[i], wl[i], pesos))
+        k7, w7 = _janela(kv, i, 7), _janela(wl, i, 7)
+        sete.append(_juntar_familias(
+            base + [_voto_altini_7d(b7[i], m60[i], s60[i]),
+                    _voto_beta(bt7[i], ag[i], cr[i])],
+            sum(k7) / len(k7) if k7 else None,
+            sum(w7) / len(w7) if w7 else None, pesos))
+    r = lambda v: round(v, 3) if v is not None else None
+    return {'dia': [r(v) for v in dia], 'sete': [r(v) for v in sete],
+            'estado_dia': [_estado_score(v) for v in dia],
+            'estado_sete': [_estado_score(v) for v in sete],
+            'metodo': ('a de 7 dias troca o Altini do dia pela média de 7 '
+                       'dias contra a faixa de 60 dias, o β pela média de 7 '
+                       'dias, e o HF e o wellness pela média dos votos dos '
+                       'últimos 7 dias')}
+
+
+def painel(ln, rhr, rmssd, subj, doente=None):
+    """Faixa normal, tendência de 14 dias, CV, o que puxa e mapa de calor.
+
+    ln, rhr, rmssd: séries diárias alinhadas (None onde falta).
+    subj: {nome: série} de itens em que MAIOR = MELHOR (escala 1–5 com
+          5 = ótimo, e horas de sono).
+    doente: série com 1 nos dias marcados como doente na folha.
+    """
+    n = len(ln)
+    if sum(1 for v in ln if v is not None) < 30:
+        return {'ok': False, 'motivo': 'são precisos 30 dias com HRV'}
+    rhr = rhr if rhr and len(rhr) == n else [None] * n
+    doente = doente if doente and len(doente) == n else [None] * n
+
+    b7 = _rolling(ln, 7, _media, minimo=4)
+    r7 = _rolling(rhr, 7, _media, minimo=4)
+    m60 = _rolling(ln, 60, _media, minimo=30)
+    s60 = _rolling(ln, 60, _sd, minimo=30)
+    rm60 = _rolling(rhr, 60, _media, minimo=30)
+    rs60 = _rolling(rhr, 60, _sd, minimo=30)
+
+    def _cv(w):
+        m = _media(w)
+        s = _sd(w)
+        return s / m * 100 if m and s is not None else None
+    cv7 = _rolling(ln, 7, _cv, minimo=4)
+    cm60 = _rolling(cv7, 60, _media, minimo=30)
+    cs60 = _rolling(cv7, 60, _sd, minimo=30)
+    # HRV normalizado: rMSSD sobre o RR médio da medição (RR = 60000/FC)
+    nh = [(v / (60000.0 / f) * 100) if v is not None and f else None
+          for v, f in zip(rmssd, rhr)]
+    n7 = _rolling(nh, 7, _media, minimo=4)
+    nm60 = _rolling(nh, 60, _media, minimo=30)
+    ns60 = _rolling(nh, 60, _sd, minimo=30)
+
+    def _baixo(i):
+        return (b7[i] is not None and m60[i] is not None
+                and s60[i] is not None and b7[i] < m60[i] - s60[i])
+
+    tend = []
+    for i in range(n):
+        if i < 14 or b7[i] is None or m60[i] is None:
+            tend.append(None)
+            continue
+        h = _dir(b7[i], b7[i - 14], s60[i])
+        r = _dir(r7[i], r7[i - 14], rs60[i])
+        c = _dir(cv7[i], cv7[i - 14], cs60[i])
+        bx = _baixo(i)
+        if h < 0 and r < 0:
+            tend.append('sat')
+        elif h < 0 and r > 0 and c > 0:
+            tend.append('ma')
+        elif (h < 0 and r > 0) or (bx and h <= 0 and r >= 0):
+            tend.append('fadiga')
+        elif h >= 0 and r <= 0 and c < 0 and not bx:
+            tend.append('bem')
+        else:
+            tend.append('estavel')
+
+    cvc = []
+    for i in range(n):
+        if None in (cv7[i], cm60[i], b7[i], m60[i]) or not cs60[i]:
+            cvc.append(None)
+            continue
+        alto = cv7[i] > cm60[i] + cs60[i]
+        if alto:
+            cvc.append('mau' if _baixo(i) else 'instavel')
+        elif _baixo(i):
+            cvc.append('suprimido')
+        else:
+            cvc.append('bom' if cv7[i] <= cm60[i] else 'normal')
+
+    L = n - 1
+
+    def _z7(serie, inv=False):
+        a, p = _janela(serie, L, 7), _janela(serie, L - 7, 28)
+        s = _sd(p)
+        if not a or not s:
+            return None
+        return (_media(a) - _media(p)) / s * (-1 if inv else 1)
+
+    puxa = [{'nome': 'HRV', 'z': _z7(ln)},
+            {'nome': 'FC de repouso', 'z': _z7(rhr, inv=True)}]
+    zs = []
+    for nome, serie in subj.items():
+        z = _z7(serie)
+        puxa.append({'nome': nome, 'z': z})
+        if z is not None:
+            zs.append(z)
+    sub_media = sum(zs) / len(zs) if zs else None
+
+    # conselho do dia, pela média de 7 dias
+    ok_faixa = None not in (b7[L], m60[L], s60[L])
+    h_baixo = ok_faixa and b7[L] < m60[L] - s60[L]
+    h_muito = ok_faixa and b7[L] > m60[L] + 1.5 * s60[L]
+    r_alto = (None not in (r7[L], rm60[L], rs60[L])
+              and r7[L] > rm60[L] + rs60[L])
+    nivel = 'verde'
+    texto = 'Seguir o plano: HRV e FC de repouso dentro da faixa normal.'
+    if not ok_faixa:
+        nivel = 'cinza'
+        texto = ('Sem média de 7 dias ou sem 30 dias para a faixa normal: '
+                 'sem conselho hoje.')
+    elif h_baixo and r_alto:
+        nivel = 'vermelho'
+        texto = ('Reduzir a intensidade: HRV abaixo e FC de repouso acima '
+                 'da faixa normal ao mesmo tempo.')
+    elif h_baixo or r_alto:
+        nivel = 'laranja'
+        texto = ('Atenção: ' + ('o HRV de 7 dias está abaixo' if h_baixo
+                                else 'a FC de repouso de 7 dias está acima')
+                 + ' da faixa normal. Ver o contexto antes de mexer no plano.')
+    elif h_muito:
+        nivel = 'laranja'
+        texto = ('Atenção: HRV bem acima do habitual. Pode ser o corpo '
+                 'ainda a recuperar, não prontidão.')
+    if nivel == 'verde' and tend[L] in ('fadiga', 'ma'):
+        nivel = 'laranja'
+        texto = ('Manter, sem subir a carga: os valores estão na faixa, mas '
+                 'a tendência de 14 dias aponta '
+                 + ('fadiga acumulada' if tend[L] == 'fadiga'
+                    else 'má adaptação') + '.')
+    if ok_faixa and sub_media is not None and sub_media < -0.5:
+        texto += ' E sentes-te pior que o habitual.'
+        if nivel == 'verde':
+            nivel = 'laranja'
+    if doente[L] == 1:
+        nivel = 'vermelho'
+        texto = 'Doente marcado hoje: sem treino intenso, seja qual for o HRV.'
+
+    # mapa de calor: cada dia contra os 60 dias anteriores, ± 0,5 SD
+    mapa = {}
+    for nome, serie in subj.items():
+        cls = []
+        for i in range(n):
+            v = serie[i]
+            p = _janela(serie, i - 1, 60)
+            s = _sd(p)
+            if v is None or not s:
+                cls.append(None if v is None else 0)
+                continue
+            z = (v - _media(p)) / s
+            cls.append(1 if z > 0.5 else (-1 if z < -0.5 else 0))
+        mapa[nome] = cls
+
+    r3 = lambda a, d=4: [round(v, d) if v is not None else None for v in a]
+    return {
+        'ok': True,
+        'conselho': {'nivel': nivel, 'texto': texto,
+                     'hrv_baixo': bool(h_baixo), 'hrv_muito_alto': bool(h_muito),
+                     'fc_alta': bool(r_alto), 'subjectivo_z': sub_media,
+                     'doente': doente[L] == 1},
+        'b7': r3(b7), 'm60': r3(m60), 's60': r3(s60),
+        'r7': r3(r7, 2), 'rm60': r3(rm60, 2), 'rs60': r3(rs60, 2),
+        'cv7': r3(cv7, 3), 'cm60': r3(cm60, 3), 'cs60': r3(cs60, 3),
+        'nh': r3(nh, 3), 'n7': r3(n7, 3), 'nm60': r3(nm60, 3),
+        'ns60': r3(ns60, 3),
+        'tendencia': tend, 'classe_cv': cvc,
+        'nomes_tendencia': TENDENCIA, 'nomes_cv': CLASSE_CV,
+        'puxa': puxa, 'mapa': mapa,
+        'doente': [1 if d == 1 else 0 for d in doente],
+        'metodo': ('faixa normal = média de 60 dias ± 1 SD do LnRMSSD; '
+                   'conselho pela média de 7 dias; acima de 1,5 SD é '
+                   'atenção. Tendência: os últimos 7 dias contra os 7 de '
+                   'há 14 dias, com mudança acima de 0,5 SD de 60 dias'),
+    }
+
+
+def o_que_anda(ln, fatores, minimo=5):
+    """Manhãs com e sem cada fator, em % do rMSSD, com intervalo de 90 %.
+
+    Cada manhã é medida contra a média dos 30 dias anteriores (pelo menos
+    15 medições), para a tendência não se confundir com o fator.
+    fatores: [(nome, [True/False/None por dia])].
+    """
+    dev = []
+    for i, v in enumerate(ln):
+        p = _janela(ln, i - 1, 30)
+        dev.append(v - _media(p) if v is not None and len(p) >= 15 else None)
+    fora = []
+    for nome, marca in fatores:
+        com = [d for d, m in zip(dev, marca) if d is not None and m is True]
+        sem = [d for d, m in zip(dev, marca) if d is not None and m is False]
+        e = {'fator': nome, 'n_com': len(com), 'n_sem': len(sem)}
+        if len(com) < minimo or len(sem) < minimo:
+            e['ok'] = False
+        else:
+            d = _media(com) - _media(sem)
+            se = ((_sd(com) ** 2) / len(com) + (_sd(sem) ** 2) / len(sem)) ** 0.5
+            pc = lambda x: (math.exp(x) - 1) * 100
+            e.update({'ok': True, 'pct': round(pc(d), 1),
+                      'ic_inf': round(pc(d - 1.645 * se), 1),
+                      'ic_sup': round(pc(d + 1.645 * se), 1)})
+            e['claro'] = e['ic_inf'] > 0 or e['ic_sup'] < 0
+        fora.append(e)
+    return {'ok': True, 'fatores': fora,
+            'metodo': ('diferença no rMSSD, em %, entre manhãs com e sem o '
+                       'fator. Cada manhã contra a média dos 30 dias '
+                       'anteriores. Intervalo de 90 % (Welch). Pelo menos '
+                       f'{minimo} manhãs de cada lado')}
+
+
+def correlacoes_7d(series, alvo='lnrmssd', lags=LAGS, alfa=0.05):
+    """As mesmas correlações, do dia e entre médias de 7 dias.
+
+    Médias de 7 dias seguidas partilham 6 dias, por isso no p-valor cada
+    7 dias conta como uma observação. A correcção de Benjamini-Hochberg
+    corre sobre todos os testes das duas escalas juntos.
+    """
+    base = series.get(alvo)
+    if not base:
+        return {'ok': False, 'motivo': f'sem série "{alvo}"'}
+    base7 = _rolling(base, 7, _media, minimo=4)
+    testes = []
+    for nome, vs in series.items():
+        if nome == alvo or not vs:
+            continue
+        fa, fb = FAMILIA_DE.get(alvo), FAMILIA_DE.get(nome)
+        if tuple(sorted((alvo, nome))) in CIRCULARES or (fa and fa == fb):
+            continue
+        for tipo, a_s, b_s, div in (('dia', vs, base, 1),
+                                    ('7d', _rolling(vs, 7, _media, minimo=4),
+                                     base7, 7)):
+            for lag in lags:
+                a = a_s[:len(a_s) - lag] if lag else a_s
+                b = b_s[lag:] if lag else b_s
+                m = min(len(a), len(b))
+                r, n = _spearman(a[:m], b[:m])
+                if r is None:
+                    continue
+                p = _p_de_r(r, max(4, n // div))
+                testes.append({'serie': nome, 'tipo': tipo, 'lag': lag,
+                               'rho': round(r, 3), 'n': n, 'p': p})
+    corte = _bh([t['p'] for t in testes], alfa)
+    for t in testes:
+        t['significativa'] = (corte is not None and t['p'] is not None
+                              and t['p'] <= corte)
+        t['p'] = round(t['p'], 5) if t['p'] is not None else None
+
+    linhas = []
+    for nome in dict.fromkeys(t['serie'] for t in testes):
+        melhor = {}
+        for tipo in ('dia', '7d'):
+            c = [t for t in testes if t['serie'] == nome and t['tipo'] == tipo]
+            sg = [t for t in c if t['significativa']] or c
+            melhor[tipo] = max(sg, key=lambda t: abs(t['rho'])) if sg else None
+        d, s = melhor['dia'], melhor['7d']
+        ds = bool(d and d['significativa'])
+        ss = bool(s and s['significativa'])
+        usar = None
+        if ss and (not ds or abs(s['rho']) > abs(d['rho'])):
+            usar = '7d'
+        elif ds:
+            usar = 'dia'
+        linhas.append({'serie': nome, 'dia': d, 'sete': s, 'usar': usar})
+    return {'ok': True, 'alvo': alvo, 'linhas': linhas,
+            'p_corte_bh': corte, 'n_testes': len(testes),
+            'metodo': ('Spearman com atrasos de 0 a 28 dias, do dia e entre '
+                       'médias de 7 dias. No p-valor de 7 dias cada 7 dias '
+                       'conta como uma observação. Benjamini-Hochberg sobre '
+                       'todos os testes das duas escalas juntos')}

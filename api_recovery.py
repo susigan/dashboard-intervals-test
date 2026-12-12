@@ -42,13 +42,16 @@ def registar(app):
                             # Intervals.icu entra a seguir e tem
                             # prioridade — ver a nota em _juntar_rhr
                             'rhr_folha': x.get('rhr') or x.get('hr'),
-                            'sono_h': x.get('sleep') or x.get('sono'),
+                            # o sheets_client devolve 'sleep_hours'; 'sleep'/'sono'
+                            # nunca existiram e as horas ficavam sempre vazias
+                            'sono_h': x.get('sleep_hours'),
                             'sono_qualidade': x.get('sleep_quality'),
                             'fadiga': x.get('fatiga') or x.get('fadiga'),
                             'stress': x.get('stress'),
                             'humor': x.get('humor'),
                             'dores': x.get('soreness') or x.get('dores'),
                             'peso': x.get('peso'),
+                            'doente': x.get('doente'),
                         })
                 if registos:
                     origem.append('folha')
@@ -161,7 +164,7 @@ def registar(app):
                 if sum(1 for v in hfp if v is not None) >= 30:
                     series['hf_power'] = [hrec._ln(v) for v in hfp]
                 for campo in ('sono_h', 'sono_qualidade', 'fadiga',
-                              'stress', 'dores', 'peso'):
+                              'stress', 'dores', 'humor', 'peso'):
                     vs = [d.get(campo) for d in seq]
                     if sum(1 for v in vs if isinstance(v, (int, float))) >= 30:
                         series[campo] = [float(v) if isinstance(
@@ -176,6 +179,16 @@ def registar(app):
                         k: v for k, v in diag_carga.items()
                         if k in ('carga', 'pmc', 'ftlm')}
                 res['correlacoes'] = hrec.correlacoes(series)
+                # as mesmas, do dia e entre médias de 7 dias
+                carga_k = 'tss' if 'tss' in series else (
+                    'kj' if 'kj' in series else None)
+                s7 = {k: series[k] for k in
+                      ('lnrmssd', 'rhr', 'hf_power', 'wellness', 'sono_h',
+                       'sono_qualidade', 'fadiga', 'dores', 'stress',
+                       'humor') if k in series}
+                if carga_k:
+                    s7[carga_k] = series[carga_k]
+                res['correlacoes_7d'] = hrec.correlacoes_7d(s7)
 
                 # ── cada MODELO como alvo, não só o HRV em bruto ─────
                 #
@@ -225,6 +238,13 @@ def registar(app):
                                       'erro': f'{type(e).__name__}: {e}'}
 
             res['datas'] = [d['data'] for d in seq]
+
+            # ── painel de 7 dias, síntese de 7 dias, o que anda com o HRV ─
+            try:
+                res.update(_painel(hrec, seq, ln, res, locals().get('series')))
+            except Exception as e:
+                res['painel'] = {'ok': False,
+                                 'motivo': f'{type(e).__name__}: {e}'}
             # o LnRMSSD DIÁRIO: o gráfico do SWC precisa dele para se ver
             # a dispersão de que a banda foi feita. Só a média de 7 dias
             # esconde os dias que a produziram
@@ -531,6 +551,77 @@ def _carga_e_pmc(seq, diag=None):
     return fora
 
 
+# Itens subjectivos para o painel, todos com maior = melhor.
+SUBJ_PAINEL = (('sono_h', 'Horas de sono'),
+               ('sono_qualidade', 'Qualidade do sono'),
+               ('fadiga', 'Cansaço / vontade de treinar'),
+               ('dores', 'Cansaço muscular'),
+               ('stress', 'Stress do dia'),
+               ('humor', 'Humor'))
+
+
+def _num(v):
+    return float(v) if isinstance(v, (int, float)) else None
+
+
+def _painel(hrec, seq, ln, res, series):
+    """Painel de 7 dias, as duas sínteses dia a dia e o que anda com o HRV."""
+    rhr = [_num(d.get('rhr')) for d in seq]
+    rmssd = [_num(d.get('hrv')) for d in seq]
+    subj = {nome: [_num(d.get(k)) for d in seq] for k, nome in SUBJ_PAINEL}
+    doente = [1 if _num(d.get('doente')) == 1 else 0 for d in seq]
+    fora = {'painel': hrec.painel(ln, rhr, rmssd, subj, doente),
+            'rmssd': rmssd, 'rhr': rhr}
+
+    pesos = (res.get('pesos_ajustados') or {}).get('pesos')
+    fora_wl = _serie_wellness(seq)
+    fora['wellness_serie'] = [round(v, 3) if v is not None else None
+                              for v in fora_wl]
+    fora['sintese_series'] = hrec.sintese_series(
+        ln, swc=res.get('swc'), altini=res.get('altini'),
+        jav=res.get('javaloyes'), kiv=res.get('kiviniemi'),
+        ps=res.get('pslope'), beta=res.get('beta'),
+        wellness=fora_wl, pesos=pesos)
+
+    # fatores: marca True/False por dia, None quando não se sabe
+    n = len(seq)
+    carga = (series or {}).get('tss') or (series or {}).get('kj')
+    fatores = []
+    if carga and len(carga) == n:
+        pos = sorted(c for c in carga if c and c > 0)
+        if pos:
+            p75 = pos[int(len(pos) * 0.75)]
+            fatores.append(('Treino duro na véspera',
+                            [None] + [c is not None and c >= p75
+                                      for c in carga[:-1]]))
+    # "abaixo do habitual" = abaixo da média dos 30 dias anteriores menos
+    # 0,5 SD. Um limiar fixo (≤ 2) não serve: na folha real os itens são
+    # médias decimais, quase sempre entre 3,0 e 3,5, e nunca chegam a 2
+    def _abaixo(serie):
+        marca = []
+        for i in range(n):
+            p = [v for v in serie[max(0, i - 30):i] if v is not None]
+            s = hrec._sd(p)
+            if serie[i] is None or len(p) < 15 or not s:
+                marca.append(None)
+            else:
+                marca.append(serie[i] < hrec._media(p) - 0.5 * s)
+        return marca
+    for k, nome in SUBJ_PAINEL:
+        fatores.append((nome + ' abaixo do habitual', _abaixo(subj[nome])))
+    fatores.append(('Doente marcado', [d == 1 for d in doente]))
+    fora['o_que_anda'] = hrec.o_que_anda(ln, fatores)
+    return fora
+
+
+# Sentido de cada campo: +1 se subir é melhor. Os itens da folha são
+# escalas 1–5 com 5 = melhor (sheets_client.ESCALA_1A5), incluindo
+# cansaço/vontade de treinar, cansaço muscular e stress: estavam com −1,
+# e um dia péssimo contava como bom nesses três. Só a RHR é invertida.
+CAMPOS_WELLNESS = {'sono_qualidade': +1, 'sono_h': +1, 'rhr': -1,
+                   'fadiga': +1, 'stress': +1, 'dores': +1, 'humor': +1}
+
+
 def _serie_wellness(seq):
     """Voto de wellness dia a dia, para os pesos poderem ser medidos.
 
@@ -538,8 +629,7 @@ def _serie_wellness(seq):
     antecipa, é preciso a série toda.
     """
     import hrv_recovery as hrec
-    campos = {'sono_qualidade': +1, 'sono_h': +1, 'rhr': -1,
-              'fadiga': -1, 'stress': -1, 'dores': -1, 'humor': +1}
+    campos = CAMPOS_WELLNESS
     fora = []
     for i in range(len(seq)):
         votos = []
@@ -547,7 +637,8 @@ def _serie_wellness(seq):
             hoje = seq[i].get(campo)
             if not isinstance(hoje, (int, float)):
                 continue
-            jan = [float(seq[k][campo]) for k in range(max(0, i - 27), i)
+            # os 28 dias ANTERIORES (antes eram 27: range(i-27, i))
+            jan = [float(seq[k][campo]) for k in range(max(0, i - 28), i)
                    if isinstance(seq[k].get(campo), (int, float))]
             if len(jan) < 14:
                 continue
@@ -569,12 +660,7 @@ def _wellness(seq):
     """
     import hrv_recovery as hrec
 
-    campos = {
-        'sono_qualidade': +1, 'sono_h': +1,
-        'rhr': -1,           # RHR alta é mau
-        'fadiga': -1, 'stress': -1, 'dores': -1,
-        'humor': +1,
-    }
+    campos = CAMPOS_WELLNESS
     votos, detalhe = [], {}
     for campo, sentido in campos.items():
         vs = [d.get(campo) for d in seq]
@@ -585,7 +671,9 @@ def _wellness(seq):
                      if isinstance(v, (int, float))), None)
         if hoje is None:
             continue
-        janela = reais[-28:]
+        # os 28 valores ANTERIORES: o de hoje não entra na própria
+        # referência (antes entrava, e puxava o z para zero)
+        janela = reais[:-1][-28:]
         m = sum(janela) / len(janela)
         s = hrec._sd(janela)
         if not s:
@@ -602,6 +690,7 @@ def _wellness(seq):
         'n_campos': len(votos),
         'campos': detalhe,
         'nota': ('z-score de cada campo contra os seus 28 dias, com o sinal '
-                 'invertido nos que são maus quando sobem (RHR, fadiga, '
-                 'stress, dores). É a única fonte independente do sensor'),
+                 'invertido só na RHR. Sono, fadiga, stress, dores e humor '
+                 'são escalas 1–5 com 5 = melhor. É a única fonte '
+                 'independente do sensor'),
     }

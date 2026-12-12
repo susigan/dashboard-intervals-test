@@ -25,8 +25,68 @@ BODY = """
   <span id="rcEstado" class="sub"></span>
 </div>
 
+<style>
+.rc7 { --grn:#3FB950; --red:#F85149; --org:#F0883E; --neu:#30363d;
+  --mut:#8b949e; --ink:#e6e6e6; --band:rgba(93,173,226,.20);
+  --acc:#A371F7; --sh:rgba(255,255,255,.035); }
+.rc7 .cons { border-left:4px solid var(--mut); padding:10px 14px; margin:8px 0 12px;
+  background:#161b22; border-radius:6px; font-size:15px; }
+.rc7 .kp { display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr));
+  gap:10px; margin-bottom:6px; }
+.rc7 .kp > div { background:#161b22; border:1px solid #30363d; border-radius:8px;
+  padding:10px 12px; }
+.rc7 .kp .l { font-size:11px; color:var(--mut); }
+.rc7 .kp .v { font-size:24px; font-weight:600; margin:4px 0 2px; }
+.rc7 .kp .v small { font-size:12px; color:var(--mut); font-weight:400; }
+.rc7 .kp .s { font-size:11px; color:var(--mut); }
+.rc7 .kp .e { font-size:12px; font-weight:600; margin-top:4px; }
+.rc7 .row { display:grid; grid-template-columns:minmax(150px,230px) 1fr 70px;
+  gap:10px; align-items:center; font-size:12px; padding:3px 0; }
+.rc7 .row .num { text-align:right; }
+.rc7 .trk { position:relative; height:12px; background:#21262d; border-radius:3px; }
+.rc7 .trk .z { position:absolute; left:50%; top:-2px; bottom:-2px; width:1px;
+  background:var(--mut); }
+.rc7 .trk .b { position:absolute; top:2px; bottom:2px; border-radius:2px; }
+.rc7 .trk .ci { position:absolute; top:5px; height:2px; background:var(--ink); }
+.rc7 .hm { display:grid; grid-template-columns:minmax(150px,200px) 1fr; gap:3px 10px;
+  font-size:12px; align-items:center; }
+.rc7 .hm .cells { display:grid; gap:1px; height:14px; }
+.rc7 .hm .cells span { border-radius:1px; }
+.rc7 svg { display:block; width:100%; }
+.rc7 .mut { color:var(--mut); font-size:11px; }
+</style>
+
+<div class="rc7">
+<!-- o conselho do dia, pela média de 7 dias (método HRV4Training) -->
+<div id="rcConselho"></div>
+<div id="rcKpis" class="kp"></div>
+
+<h2 style="font-size:15px;margin-top:18px;">O que está a puxar, 7 dias contra o mês anterior</h2>
+<p class="mut" style="margin:0 0 6px;">Média dos últimos 7 dias contra os 28 antes deles, em desvios-padrão. Verde: melhor que o habitual. FC de repouso invertida: descer é bom.</p>
+<div id="rcPuxa"></div>
+
+<h2 style="font-size:15px;margin-top:18px;">Fisiologia em repouso: HRV, FC e CV juntos</h2>
+<p class="mut" style="margin:0 0 6px;">Linha: média de 7 dias. Faixa: média de 60 dias ± 1 SD. Pontos laranja: HRV mais de 1,5 SD acima (atenção, não prontidão). Tira do topo: tendência dos últimos 14 dias. Triângulos: dias marcados como doente.</p>
+<div class="chartbox"><svg id="rcFis" role="img" aria-label="Tendência, HRV, FC de repouso, CV do HRV e HRV normalizado"></svg></div>
+<div id="rcLegFis" class="legend"></div>
+
+<h2 style="font-size:15px;margin-top:18px;">Como te sentiste, dia a dia</h2>
+<p class="mut" style="margin:0 0 6px;">Últimos 60 dias. Cada dia contra os 60 dias anteriores: verde acima de 0,5 SD, vermelho abaixo. Escalas 1–5 com 5 = ótimo.</p>
+<div id="rcMapa" class="hm"></div>
+
+<h2 style="font-size:15px;margin-top:18px;">O que anda com o teu HRV</h2>
+<div id="rcAnda"></div>
+</div>
+
 <!-- a resposta do dia -->
+<h2 style="font-size:15px;margin-top:18px;">Os modelos: síntese do dia</h2>
 <div id="rcSintese"></div>
+<div class="rc7">
+<h3 style="margin-top:14px;">Síntese do dia × síntese de 7 dias</h3>
+<p class="mut" style="margin:0 0 6px;">A de 7 dias troca o Altini do dia pela média de 7 dias contra a faixa de 60 dias, o β pela sua média de 7 dias, e o HF e o wellness pela média dos votos de 7 dias. Reage menos a um dia mau isolado.</p>
+<div id="rcS7k" class="kp"></div>
+<div class="chartbox"><svg id="rcS7" role="img" aria-label="Estado e score da síntese do dia e da síntese de 7 dias"></svg></div>
+</div>
 
 <!-- a persistência: há quanto tempo se está assim -->
 <div id="rcPersistencia"></div>
@@ -41,6 +101,7 @@ BODY = """
 <div id="rcModelos"></div>
 
 <h2 style="font-size:15px;margin-top:18px;">O que anda com o quê</h2>
+<div class="rc7"><div id="rcCorr7"></div></div>
 <div id="rcCorrelacoes"></div>
 
 <h3 style="font-size:14px;margin-top:14px;">E qual dos modelos acompanha melhor o treino?</h3>
@@ -70,6 +131,7 @@ function rcCarregar(){
    +p.cobertura_pct+'%) · '+p.de+' a '+p.ate;
   rcSintese(); rcPersistencia(); rcGrafico(); rcModelos();
   rcCorrelacoes(); rcCobertura();
+  rc7Tudo();
  }).catch(e=>{ est.textContent='erro: '+e.message; });
 }
 
@@ -776,6 +838,8 @@ function rcModelos(){
 
  h+=rcBloco('Wellness — folha diária', RC.wellness, function(m){
   return '<p class="sub">'+m.nota+'</p>'
+   +'<div class="rc7"><p id="rcWlEst" style="font-size:12px;margin:4px 0;"></p>'
+   +'<svg id="rcWlSvg" role="img" aria-label="Voto do wellness dia a dia com a banda"></svg></div>'
    +'<table style="border-collapse:collapse;font-size:11px;">'
    +'<tr class="sub" style="text-align:left;">'
    +'<th style="padding-right:14px;">Campo</th><th style="padding-right:14px;">Hoje</th>'
@@ -796,7 +860,8 @@ function rcModelos(){
  // zero e sairia em branco
  Array.prototype.forEach.call(
   document.querySelectorAll('#rcModelos details'), function(d){
-   d.addEventListener('toggle', function(){ if(d.open) rcRedesenhar(); });
+   d.addEventListener('toggle', function(){
+    if(d.open){ rcRedesenhar(); try{ rc7Wellness(); }catch(e){} } });
   });
 }
 
@@ -1065,6 +1130,275 @@ function rcCobertura(){
   +'contam dias de calendário, não medições — com buracos, uma "média de '
   +'28 dias" pode assentar em muito menos pontos do que parece.</p>';
 }
+
+// ══ painel de 7 dias, o que anda com o HRV, síntese de 7 dias ══════════
+// Os números vêm todos da API (utils/hrv_recovery.py: painel,
+// sintese_series, o_que_anda, correlacoes_7d). Aqui só se desenha.
+const RC7_COR = {verde:'var(--grn)', laranja:'var(--org)',
+                 vermelho:'var(--red)', cinza:'var(--mut)'};
+const RC7_TEND = {estavel:'var(--neu)', bem:'var(--grn)', ma:'var(--org)',
+                  fadiga:'var(--red)', sat:'var(--acc)'};
+const RC7_CV = {bom:'var(--grn)', instavel:'var(--org)', mau:'var(--red)',
+                suprimido:'var(--red)', normal:'var(--neu)'};
+const RC7_EST = {carga:'var(--grn)', moderado:'var(--neu)', recuar:'var(--red)'};
+const RC7_ESTN = {carga:'Carga', moderado:'Moderado', recuar:'Recuar'};
+const RC7_SERIE = {rhr:'FC de repouso', hf_power:'HF power',
+  wellness:'Wellness (voto)', sono_h:'Horas de sono',
+  sono_qualidade:'Qualidade do sono', fadiga:'Cansaço / vontade de treinar',
+  dores:'Cansaço muscular', stress:'Stress do dia', humor:'Humor',
+  tss:'Carga do treino (TSS)', kj:'Carga do treino (kJ)'};
+
+function rc7Esc(s){ return String(s).replace(/[&<>"']/g, function(c){
+  return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+function rc7D(s){ const p=String(s).split('-'); return p[2]+'/'+p[1]; }
+function rc7Ult(a){ for(let i=(a||[]).length-1;i>=0;i--) if(a[i]!=null) return a[i]; return null; }
+function rc7Barra(z, max, cor){
+ const w=Math.min(Math.abs(z),max)/max*50;
+ return '<div class="trk"><div class="z"></div><div class="b" style="'
+  +(z>=0?'left:50%':'left:'+(50-w)+'%')+';width:'+w+'%;background:'+cor+'"></div></div>';
+}
+
+function rc7Tudo(){
+ try{ rc7Painel(); }catch(e){ document.getElementById('rcConselho').innerHTML='<p class="mut">painel: '+rc7Esc(e.message)+'</p>'; }
+ try{ rc7Fis(); }catch(e){}
+ try{ rc7Anda(); }catch(e){}
+ try{ rc7Sintese(); }catch(e){}
+ try{ rc7Corr(); }catch(e){}
+ try{ rc7Wellness(); }catch(e){}
+}
+
+function rc7Painel(){
+ const P=(RC||{}).painel||{};
+ const box=document.getElementById('rcConselho');
+ if(!P.ok){
+  box.innerHTML='<p class="mut">Painel de 7 dias: '+rc7Esc(P.motivo||'sem dados')+'</p>';
+  ['rcKpis','rcPuxa','rcMapa','rcLegFis'].forEach(function(i){ document.getElementById(i).innerHTML=''; });
+  return;
+ }
+ const c=P.conselho, L=RC.datas.length-1;
+ box.innerHTML='<div class="cons" style="border-left-color:'+RC7_COR[c.nivel]+'">'
+  +'<span style="color:'+RC7_COR[c.nivel]+'">●</span> '+rc7Esc(c.texto)+'</div>';
+
+ const ms=v=>v==null?'—':Math.round(Math.exp(v));
+ const f=(v,d)=>v==null?'—':(+v).toFixed(d);
+ const b7=P.b7[L], m=P.m60[L], s=P.s60[L], r7=P.r7[L], rm=P.rm60[L], rs=P.rs60[L];
+ const cv=P.cv7[L], cm=P.cm60[L], cs=P.cs60[L];
+ const hrvH=RC.rmssd[L]!=null?Math.round(RC.rmssd[L])+' ms':'sem medição';
+ const rhrH=RC.rhr[L]!=null?Math.round(RC.rhr[L])+' bpm':'sem medição';
+ const tl=P.tendencia[L], cl=P.classe_cv[L];
+ const kp=[
+  ['HRV, média de 7 dias', ms(b7), 'ms',
+   'hoje '+hrvH+(m!=null&&s!=null?' · faixa '+ms(m-s)+'–'+ms(m+s)+' ms':''),
+   c.hrv_baixo?['abaixo da faixa','var(--red)']:c.hrv_muito_alto?['muito acima: atenção','var(--org)']:(m!=null?['dentro da faixa','var(--grn)']:['sem faixa (30 dias)','var(--mut)'])],
+  ['FC de repouso, média de 7 dias', r7==null?'—':Math.round(r7), 'bpm',
+   'hoje '+rhrH+(rm!=null&&rs!=null?' · faixa '+Math.round(rm-rs)+'–'+Math.round(rm+rs)+' bpm':''),
+   c.fc_alta?['acima da faixa','var(--red)']:(rm!=null?['dentro da faixa','var(--grn)']:['sem faixa (30 dias)','var(--mut)'])],
+  ['Estabilidade do HRV (CV de 7 dias)', f(cv,1), '%',
+   cm!=null&&cs!=null?'faixa habitual '+f(cm-cs,1)+'–'+f(cm+cs,1)+' %':'sem faixa',
+   cl?[P.nomes_cv[cl], cl==='normal'?'var(--mut)':RC7_CV[cl]]:['—','var(--mut)']],
+  ['Tendência dos últimos 14 dias', '', '', 'HRV, FC de repouso e CV do HRV juntos',
+   tl?[P.nomes_tendencia[tl], tl==='estavel'?'var(--mut)':RC7_TEND[tl]]:['—','var(--mut)']]
+ ];
+ document.getElementById('rcKpis').innerHTML=kp.map(function(k){
+  return '<div><div class="l">'+k[0]+'</div>'
+   +(k[1]!==''?'<div class="v">'+k[1]+' <small>'+k[2]+'</small></div>'
+     :'<div class="v" style="font-size:19px;margin:8px 0 6px;color:'+k[4][1]+'">'+rc7Esc(k[4][0])+'</div>')
+   +'<div class="s">'+rc7Esc(k[3])+'</div>'
+   +(k[1]!==''?'<div class="e" style="color:'+k[4][1]+'">'+rc7Esc(k[4][0])+'</div>':'')+'</div>';
+ }).join('');
+
+ document.getElementById('rcPuxa').innerHTML=P.puxa.map(function(x){
+  if(x.z==null) return '<div class="row"><span>'+rc7Esc(x.nome)+'</span><span class="mut">sem dados</span><span></span></div>';
+  const cor=x.z>=0.5?'var(--grn)':x.z<=-0.5?'var(--red)':'var(--mut)';
+  return '<div class="row"><span>'+rc7Esc(x.nome)+'</span>'+rc7Barra(x.z,2.5,cor)
+   +'<span class="num">'+(x.z>0?'+':'')+x.z.toFixed(1)+'</span></div>';
+ }).join('');
+
+ // mapa de calor: últimos 60 dias
+ const N=RC.datas.length, H=Math.min(60,N), i0=N-H;
+ const linha=function(nome, cls, titulo){
+  const cel=[];
+  for(let i=i0;i<N;i++){
+   const v=cls[i];
+   const cor=v===1?'var(--grn)':v===-1?'var(--red)':v===0?'var(--neu)':'transparent';
+   cel.push('<span title="'+rc7D(RC.datas[i])+': '+titulo(v)+'" style="background:'+cor+';'+(v==null?'outline:1px solid #21262d;':'')+'"></span>');
+  }
+  return '<span>'+rc7Esc(nome)+'</span><div class="cells" style="grid-template-columns:repeat('+H+',minmax(0,1fr))">'+cel.join('')+'</div>';
+ };
+ const tit=v=>v===1?'melhor que o habitual':v===-1?'pior que o habitual':v===0?'habitual':'sem resposta';
+ let h=linha('Doente (1 = sim)', P.doente.map(d=>d===1?-1:0), v=>v===-1?'doente':'—');
+ Object.keys(P.mapa).forEach(function(k){ h+=linha(k, P.mapa[k], tit); });
+ h+='<span></span><div class="mut" style="display:flex;justify-content:space-between"><span>'
+  +rc7D(RC.datas[i0])+'</span><span>'+rc7D(RC.datas[N-1])+'</span></div>';
+ document.getElementById('rcMapa').innerHTML=h;
+
+ const lg=Object.keys(P.nomes_tendencia).map(k=>'<span><i style="background:'+RC7_TEND[k]+'"></i>'+rc7Esc(P.nomes_tendencia[k])+'</span>').join('')
+  +Object.keys(P.nomes_cv).map(k=>'<span><i style="background:'+RC7_CV[k]+';opacity:.6"></i>CV: '+rc7Esc(P.nomes_cv[k])+'</span>').join('')
+  +'<span><i style="background:var(--red);clip-path:polygon(50% 100%,0 0,100% 0)"></i>Doente = 1</span>';
+ document.getElementById('rcLegFis').innerHTML=lg;
+}
+
+function rc7Fis(){
+ const P=(RC||{}).painel||{}, svg=document.getElementById('rcFis');
+ if(!P.ok){ svg.innerHTML=''; svg.setAttribute('height',0); return; }
+ const N=RC.datas.length, ln=RC.lnrmssd;
+ const W=svg.clientWidth||800, pl=46, gw=W-pl-10;
+ const x=i=>pl+i/Math.max(1,N-1)*gw, cw=(gw/N+0.6).toFixed(1);
+ const strips=[
+  ['HRV (ln rMSSD)', ln, P.b7, P.m60, P.s60, 150, 2],
+  ['FC de repouso (bpm)', RC.rhr, P.r7, P.rm60, P.rs60, 100, 0],
+  ['CV do HRV, 7 dias (%)', null, P.cv7, P.cm60, P.cs60, 80, 1, P.classe_cv.map(c=>c?RC7_CV[c]:null)],
+  ['HRV normalizado (rMSSD ÷ RR médio)', P.nh, P.n7, P.nm60, P.ns60, 80, 1]
+ ];
+ let out='', y0=34;
+ if(N>14) out+='<rect x="'+x(N-14)+'" y="0" width="'+(x(N-1)-x(N-14)+4)+'" height="9999" fill="var(--sh)"/>';
+ for(let i=0;i<N;i++) if(P.tendencia[i]) out+='<rect x="'+x(i).toFixed(1)+'" y="6" width="'+cw+'" height="14" fill="'+RC7_TEND[P.tendencia[i]]+'"/>';
+ for(let i=0;i<N;i++) if(P.doente[i]===1) out+='<path d="M'+(x(i)-4).toFixed(1)+',22 l8,0 l-4,7 Z" fill="var(--red)"/>';
+ strips.forEach(function(st){
+  const nome=st[0], dia=st[1], base=st[2], m=st[3], s=st[4], h=st[5], dc=st[6], fundo=st[7];
+  const vals=[];
+  for(let i=0;i<N;i++){
+   [dia&&dia[i], base[i], m[i]!=null&&s[i]!=null?m[i]-s[i]:null, m[i]!=null&&s[i]!=null?m[i]+s[i]:null]
+    .forEach(function(v){ if(v!=null&&v!==false) vals.push(v); });
+  }
+  if(!vals.length) return;
+  const lo=Math.min.apply(null,vals), hi=Math.max.apply(null,vals), pad=(hi-lo)*0.08||1;
+  const top=y0+30, bot=y0+h+12;
+  const y=v=>bot-(v-(lo-pad))/((hi+pad)-(lo-pad))*(bot-top);
+  out+='<text x="0" y="'+(y0+12)+'" font-size="13" font-weight="600" fill="var(--ink)">'+nome+'</text>';
+  out+='<text x="'+(pl-6)+'" y="'+(top+4)+'" font-size="11" text-anchor="end" fill="var(--mut)">'+(hi+pad).toFixed(dc)+'</text>';
+  out+='<text x="'+(pl-6)+'" y="'+bot+'" font-size="11" text-anchor="end" fill="var(--mut)">'+(lo-pad).toFixed(dc)+'</text>';
+  if(fundo) for(let i=0;i<N;i++) if(fundo[i]) out+='<rect x="'+x(i).toFixed(1)+'" y="'+top+'" width="'+cw+'" height="'+(bot-top)+'" fill="'+fundo[i]+'" opacity="0.35"/>';
+  let up='', dn='';
+  for(let i=0;i<N;i++) if(m[i]!=null&&s[i]!=null){
+   up+=(up?'L':'M')+x(i).toFixed(1)+','+y(m[i]+s[i]).toFixed(1);
+   dn='L'+x(i).toFixed(1)+','+y(m[i]-s[i]).toFixed(1)+dn; }
+  if(up) out+='<path d="'+up+dn+'Z" fill="var(--band)"/>';
+  if(dia) for(let i=0;i<N;i++) if(dia[i]!=null){
+   const alto=dia===ln&&m[i]!=null&&s[i]!=null&&dia[i]>m[i]+1.5*s[i];
+   out+='<circle cx="'+x(i).toFixed(1)+'" cy="'+y(dia[i]).toFixed(1)+'" r="'+(alto?3.2:2)+'" fill="'+(alto?'var(--org)':'var(--mut)')+'" opacity="'+(alto?1:0.6)+'"/>';
+  }
+  let p='';
+  for(let i=0;i<N;i++) if(base[i]!=null) p+=(p?'L':'M')+x(i).toFixed(1)+','+y(base[i]).toFixed(1);
+  if(p) out+='<path d="'+p+'" fill="none" stroke="var(--ink)" stroke-width="1.8"/>';
+  y0=bot+16;
+ });
+ const passo=N>120?30:15;
+ for(let i=N-1;i>=0;i-=passo) out+='<text x="'+x(i)+'" y="'+(y0+8)+'" font-size="11" text-anchor="'+(i===N-1?'end':'middle')+'" fill="var(--mut)">'+rc7D(RC.datas[i])+'</text>';
+ svg.setAttribute('viewBox','0 0 '+W+' '+(y0+14)); svg.setAttribute('height',y0+14);
+ svg.innerHTML=out;
+}
+
+function rc7Anda(){
+ const a=(RC||{}).o_que_anda||{}, box=document.getElementById('rcAnda');
+ if(!a.ok){ box.innerHTML='<p class="mut">'+rc7Esc(a.motivo||'sem dados')+'</p>'; return; }
+ const fs=a.fatores.filter(f=>f.ok);
+ const mx=Math.max.apply(null,[10].concat(fs.map(f=>Math.max(Math.abs(f.ic_inf),Math.abs(f.ic_sup)))));
+ const pos=v=>50+v/mx*50;
+ box.innerHTML=a.fatores.map(function(f){
+  if(!f.ok) return '<div class="row"><span>'+rc7Esc(f.fator)+'</span><span class="mut">poucos dias ('+f.n_com+' com, '+f.n_sem+' sem)</span><span></span></div>';
+  const cor=!f.claro?'var(--mut)':f.pct<0?'var(--red)':'var(--grn)';
+  const ini=Math.min(pos(0),pos(f.pct)), w=Math.abs(pos(f.pct)-pos(0));
+  return '<div class="row"><span>'+rc7Esc(f.fator)+' <span class="mut">('+f.n_com+')</span></span>'
+   +'<div class="trk"><div class="z"></div><div class="b" style="left:'+ini+'%;width:'+w+'%;background:'+cor+'"></div>'
+   +'<div class="ci" style="left:'+pos(f.ic_inf)+'%;width:'+(pos(f.ic_sup)-pos(f.ic_inf))+'%"></div></div>'
+   +'<span class="num">'+(f.pct>0?'+':'')+f.pct.toFixed(1)+' %</span></div>';
+ }).join('')+'<p class="mut" style="margin-top:8px">'+rc7Esc(a.metodo)
+  +'. A linha fina é o intervalo; cinzento quando o intervalo cruza o zero. Entre parênteses: manhãs com o fator.</p>';
+}
+
+function rc7Sintese(){
+ const S=(RC||{}).sintese_series, svg=document.getElementById('rcS7');
+ if(!S){ svg.innerHTML=''; return; }
+ const N=RC.datas.length, L=N-1, eD=S.estado_dia, e7=S.estado_sete;
+ const trocas=e=>{ let c=0,a=null; e.forEach(v=>{ if(v){ if(a&&v!==a) c++; a=v; } }); return c; };
+ const rec=e=>e.filter(v=>v==='recuar').length;
+ let ig=0, tot=0; eD.forEach((v,i)=>{ if(v&&e7[i]){ tot++; if(v===e7[i]) ig++; } });
+ const k=[
+  ['Hoje, síntese do dia', RC7_ESTN[eD[L]]||'—', 'score '+(S.dia[L]!=null?S.dia[L].toFixed(2):'—'), RC7_EST[eD[L]]],
+  ['Hoje, síntese de 7 dias', RC7_ESTN[e7[L]]||'—', 'score '+(S.sete[L]!=null?S.sete[L].toFixed(2):'—'), RC7_EST[e7[L]]],
+  ['Mudanças de estado em '+N+' dias', trocas(eD)+' → '+trocas(e7), 'do dia → de 7 dias', 'var(--ink)'],
+  ['Dias em "Recuar"', rec(eD)+' → '+rec(e7), tot?'concordam em '+Math.round(ig/tot*100)+' % dos dias':'', 'var(--ink)']
+ ];
+ document.getElementById('rcS7k').innerHTML=k.map(function(x){
+  const c=(!x[3]||x[3]==='var(--neu)')?'var(--mut)':x[3];
+  return '<div><div class="l">'+x[0]+'</div><div class="v" style="color:'+c+'">'+rc7Esc(x[1])+'</div><div class="s">'+rc7Esc(x[2])+'</div></div>';
+ }).join('');
+ const W=svg.clientWidth||800, pl=92, gw=W-pl-10, x=i=>pl+i/Math.max(1,N-1)*gw, cw=(gw/N+0.6).toFixed(1);
+ let out='';
+ [['do dia',eD,4],['de 7 dias',e7,26]].forEach(function(r){
+  out+='<text x="0" y="'+(r[2]+13)+'" font-size="13" fill="var(--ink)">'+r[0]+'</text>';
+  for(let i=0;i<N;i++) if(r[1][i]) out+='<rect x="'+x(i).toFixed(1)+'" y="'+r[2]+'" width="'+cw+'" height="18" fill="'+RC7_EST[r[1][i]]+'"/>';
+ });
+ const top=60, bot=190, y=v=>bot-(v+1)/2*(bot-top);
+ out+='<text x="0" y="'+(top+10)+'" font-size="13" fill="var(--ink)">score</text>';
+ [[1,'+1'],[0.5,'0,5'],[-0.2,'−0,2'],[-1,'−1']].forEach(function(g){
+  out+='<line x1="'+pl+'" x2="'+(pl+gw)+'" y1="'+y(g[0])+'" y2="'+y(g[0])+'" stroke="var(--mut)" stroke-dasharray="3 3" stroke-width="'+(Math.abs(g[0])===1?0.5:1)+'"/>'
+   +'<text x="'+(pl-6)+'" y="'+(y(g[0])+4)+'" font-size="11" text-anchor="end" fill="var(--mut)">'+g[1]+'</text>';
+ });
+ [[S.dia,'var(--mut)',1.2],[S.sete,'var(--ink)',2]].forEach(function(r){
+  let p=''; for(let i=0;i<N;i++) if(r[0][i]!=null) p+=(p?'L':'M')+x(i).toFixed(1)+','+y(r[0][i]).toFixed(1);
+  out+='<path d="'+p+'" fill="none" stroke="'+r[1]+'" stroke-width="'+r[2]+'"/>';
+ });
+ const passo=N>120?30:15;
+ for(let i=N-1;i>=0;i-=passo) out+='<text x="'+x(i)+'" y="'+(bot+18)+'" font-size="11" text-anchor="'+(i===N-1?'end':'middle')+'" fill="var(--mut)">'+rc7D(RC.datas[i])+'</text>';
+ out+='<text x="'+(W-10)+'" y="'+(top-6)+'" font-size="11" text-anchor="end" fill="var(--mut)">cinzento: do dia · branco: de 7 dias</text>';
+ svg.setAttribute('viewBox','0 0 '+W+' '+(bot+26)); svg.setAttribute('height',bot+26);
+ svg.innerHTML=out;
+}
+
+function rc7Corr(){
+ const c=(RC||{}).correlacoes_7d||{}, box=document.getElementById('rcCorr7');
+ if(!c.ok||!(c.linhas||[]).length){ box.innerHTML=''; return; }
+ const bar=t=>{
+  if(!t) return '<div class="trk"></div>';
+  const w=Math.abs(t.rho)*50, cor=t.rho>0?'var(--grn)':'var(--red)';
+  return '<div class="trk"><div class="z"></div><div class="b" style="'+(t.rho>=0?'left:50%':'left:'+(50-w)+'%')
+   +';width:'+w+'%;'+(t.significativa?'background:'+cor:'background:transparent;border:1.5px solid var(--mut)')+'"></div></div>';
+ };
+ const txt=t=>t?(t.rho>0?'+':'')+t.rho.toFixed(2)+' · '+t.lag+' d':'—';
+ box.innerHTML='<p class="mut" style="margin:0 0 6px;">Do dia e entre médias de 7 dias, contra o LnRMSSD. '
+  +rc7Esc(c.metodo)+'. Barra cheia: significativa. Barra vazada: não. "Usar" indica a mais forte entre as significativas.</p>'
+  +'<table style="font-size:12px;"><thead><tr><th>Série</th><th style="width:34%">do dia</th><th style="width:34%">médias de 7 dias</th><th>usar</th></tr></thead><tbody>'
+  +c.linhas.map(function(l){
+   return '<tr><td>'+rc7Esc(RC7_SERIE[l.serie]||l.serie)+'</td>'
+    +'<td>'+bar(l.dia)+'<span class="mut">'+txt(l.dia)+'</span></td>'
+    +'<td>'+bar(l.sete)+'<span class="mut">'+txt(l.sete)+'</span></td>'
+    +'<td><b>'+(l.usar==='7d'?'7 dias':l.usar==='dia'?'do dia':'—')+'</b></td></tr>';
+  }).join('')+'</tbody></table>';
+}
+
+// tira do wellness com a banda, dentro do bloco "Wellness — folha diária"
+function rc7Wellness(){
+ const w=(RC||{}).wellness_serie, box=document.getElementById('rcWlSvg');
+ if(!w||!box) return;
+ const N=w.length, W05=0.5/1.5, W1=1/1.5;
+ const W=box.clientWidth||800, pl=40, gw=W-pl-10, x=i=>pl+i/Math.max(1,N-1)*gw, cw=(gw/N+0.6).toFixed(1);
+ const top=8, bot=130, y=v=>bot-(v+1)/2*(bot-top);
+ let out='';
+ for(let i=0;i<N;i++) if(w[i]!=null){
+  const c=w[i]>W05?'var(--grn)':w[i]<-W05?'var(--red)':null;
+  if(c) out+='<rect x="'+x(i).toFixed(1)+'" y="'+top+'" width="'+cw+'" height="'+(bot-top)+'" fill="'+c+'" opacity="0.25"/>';
+ }
+ out+='<rect x="'+pl+'" y="'+y(W05)+'" width="'+gw+'" height="'+(y(-W05)-y(W05))+'" fill="var(--band)"/>';
+ [[W1,'+1 SD'],[0,'0'],[-W1,'−1 SD']].forEach(function(g){
+  out+='<line x1="'+pl+'" x2="'+(pl+gw)+'" y1="'+y(g[0])+'" y2="'+y(g[0])+'" stroke="var(--mut)" stroke-dasharray="3 3" stroke-width="0.8"/>'
+   +'<text x="'+(pl-4)+'" y="'+(y(g[0])+4)+'" font-size="10" text-anchor="end" fill="var(--mut)">'+g[1]+'</text>';
+ });
+ let p=''; for(let i=0;i<N;i++) if(w[i]!=null) p+=(p?'L':'M')+x(i).toFixed(1)+','+y(w[i]).toFixed(1);
+ out+='<path d="'+p+'" fill="none" stroke="var(--ink)" stroke-width="1.5"/>';
+ box.setAttribute('viewBox','0 0 '+W+' '+(bot+6)); box.setAttribute('height',bot+6);
+ box.innerHTML=out;
+ const v=rc7Ult(w), est=document.getElementById('rcWlEst');
+ if(est&&v!=null) est.innerHTML='Hoje: <b style="color:'+(v>W05?'var(--grn)':v<-W05?'var(--red)':'var(--mut)')+'">'
+  +(v>W1?'acima de 1 SD':v>W05?'acima da banda':v<-W1?'abaixo de 1 SD':v<-W05?'abaixo da banda':'dentro da banda')
+  +'</b> <span class="mut">(voto '+v.toFixed(2)+'; banda ± 0,5 SD = ±'+W05.toFixed(2)+', tracejado ± 1 SD)</span>';
+}
+
+window.addEventListener('resize', function(){
+ if(!RC) return;
+ try{ rc7Fis(); rc7Sintese(); rc7Wellness(); }catch(e){}
+});
 
 rcCarregar();
 """

@@ -37,8 +37,10 @@ MAPA_WELLNESS = {
     'soreness':      ['Cansaço Muscular Geral', 'Muscle Soreness', 'Soreness'],
     'peso':          ['Peso', 'Weight'],
     'fat':           ['FAT', 'Fat', 'Gordura'],
+    # sem 'hrv_hf'/'HRV_HF': a procura parcial casava o cabeçalho 'HRV'
+    # com eles, e numa folha sem coluna de HF o HRV entrava como HF
     'hf_power':      ['HF Power', 'HF_Power', 'hf_power', 'HF', 'hf',
-                      'hrv_hf', 'HRV_HF', 'hf power'],
+                      'hf power'],
     'doente':        ['Doente', 'doente', 'Sick', 'Doenca'],
     'performance':   ['Performance', 'performance', 'Desempenho'],
 }
@@ -55,7 +57,12 @@ RANGES = {'Peso': (30, 200), 'BF': (3, 50), 'Calorias': (500, 6000),
           'Carb': (0, 800), 'Fat': (0, 400), 'Ptn': (0, 400),
           'Net': (-2000, 4000), 'hrv': (5, 250), 'rhr': (25, 120),
           'sleep_hours': (0, 16), 'peso': (30, 200), 'fat': (3, 50),
-          'doente': (0, 5), 'performance': (0, 5)}
+          'doente': (0, 5), 'performance': (0, 5),
+          # escalas 1-5: um '34' na folha (3,4 sem vírgula) fica de fora
+          'sleep_quality': (1, 5), 'stress': (1, 5), 'fatiga': (1, 5),
+          'humor': (1, 5), 'soreness': (1, 5),
+          # 0,0000 na folha é medição que falhou, não HF zero
+          'hf_power': (1e-9, 1e9)}
 
 _gc = None
 _erro_auth = None

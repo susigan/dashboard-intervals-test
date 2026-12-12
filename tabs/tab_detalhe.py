@@ -362,7 +362,7 @@ def _cp_wp_da_modalidade(mod):
     return cp, wp
 
 
-BODY = r"""<a href="/">&larr; Voltar a lista</a>
+BODY = r"""<a href="/">&larr; Voltar &agrave; lista</a>
 <h1 id="title">A carregar...</h1>
 <div class="sub" id="subtitle"></div>
 <div class="cards prim" id="cards"></div>
@@ -371,8 +371,8 @@ BODY = r"""<a href="/">&larr; Voltar a lista</a>
 <style>
 .chip{display:inline-block;padding:1px 8px;border-radius:10px;font-size:11px;font-weight:600;
  border:1px solid currentColor;line-height:16px;white-space:nowrap}
-.chip.AER{color:#3FB950;background:#3FB95014}.chip.TRN{color:#E3B341;background:#E3B34114}
-.chip.ANA{color:#F85149;background:#F8514914}
+.chip.AER{color:#4A9FD8;background:#4A9FD814}.chip.TRN{color:#E3C441;background:#E3C44114}
+.chip.ANA{color:#E0524C;background:#E0524C14}
 .dfa-cards .card .value small{font-size:12px;color:#8b949e;font-weight:400;margin-left:4px}
 .dfa-cards .card .sub2{font-size:11px;color:#8b949e;margin-top:4px}
 table.lim{width:100%;border-collapse:collapse;font-size:13px}
@@ -384,9 +384,22 @@ table.lim td{padding:6px 8px;border-bottom:1px solid #21262d;text-align:right;
 table.lim tr.fraco td{color:#8b949e}
 .nc{text-transform:none}
 table.dfa-iv th{text-transform:none;letter-spacing:0}
+.zrow{display:grid;grid-template-columns:minmax(0,9.5em) minmax(0,10.5em) minmax(0,1fr) minmax(0,6.5em);gap:10px;align-items:center;padding:5px 0;font-size:13px}
+.zrow .zl{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.zrow .zl i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:7px;vertical-align:-1px}
+.zrow .zr{color:#8b949e;font-variant-numeric:tabular-nums;white-space:nowrap}
+.zrow .zt{height:14px;background:#21262d;border-radius:3px;overflow:hidden}.zrow .zt b{display:block;height:100%}
+.zrow .zv{text-align:right;font-variant-numeric:tabular-nums;color:#c9d1d9;white-space:nowrap}
+.zhead{display:grid;grid-template-columns:minmax(0,9.5em) minmax(0,10.5em) minmax(0,1fr) minmax(0,6.5em);gap:10px;font-size:11px;color:#8b949e;padding-bottom:4px;border-bottom:1px solid #21262d;margin-bottom:2px}
+.zhead span:last-child{text-align:right}
+.znota{font-size:13px;color:#8b949e;margin:10px 0 16px}.znota b{color:#E3C441;font-weight:600}
+.zdot{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:6px;vertical-align:0}
+@media(max-width:600px){.zrow,.zhead{grid-template-columns:minmax(0,6.2em) minmax(0,8.6em) minmax(0,1fr) minmax(0,5.6em);gap:6px;font-size:12px}}
+.card .label .q{display:inline-block;width:13px;height:13px;border:1px solid #484f58;border-radius:50%;font-size:9px;line-height:11px;text-align:center;color:#8b949e;margin-left:3px;vertical-align:1px}
+.cards.prim .card .value,.dfa-cards .card .value{color:#e6edf3}
+.cards.prim .card .label,.dfa-cards .card .label{font-size:11px}
 .tag{display:inline-block;margin-left:6px;padding:0 6px;border-radius:4px;font-size:11px;line-height:16px;border:1px solid currentColor;white-space:nowrap}
-.tag.rec{color:#48C9B0}.tag.aviso{color:#E3B341}
-table.lim tr.rec td{font-weight:600}table.lim tr.incoer td{color:#8b949e}
+.tag.rec{color:#5DADE2}.tag.aviso{color:#8b949e;border-style:dashed}
+table.lim tr.rec td{font-weight:600}table.lim tr.incoer td{color:#8b949e}table.lim tr.incoer td:nth-child(2),table.lim tr.incoer td:nth-child(3){text-decoration:line-through}
 .cards.prim .card .value{font-size:26px}
 .cards.sec{margin:0}.cards.sec .card .value{font-size:16px;color:#c9d1d9}
 details.mais{margin:-8px 0 20px}
@@ -414,6 +427,7 @@ details.mais{margin:-8px 0 20px}
     <canvas id="a1x" height="300"></canvas>
   </div>
 </div>
+<div id="dfaZonasSessao"></div>
 <div class="chartbox">
   <div class="legend" id="dfaLegend"></div>
   <canvas id="dfaChart" height="240"></canvas>
@@ -426,19 +440,19 @@ details.mais{margin:-8px 0 20px}
 <div class="wrap"><table class="dfa-iv">
   <thead><tr><th>#</th><th>Tipo</th><th>In&iacute;cio</th><th>Dura&ccedil;&atilde;o</th><th>W m&eacute;d</th>
   <th>FC m&eacute;d</th><th>&alpha;1 fim (60 s)</th><th>&alpha;1 m&eacute;dio (&ge;120 s)</th>
-  <th>% v&aacute;lido</th><th>Artef. %</th><th>Resp.</th></tr></thead>
+  <th>% v&aacute;lido</th><th>Artefactos %</th><th>Resp. (rpm)</th></tr></thead>
   <tbody id="dfaIvBody"></tbody></table></div>
 <p class="sub" id="dfaIvNota"></p>
 </div>
 
-<h2>Series temporais</h2>
+<h2>S&eacute;ries temporais</h2>
 <div class="toggles" id="toggles"></div>
 <div class="controls" style="margin:4px 0;display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
-  <span class="sub">Suavizacao:</span>
+  <span class="sub">Suaviza&ccedil;&atilde;o:</span>
   <input type="range" id="rollSlider" min="0" max="4" step="1" value="0"
          style="width:160px" oninput="setRoll()">
-  <span id="rollTxt" class="sub">sem suavizacao</span>
-  <span class="sub" style="opacity:.7">| W' e M' nao sao suavizados: ja' sao um integral</span>
+  <span id="rollTxt" class="sub">sem suaviza&ccedil;&atilde;o</span>
+  <span class="sub">W&prime; e M&prime; n&atilde;o s&atilde;o suavizados: j&aacute; s&atilde;o um integral.</span>
 </div>
 <div class="chartbox">
   <div class="legend" id="legend"></div>
@@ -449,10 +463,10 @@ details.mais{margin:-8px 0 20px}
 <h2>NIRS &middot; SmO<sub>2</sub> / THb</h2>
 <div class="toggles" id="nirsToggles"></div>
 <div class="controls" style="margin:4px 0;display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
-  <span class="sub">Suavizacao NIRS:</span>
+  <span class="sub">Suaviza&ccedil;&atilde;o NIRS:</span>
   <input type="range" id="rollNirs" min="0" max="4" step="1" value="0"
          style="width:160px" oninput="setRollNirs()">
-  <span id="rollNirsTxt" class="sub">sem suavizacao</span>
+  <span id="rollNirsTxt" class="sub">sem suaviza&ccedil;&atilde;o</span>
 </div>
 <div id="nirsAviso"></div>
 <div class="chartbox">
@@ -462,27 +476,29 @@ details.mais{margin:-8px 0 20px}
 <div class="cards" id="nirsCards"></div>
 </div>
 
-<h2>Power vs HR &middot; decoupling</h2>
+<h2>Pot&ecirc;ncia vs FC &middot; desacoplamento</h2>
 <div class="chartbox">
   <div class="legend" id="pvhLegend"></div>
   <canvas id="pvh" height="240"></canvas>
 </div>
 
-<h2>Curva de potencia</h2>
+<h2>Curva de pot&ecirc;ncia</h2>
 <div class="chartbox">
   <div class="legend" id="pcLegend"></div>
   <canvas id="pc" height="240"></canvas>
 </div>
 
-<h2>Distribuicao</h2>
+<h2>Distribui&ccedil;&atilde;o</h2>
+<p class="sub" style="margin:-6px 0 10px">Cor de cada barra = zona FTP do Intervals.icu. Linhas verticais = VT1 e VT2 estimados nesta sess&atilde;o (quando existem).</p>
 <div class="grid2">
-  <div class="chartbox"><div class="legend"><span><i style="background:#5DADE2"></i>Tempo por potencia</span></div>
+  <div class="chartbox"><div class="legend"><span>Tempo por pot&ecirc;ncia (W)</span></div>
     <canvas id="phist" height="200"></canvas></div>
-  <div class="chartbox"><div class="legend"><span><i style="background:#E74C3C"></i>Tempo por HR</span></div>
+  <div class="chartbox"><div class="legend"><span>Tempo por FC (bpm)</span></div>
     <canvas id="hhist" height="200"></canvas></div>
 </div>
 
-<h2>Tempo em zonas</h2>
+<h2>Tempo em zonas FTP</h2>
+<p class="sub" style="margin:-6px 0 10px">Zonas configuradas no Intervals.icu (pot&ecirc;ncia em % do FTP, FC em bpm). As zonas a partir dos limiares desta sess&atilde;o est&atilde;o na sec&ccedil;&atilde;o DFA &alpha;1.</p>
 <div id="zones"></div>
 
 <h2>Intervalos
@@ -504,7 +520,7 @@ details.mais{margin:-8px 0 20px}
   <button onclick="mxSalvarAtividade()"
     style="padding:6px 16px;background:#1c2331;border:1px solid #3FB950;
     color:#3FB950;border-radius:6px;cursor:pointer;font-size:12px;font-weight:600;">
-    💾 Salvar dados desta atividade
+    Guardar no hist&oacute;rico
   </button>
   <span id="mxSalvarStatus" style="font-size:11px;color:#8b949e;"></span>
 </div>
@@ -572,7 +588,7 @@ function setRollNirs(){
  document.getElementById('rollNirsTxt').textContent =
   ROLL_NIRS ? 'media movel de '
     +(ROLL_NIRS<60?ROLL_NIRS+'s':(ROLL_NIRS/60)+'min')+' (centrada)'
-    : 'sem suavizacao';
+    : 'sem suavização';
  drawNirs();
 }
 
@@ -581,7 +597,7 @@ function setRoll(){
  const j=ROLL_JANELAS[idx];
  document.getElementById('rollTxt').textContent =
   j ? 'media movel de '+(j<60?j+'s':(j/60)+'min')+' (centrada)'
-    : 'sem suavizacao';
+    : 'sem suavização';
  Object.keys(STREAMS_ORIG).forEach(function(k){
   STREAMS[k] = ROLL_EXCEPCOES.indexOf(k)>=0
     ? STREAMS_ORIG[k].slice()
@@ -773,41 +789,115 @@ function drawPowerCurve(pc){
  g.textAlign='left';
 }
 
-function drawHist(id,bins,col,unit){
+// Limites superiores das zonas FTP do Intervals.icu (W ou bpm). O ultimo e' aberto.
+function limitesZonas(tipo){
+ const a=(DATA&&DATA.activity)||{};
+ if(tipo==='watts'){const ftp=a.icu_ftp||a.icu_pm_ftp;
+  if(!ftp||!Array.isArray(a.icu_power_zones)||!a.icu_power_zones.length) return null;
+  return a.icu_power_zones.map((p,i,arr)=>i===arr.length-1?Infinity:Math.round(p*ftp/100));}
+ if(Array.isArray(a.icu_hr_zones)&&a.icu_hr_zones.length)
+  return a.icu_hr_zones.map((b,i,arr)=>i===arr.length-1?Infinity:b);
+ return null;
+}
+function zonaDe(v,lims){for(let i=0;i<lims.length;i++) if(v<=lims[i]) return i; return lims.length-1;}
+function faixa(lims,i){
+ if(i===0) return '≤ '+lims[0];
+ if(lims[i]===Infinity) return '> '+lims[i-1];
+ return (lims[i-1]+1)+'–'+lims[i];
+}
+// VT1/VT2 desta sessao para desenhar nos histogramas (preenchido por renderDFA)
+let VT_SESSAO=null;
+
+function drawHist(id,bins,col,tipo){
  const o=ctx(id,200),g=o.g,W=o.W,H=o.H;
  if(!bins||!bins.length){noData(g,W,H,'Sem histograma');return;}
- const PL=44,PR=12,PT=10,PB=26,w=W-PL-PR,h=H-PT-PB;
+ const PL=44,PR=12,PT=30,PB=26,w=W-PL-PR,h=H-PT-PB;
  const mx=Math.max.apply(null,bins.map(b=>b.secs||0));
- const bw=w/bins.length;
+ const bw=w/bins.length, lims=tipo?limitesZonas(tipo):null;
  bins.forEach(function(b,i){
   const bh=h*(b.secs||0)/(mx||1);
-  g.fillStyle=col;g.globalAlpha=.75;
+  g.fillStyle=lims?ZR[zonaDe((b.min+b.max)/2,lims)]:col;g.globalAlpha=.85;
   g.fillRect(PL+i*bw+1,PT+h-bh,bw-2,bh);g.globalAlpha=1;});
- g.fillStyle='#8b949e';g.font='9px sans-serif';g.textAlign='center';
+ g.fillStyle='#8b949e';g.font='10px sans-serif';g.textAlign='center';
  bins.forEach(function(b,i){ if(i%Math.ceil(bins.length/8)!==0)return;
   g.fillText(b.min,PL+i*bw+bw/2,H-8);});
  g.textAlign='right';
  for(let i=0;i<=3;i++)g.fillText(Math.round((mx-mx*i/3)/60)+'m',PL-6,PT+h*i/3+3);
  g.textAlign='left';
+ // VT1/VT2 da sessao: posicao pelo valor, assumindo bins de largura constante
+ const v0=bins[0].min, v1=bins[bins.length-1].max+1, X=v=>PL+(v-v0)/(v1-v0)*w;
+ if(VT_SESSAO&&tipo) [['VT1',VT_SESSAO.vt1,LV1],['VT2',VT_SESSAO.vt2,LV2]].forEach(function(x,j){
+  const v=x[1]&&(tipo==='watts'?x[1].w:x[1].bpm); if(v==null||v<v0||v>v1) return;
+  // linha no grafico; rotulo na faixa de cima, fora das barras
+  const xx=X(v); g.strokeStyle=x[2];g.lineWidth=1.6;g.setLineDash([]);
+  g.beginPath();g.moveTo(xx,PT-4);g.lineTo(xx,PT+h);g.stroke();
+  g.fillStyle=x[2];g.font='11px sans-serif';g.textAlign='center';g.fillText(x[0]+' '+Math.round(v),xx,12+j*0);g.textAlign='left';});
 }
 
 function drawZones(a){
  const el=document.getElementById('zones');
- let html='';
- const PZ=['#58D68D','#5DADE2','#F4D03F','#E67E22','#E74C3C','#C0392B','#8E44AD'];
- function bar(title,items){
-  const tot=items.reduce((s,x)=>s+x.secs,0)||1;
-  return '<h3>'+title+'</h3><div class="zbar">'+items.map(function(x,i){
-   const pct=x.secs/tot*100;
-   return '<div style="width:'+pct+'%;background:'+PZ[i%PZ.length]+'" title="'+x.label+'">'+
-    (pct>6?Math.round(pct)+'%':'')+'</div>';}).join('')+'</div>'+
-   '<div class="sub" style="margin:0">'+items.map(x=>x.label+' '+Math.round(x.secs/60)+'m').join(' · ')+'</div>';
+ function bloco(title,lims,secs){
+  const tot=secs.reduce((s,x)=>s+x,0)||1;
+  return '<div class="chartbox"><div class="legend"><span>'+title+'</span></div>'
+   +'<div class="zhead"><span>Zona</span><span>Faixa</span><span></span><span>Tempo</span></div>'
+   +secs.map(function(s,i){const p=s/tot*100;
+    return '<div class="zrow"><span class="zl"><i style="background:'+ZR[i]+'"></i>Z'+(i+1)+'</span>'
+     +'<span class="zr">'+(lims?faixa(lims,i):'')+'</span>'
+     +'<span class="zt"><b style="width:'+p.toFixed(1)+'%;background:'+ZR[i]+'"></b></span>'
+     +'<span class="zv">'+mmss(s)+' · '+Math.round(p)+'%</span></div>';}).join('')+'</div>';
  }
+ let html='';
  if(Array.isArray(a.icu_zone_times)&&a.icu_zone_times.length)
-  html+=bar('Potencia',a.icu_zone_times.map((z,i)=>({label:z.id||('Z'+(i+1)),secs:z.secs||z.seconds||0})));
+  html+=bloco('Potência (W)',limitesZonas('watts'),a.icu_zone_times.map(z=>z.secs||z.seconds||0));
  if(Array.isArray(a.icu_hr_zone_times)&&a.icu_hr_zone_times.length)
-  html+=bar('Frequencia cardiaca',a.icu_hr_zone_times.map((s,i)=>({label:'Z'+(i+1),secs:s||0})));
- el.innerHTML=html||'<div class="sub">Sem dados de zonas</div>';
+  html+=bloco('Frequência cardíaca (bpm)',limitesZonas('heartrate'),a.icu_hr_zone_times.map(s=>s||0));
+ el.innerHTML=html?'<div class="grid2">'+html+'</div>':'<div class="sub">Esta sessão não tem tempo por zonas.</div>';
+}
+
+// Zonas a partir dos limiares desta sessao (como no TrueAlpha1 Lab):
+// 3 zonas (polarizado) e 5 zonas (recuperacao ate 90% do VT1; meio entre VT1 e VT2).
+// Tempo em cada zona medido pela FC desta sessao.
+const riscas=()=>'repeating-linear-gradient(135deg,'+ZR[3]+' 0 4px,#8a6d12 4px 7px)';
+// Porque e' que o "tempo facil" difere entre o alpha1 e a FC
+function reconcilia(t3){
+ const s=DFA&&DFA.ok&&DFA.sessao; if(!s) return '';
+ const r=s.regimes_s, tv=(r.AER+r.TRN+r.ANA)||1, tot=t3.reduce((a,b)=>a+b,0)||1;
+ return '<p class="znota" style="margin-top:-8px">O α1 esteve em AER '+Math.round(r.AER/tv*100)+'% do tempo válido; pela FC, abaixo do VT1 foram '
+  +Math.round(t3[0]/tot*100)+'%. Medem coisas diferentes: a FC reage com atraso às mudanças de potência, o α1 não.</p>';
+}
+function zonasSessao(vt1,vt2){
+ const box=document.getElementById('dfaZonasSessao');
+ if(!box) return;
+ if(!(vt1&&vt2&&vt1.bpm!=null&&vt2.bpm!=null&&vt2.bpm>vt1.bpm)){box.innerHTML='';return;}
+ const hr=(STREAMS_ORIG.heartrate||[]).filter(v=>typeof v==='number'&&v>0);
+ const dur=window.__ELAPSED__||hr.length;
+ const temW=vt1.w!=null&&vt2.w!=null&&vt2.w>vt1.w;
+ function cortes(a,b){const m=(a+b)/2;return {z3:[a,b],z5:[0.9*a,a,m,b]};}
+ const cb=cortes(vt1.bpm,vt2.bpm), cw=temW?cortes(vt1.w,vt2.w):null;
+ function tempo(c){const n=new Array(c.length+1).fill(0);
+  hr.forEach(v=>{let i=0;while(i<c.length&&v>c[i])i++;n[i]++;});
+  return n.map(k=>hr.length?k/hr.length*dur:0);}
+ function fx(c,i){const r=Math.round;return i===0?'≤ '+r(c[0]):i===c.length?'> '+r(c[c.length-1]):r(c[i-1])+1+'–'+r(c[i]);}
+ function tabela(titulo,nomes,cores,c3b,c3w){
+  const t=tempo(c3b), tot=t.reduce((s,x)=>s+x,0)||1;
+  return '<div class="chartbox"><div class="legend"><span>'+titulo+'</span></div>'
+   +'<div class="zhead"><span>Zona</span><span>FC'+(c3w?' · W':'')+'</span><span></span><span>Tempo</span></div>'
+   +nomes.map(function(n,i){const p=t[i]/tot*100;
+    return '<div class="zrow"><span class="zl" title="'+n+'"><i style="background:'+cores[i]+'"></i>'+n+'</span>'
+     +'<span class="zr">'+fx(c3b,i)+(c3w?' · '+fx(c3w,i):'')+'</span>'
+     +'<span class="zt"><b style="width:'+p.toFixed(1)+'%;background:'+cores[i]+'"></b></span>'
+     +'<span class="zv">'+mmss(t[i])+' · '+Math.round(p)+'%</span></div>';}).join('')+'</div>';
+ }
+ // Comparacao com as zonas FTP: onde acaba a Z2 FTP vs onde esta o VT1 desta sessao
+ const lw=limitesZonas('watts');
+ const nota=(temW&&lw&&lw[1]!==Infinity)?' A Z2 das zonas FTP vai até <b>'+lw[1]+' W</b>; o VT1 desta sessão está em <b>'+Math.round(vt1.w)+' W</b>.':'';
+ box.innerHTML='<h3 style="margin-top:18px">Zonas a partir dos limiares desta sessão</h3>'
+  +'<div class="grid2">'
+  +tabela('3 zonas · modelo polarizado',['Abaixo do VT1','Entre VT1 e VT2','Acima do VT2'],[A1C.AER,A1C.TRN,A1C.ANA],cb.z3,cw&&cw.z3)
+  +tabela('5 zonas · calibração',['Recuperação','Resistência','Tempo','Limiar','Intenso'],[ZR[0],A1C.AER,A1C.TRN,riscas(),A1C.ANA],cb.z5,cw&&cw.z5)
+  +'</div><p class="znota">Cortes só desta sessão: VT1 '+Math.round(vt1.bpm)+' bpm e VT2 '+Math.round(vt2.bpm)+' bpm. '
+  +'Nas 5 zonas, a recuperação vai até 90% do VT1 e Tempo/Limiar dividem ao meio o intervalo entre VT1 e VT2. Não substituem um teste de FTP.'+nota+'</p>'
+  +reconcilia(tempo(cb.z3));
 }
 
 function fmtv(v){
@@ -820,7 +910,24 @@ function fmtv(v){
 // ── DFA a1 ──────────────────────────────────────────────────────────────
 // Usa os streams do alphaHRV (dfa_a1, artifacts, RRa1). Os limiares vem de
 // /api/hrv/limiares e o a1 por intervalo de /api/activity/<id>/dfa.
-const A1C={AER:'#3FB950',TRN:'#E3B341',ANA:'#F85149'};
+// Rampa de intensidade unica (Z1..Z7). AER/TRN/ANA usam Z2/Z4/Z6.
+const ZR=['#7D8FA6','#4A9FD8','#45B8A0','#E3C441','#F0883E','#E0524C','#B04A9E'];
+const TIPO_IV={WORK:'Trabalho',RECOVERY:'Recuperação',REST:'Descanso',WARMUP:'Aquecimento',COOLDOWN:'Arrefecimento'};
+const tipoIv=v=>TIPO_IV[v]||v;
+const COL_IV={label:'Volta',type:'Tipo',start_time:'Início',elapsed_time:'Duração',distance:'Distância (m)',average_watts:'W méd.',max_watts:'W máx.',weighted_average_watts:'NP',average_heartrate:'FC méd.',max_heartrate:'FC máx.',average_cadence:'Cadência',intensity:'IF %',joules:'Trabalho (J)',decoupling:'Desacopl. %'};
+function celIv(c,v){
+ if((c==='average_watts'||c==='average_heartrate')&&typeof v==='number'&&isFinite(v)){
+  const l=limitesZonas(c==='average_watts'?'watts':'heartrate');
+  if(l){const z=zonaDe(v,l);return '<span class="zdot" style="background:'+ZR[z]+'" title="Z'+(z+1)+'"></span>'+Math.round(v);}
+ }
+ if(v==null||v==='NaN'||(typeof v==='number'&&!isFinite(v))) return '—';
+ if(c==='type') return tipoIv(v);
+ if(c==='start_time'||c==='elapsed_time') return mmss(v);
+ return typeof v==='number'?Math.round(v*10)/10:v;
+}
+const A1C={AER:ZR[1],TRN:ZR[3],ANA:ZR[5]};
+// Limiares: tinta neutra. VT1 mais clara, VT2 um pouco mais escura; o traco diz o metodo.
+const LV1='#e6edf3', LV2='#9aa4ae';
 const A1_YMAX=1.75;
 let ERRO_DFA=null, ERRO_LIM=null, DFA=null, LIM=null, A1X_EIXO='watts';
 function regimeA1(v){return v==null?null:(v>=0.75?'AER':(v>=0.5?'TRN':'ANA'));}
@@ -847,14 +954,14 @@ function limiaresLinhas(){
  const li=LIM.limiares||{}, q=LIM.rra1_quebra||{};
  function val(o,k){return (o&&o[k]&&o[k].ok)?o[k].valor:null;}
  function motivo(o){const h=o&&(o.heartrate||o.watts);return h&&!h.ok?h.motivo:null;}
- if(q.ok) out.push({k:'vt1r',nome:'VT1 · quebra RRa1 × FC',bpm:q.VT1_bpm,w:q.PT1_w,dp:q.VT1_dp,cor:'#48C9B0'});
+ if(q.ok) out.push({k:'vt1r',nome:'VT1 · quebra RRa1 × FC',bpm:q.VT1_bpm,w:q.PT1_w,dp:q.VT1_dp,cor:LV1,dash:[],rot:'VT1'});
  if(li.HRVT1c) out.push({k:'c',nome:'HRVT1c · α1 '+(li.HRVT1c.a1_alvo||0).toFixed(2)+' (individual)',
-  bpm:val(li.HRVT1c,'heartrate'),w:val(li.HRVT1c,'watts'),motivo:motivo(li.HRVT1c),cor:'#5DADE2'});
+  bpm:val(li.HRVT1c,'heartrate'),w:val(li.HRVT1c,'watts'),motivo:motivo(li.HRVT1c),cor:LV1,dash:[6,4],rot:'c'});
  if(li.HRVT1s) out.push({k:'s',nome:'HRVT1 clássico · α1 0.75',fraco:true,
-  bpm:val(li.HRVT1s,'heartrate'),w:val(li.HRVT1s,'watts'),motivo:motivo(li.HRVT1s),cor:'#3FB950'});
- if(q.ok) out.push({k:'vt2r',nome:'VT2 · quebra RRa1 × FC',bpm:q.VT2_bpm,w:q.PT2_w,dp:q.VT2_dp,cor:'#F0883E'});
+  bpm:val(li.HRVT1s,'heartrate'),w:val(li.HRVT1s,'watts'),motivo:motivo(li.HRVT1s),cor:LV1,dash:[2,4],rot:'0.75'});
+ if(q.ok) out.push({k:'vt2r',nome:'VT2 · quebra RRa1 × FC',bpm:q.VT2_bpm,w:q.PT2_w,dp:q.VT2_dp,cor:LV2,dash:[],rot:'VT2'});
  if(li.HRVT2) out.push({k:'2',nome:'HRVT2 · α1 0.50',
-  bpm:val(li.HRVT2,'heartrate'),w:val(li.HRVT2,'watts'),motivo:motivo(li.HRVT2),cor:'#F85149'});
+  bpm:val(li.HRVT2,'heartrate'),w:val(li.HRVT2,'watts'),motivo:motivo(li.HRVT2),cor:LV2,dash:[6,4],rot:'0.50'});
  // Recomendado: quebra de RRa1 (sem ela, HRVT1c/HRVT2). Um VT1 que fique
  // igual ou acima do VT2 da mesma sessao nao serve como limiar aerobio.
  const vt2=out.find(l=>l.k==='vt2r'&&l.w!=null)||out.find(l=>l.k==='2'&&l.w!=null);
@@ -866,8 +973,10 @@ function limiaresLinhas(){
  return out;
 }
 
-function vline(g,X,v,PT,h,cor,txt,lin){
- const x=X(v); g.strokeStyle=cor;g.setLineDash([4,3]);g.lineWidth=1.2;
+function hrvt1cIgnorado(){const c=limiaresLinhas().find(l=>l.k==='c');return !!(c&&c.incoer);}
+
+function vline(g,X,v,PT,h,cor,txt,lin,dash){
+ const x=X(v); g.strokeStyle=cor;g.setLineDash(dash||[4,3]);g.lineWidth=dash&&!dash.length?1.6:1.2;
  g.beginPath();g.moveTo(x,PT);g.lineTo(x,PT+h);g.stroke();g.setLineDash([]);
  g.fillStyle=cor;g.font='10px sans-serif';g.textAlign='center';g.fillText(txt,x,PT+9+12*(lin||0));g.textAlign='left';}
 function hlineA1(g,Y,v,PL,w,cor,txt){
@@ -889,7 +998,7 @@ function drawDFA(){
  for(let i=0;i<n;i++){const v=emIndice(art,i,n);if(typeof v==='number'&&v>5)g.fillRect(X(i)-bw/2,PT,bw,h);}
  g.globalAlpha=1;
  hlineA1(g,Y,0.75,PL,w,A1C.AER,'0.75');hlineA1(g,Y,0.5,PL,w,A1C.ANA,'0.50');
- if(LIM&&LIM.a1_alvo_hrvt1c) hlineA1(g,Y,LIM.a1_alvo_hrvt1c,PL,w,'#5DADE2','c '+LIM.a1_alvo_hrvt1c.toFixed(2));
+ if(LIM&&LIM.a1_alvo_hrvt1c&&!hrvt1cIgnorado()) hlineA1(g,Y,LIM.a1_alvo_hrvt1c,PL,w,LV1,'c '+LIM.a1_alvo_hrvt1c.toFixed(2));
  g.lineWidth=1.5;
  for(let i=1;i<n;i++){const a=s[i-1],b=s[i];if(a==null||b==null)continue;
   g.strokeStyle=A1C[regimeA1((a+b)/2)];g.beginPath();g.moveTo(X(i-1),Y(a));g.lineTo(X(i),Y(b));g.stroke();}
@@ -926,8 +1035,8 @@ function drawA1x(){
  if(fonte){g.strokeStyle='#e6e6e6';g.lineWidth=2;g.beginPath();
   fonte.bins.forEach(function(b,i){const y=Y(b.a1_iso!=null?b.a1_iso:b.a1);
    if(i)g.lineTo(X(b.centro),y);else g.moveTo(X(b.centro),y);});g.stroke();}
- limiaresLinhas().forEach(function(l,j){const v=k==='watts'?l.w:l.bpm;
-  if(v!=null&&v>=mn&&v<=mx) vline(g,X,v,PT,h,l.cor,Math.round(v),j);});
+ limiaresLinhas().filter(l=>!l.incoer).forEach(function(l,j){const v=k==='watts'?l.w:l.bpm;
+  if(v!=null&&v>=mn&&v<=mx) vline(g,X,v,PT,h,l.cor,l.rot+' '+Math.round(v),j,l.dash);});
  g.fillStyle='#8b949e';g.font='10px sans-serif';g.textAlign='right';
  [0,0.5,1,1.5].forEach(v=>g.fillText(v.toFixed(1),PL-6,Y(v)+3));
  g.textAlign='center';
@@ -953,8 +1062,8 @@ function drawRRa1(){
  pts.forEach(p=>{g.beginPath();g.arc(X(p[0]),Y(p[1]),2,0,6.283);g.fill();});
  g.globalAlpha=1;
  const q=(LIM&&LIM.rra1_quebra)||{};
- if(q.ok){vline(g,X,q.VT1_bpm,PT,h,'#48C9B0','VT1 '+Math.round(q.VT1_bpm));
-  vline(g,X,q.VT2_bpm,PT,h,'#F0883E','VT2 '+Math.round(q.VT2_bpm));}
+ if(q.ok){vline(g,X,q.VT1_bpm,PT,h,LV1,'VT1 '+Math.round(q.VT1_bpm));
+  vline(g,X,q.VT2_bpm,PT,h,LV2,'VT2 '+Math.round(q.VT2_bpm));}
  g.fillStyle='#8b949e';g.font='10px sans-serif';g.textAlign='right';
  for(let i=0;i<=4;i++)g.fillText((ymx*(1-i/4)).toFixed(ymx<5?2:0),PL-6,PT+h*i/4+3);
  g.textAlign='center';
@@ -984,6 +1093,8 @@ function renderDFA(){
  h+=card('VT1 desta sessão',lim(vt1),vt1?metodo(vt1):semLim);
  h+=card('VT2 desta sessão',lim(vt2),vt2?metodo(vt2):semLim);
  document.getElementById('dfaCards').innerHTML=h;
+ VT_SESSAO={vt1:vt1||null,vt2:vt2||null}; zonasSessao(vt1,vt2);
+ if(DATA){drawHist('phist',DATA.power_histogram,'#5DADE2','watts');drawHist('hhist',DATA.hr_histogram,'#E74C3C','heartrate');}
 
  if(s){const r=s.regimes_s,t=(r.AER+r.TRN+r.ANA)||1;
   document.getElementById('dfaZonas').innerHTML='<div class="zbar">'+['AER','TRN','ANA'].map(function(k){
@@ -998,8 +1109,8 @@ function renderDFA(){
   const vazio='<span title="'+(l.motivo||'')+'">&mdash;</span>';
   const ok=l.rec&&!l.incoer;
   const tags=(ok?'<span class="tag rec">recomendado</span>':'')
-   +(l.incoer?'<span class="tag aviso" title="Fica igual ou acima do VT2 desta sessão: não serve como limiar aeróbio.">≥ VT2, ignorar</span>':'');
-  return '<tr class="'+(l.fraco?'fraco ':'')+(ok?'rec ':'')+(l.incoer?'incoer':'')+'"><td><i style="display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:6px;background:'+l.cor+'"></i>'+l.nome+tags+'</td>'
+   +(l.incoer?'<span class="tag aviso" title="Fica igual ou acima do VT2 desta sessão: não serve como limiar aeróbio.">⚠ ≥ VT2, ignorar</span>':'');
+  return '<tr class="'+(l.fraco?'fraco ':'')+(ok?'rec ':'')+(l.incoer?'incoer':'')+'"><td><i style="display:inline-block;width:18px;margin:0 8px 3px 0;border-top:2px '+(!l.dash||!l.dash.length?'solid':(l.dash[0]>3?'dashed':'dotted'))+' '+l.cor+'"></i>'+l.nome+tags+'</td>'
    +'<td>'+(l.bpm!=null?Math.round(l.bpm)+' bpm':vazio)+'</td><td>'+(l.w!=null?Math.round(l.w)+' W':vazio)+'</td>'
    +'<td>'+(l.dp?'±'+l.dp:'')+'</td></tr>';}).join('');
  document.getElementById('dfaLimNota').textContent=LIM?
@@ -1010,7 +1121,7 @@ function renderDFA(){
  const body=document.getElementById('dfaIvBody'), ivs=(DFA&&DFA.intervalos)||[];
  body.innerHTML=ivs.length?ivs.map(function(r,i){
   const f=v=>v==null?'&mdash;':v;
-  return '<tr'+(r.curto?' style="opacity:.55"':'')+'><td>'+(i+1)+'</td><td>'+f(r.type)+'</td><td class="num">'+mmss(r.start_time)+'</td>'
+  return '<tr'+(r.curto?' style="opacity:.55"':'')+'><td>'+(i+1)+'</td><td>'+f(tipoIv(r.type))+'</td><td class="num">'+mmss(r.start_time)+'</td>'
    +'<td class="num">'+mmss(r.duracao_s)+'</td><td class="num">'+f(r.average_watts!=null?Math.round(r.average_watts):null)+'</td>'
    +'<td class="num">'+f(r.average_heartrate!=null?Math.round(r.average_heartrate):null)+'</td>'
    +'<td>'+chipA1(r.a1_cauda_60)+'</td><td class="num">'+f(r.a1_medio_pos120!=null?r.a1_medio_pos120.toFixed(2):null)+'</td>'
@@ -1029,9 +1140,9 @@ function desenharDFA(){
  document.getElementById('a1xLegend').innerHTML='<span>α1 × '+(A1X_EIXO==='watts'?'potência':'FC')
   +' · linha branca = curva por escalões</span>'+seg;
  document.getElementById('dfaLegend').innerHTML='<span>α1 ao longo da sessão</span>'
-  +['AER','TRN','ANA'].map(k=>'<span><i style="background:'+A1C[k]+'"></i>'+k+'</span>').join('')
+  +[['AER','aeróbio'],['TRN','transição'],['ANA','anaeróbio']].map(k=>'<span><i style="background:'+A1C[k[0]]+'"></i>'+k[0]+' '+k[1]+'</span>').join('')
   +'<span><i style="background:#8b949e;opacity:.5"></i>artefactos &gt; 5%</span>'
-  +(LIM&&LIM.a1_alvo_hrvt1c?'<span><i style="background:#5DADE2"></i>alvo HRVT1c</span>':'');
+  +(LIM&&LIM.a1_alvo_hrvt1c&&!hrvt1cIgnorado()?'<span><i style="background:'+LV1+'"></i>alvo HRVT1c</span>':'');
  document.getElementById('rra1Legend').innerHTML='<span>RRa1 × FC · respiração / α1 · a quebra de declive marca VT1 e VT2</span>';
 }
 
@@ -1052,6 +1163,13 @@ async function carregarDFA(){
  renderDFA();
 }
 
+// "2026-11-23T16:42:01" -> "seg., 23/11/2026, 16:42" (hora local da atividade, sem fuso)
+function dataLegivel(s){
+ const m=/^(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d)/.exec(s||''); if(!m) return s||'';
+ const d=new Date(+m[1],m[2]-1,+m[3],+m[4],+m[5]);
+ return d.toLocaleString('pt-PT',{weekday:'short',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'});
+}
+
 async function load(){
  let d;
  try{d=await fetch('/api/activity/'+AID+'/full').then(r=>r.ok?r.json():Promise.reject(new Error('erro '+r.status)));}
@@ -1067,26 +1185,26 @@ async function load(){
  window.__ELAPSED__=a.elapsed_time||a.moving_time||0;
  document.getElementById('title').textContent=a.name||AID;
  document.getElementById('subtitle').textContent=
-  (a.start_date_local||'')+'  ·  '+(a.type||'')+'  ·  '+(a.device_name||a.source||'');
+  dataLegivel(a.start_date_local)+'  ·  '+(a.type||'')+'  ·  '+(a.device_name||a.source||'');
 
  const cards=[['Duração',Math.round((a.elapsed_time||0)/60)+' min'],
   ['Distância',((a.icu_distance||a.distance||0)/1000).toFixed(1)+' km'],
-  ['TL',a.icu_training_load],['NP',(a.icu_weighted_avg_watts||0)+' W'],
+  ['TL',a.icu_training_load,'Carga de treino (training load) do Intervals.icu'],['NP',(a.icu_weighted_avg_watts||0)+' W','Potência normalizada'],
   ['eFTP da atividade',a.icu_pm_ftp>0?a.icu_pm_ftp+' W':'—'],
   ['FTP configurado',a.icu_ftp>0?a.icu_ftp+' W':'—'],
-  ['IF',a.icu_intensity!=null?(a.icu_intensity>3?a.icu_intensity.toFixed(0)+'%':a.icu_intensity.toFixed(2)):'-'],
+  ['IF',a.icu_intensity!=null?(a.icu_intensity>3?a.icu_intensity.toFixed(0)+'%':a.icu_intensity.toFixed(2)):'-','Fator de intensidade: NP ÷ FTP'],
   ['FC média',(a.average_heartrate||0)+' bpm'],['FC máx.',(a.max_heartrate||0)+' bpm'],
   ['kJ',Math.round((a.icu_joules||0)/1000)],
   ['kJ do stream',d.kj_stream!=null?Math.round(d.kj_stream):'-'],['W′ (J)',a.icu_pm_w_prime||0],
   ['W′bal mín. (J)',a.icu_max_wbal_depletion||0],
-  ['Decoupling',(a.decoupling!=null?a.decoupling.toFixed(2):'-')+'%'],
-  ['PI',a.polarization_index!=null?a.polarization_index.toFixed(2):'-'],
-  ['VI',a.icu_variability_index!=null?a.icu_variability_index.toFixed(2):'-'],
-  ['EF',a.icu_efficiency_factor!=null?a.icu_efficiency_factor.toFixed(2):'-'],
+  ['Desacoplamento',(a.decoupling!=null?a.decoupling.toFixed(2):'-')+'%','Variação da relação potência/FC entre a 1.ª e a 2.ª metade. Pouco útil em treinos intervalados.'],
+  ['PI',a.polarization_index!=null?a.polarization_index.toFixed(2):'-','Índice de polarização'],
+  ['VI',a.icu_variability_index!=null?a.icu_variability_index.toFixed(2):'-','Índice de variabilidade: NP ÷ potência média'],
+  ['EF',a.icu_efficiency_factor!=null?a.icu_efficiency_factor.toFixed(2):'-','Fator de eficiência: NP ÷ FC média'],
   ['kJ acima do FTP',((a.icu_joules_above_ftp||0)/1000).toFixed(1),'Valor do Intervals.icu, ainda não confirmado']];
  // Os 5 que respondem a "como correu" ficam à vista; o resto fica em "Mais métricas".
  const PRIM=['Duração','NP','TL','IF','FC média'];
- const tile=c=>'<div class="card"'+(c[2]?' title="'+c[2]+'"':'')+'><div class="label">'+c[0]+'</div><div class="value">'+(c[1]==null?'-':c[1])+'</div></div>';
+ const tile=c=>'<div class="card"'+(c[2]?' title="'+c[2]+'"':'')+'><div class="label">'+c[0]+(c[2]?' <span class="q" aria-hidden="true">?</span>':'')+'</div><div class="value">'+(c[1]==null?'-':c[1])+'</div></div>';
  document.getElementById('cards').innerHTML=PRIM.map(n=>cards.find(c=>c[0]===n)).filter(Boolean).map(tile).join('');
  document.getElementById('cards2').innerHTML=cards.filter(c=>PRIM.indexOf(c[0])<0).map(tile).join('');
 
@@ -1183,12 +1301,12 @@ async function load(){
 
  const pvh=d.power_vs_hr||{};
  document.getElementById('pvhLegend').innerHTML=
-  '<span><i style="background:#5DADE2"></i>Power</span><span><i style="background:#E74C3C"></i>HR</span>'+
-  (pvh.decoupling!=null?'<span>Decoupling '+pvh.decoupling.toFixed(2)+'%</span>':'')+
-  (pvh.powerHr!=null?'<span>Power/HR '+pvh.powerHr.toFixed(3)+'</span>':'')+
-  (pvh.powerHrFirst!=null?'<span>1a metade '+pvh.powerHrFirst.toFixed(3)+'</span>':'')+
-  (pvh.powerHrSecond!=null?'<span>2a metade '+pvh.powerHrSecond.toFixed(3)+'</span>':'')+
-  (pvh.hrLag!=null?'<span>HR lag '+pvh.hrLag+'s</span>':'');
+  '<span><i style="background:#5DADE2"></i>Potência</span><span><i style="background:#E74C3C"></i>FC</span>'+
+  (pvh.decoupling!=null?'<span title="Variação da relação potência/FC entre a 1.ª e a 2.ª metade">Desacoplamento '+pvh.decoupling.toFixed(2)+'%</span>':'')+
+  (pvh.powerHr!=null?'<span>Potência/FC '+pvh.powerHr.toFixed(3)+'</span>':'')+
+  (pvh.powerHrFirst!=null?'<span>1.ª metade '+pvh.powerHrFirst.toFixed(3)+'</span>':'')+
+  (pvh.powerHrSecond!=null?'<span>2.ª metade '+pvh.powerHrSecond.toFixed(3)+'</span>':'')+
+  (pvh.hrLag!=null?'<span title="Quanto tempo a FC demora a acompanhar a potência">Atraso da FC '+pvh.hrLag+' s</span>':'');
  drawPvH(pvh);
 
  const pc=d.power_curve||{};
@@ -1197,8 +1315,8 @@ async function load(){
   (pc.compound_score_5m!=null?'<span>Compound score '+Math.round(pc.compound_score_5m)+'</span>':'');
  drawPowerCurve(pc);
 
- drawHist('phist',d.power_histogram,'#5DADE2');
- drawHist('hhist',d.hr_histogram,'#E74C3C');
+ drawHist('phist',d.power_histogram,'#5DADE2','watts');
+ drawHist('hhist',d.hr_histogram,'#E74C3C','heartrate');
  drawZones(a);
 
  const cfKeys=Object.keys(cf).sort();
@@ -1218,14 +1336,14 @@ async function load(){
    if((rpeData||{}).fonte==='snapshot_legado'){
     const box=document.getElementById('mxSalvarStatus');
     if(box) box.innerHTML='<span style="color:#F0883E;">⚠ '+(rpeData.aviso||'RPE recuperado de snapshot anterior.')
-     +' <a href="#" onclick="mxSalvarAtividade();return false;" style="color:#5DADE2;">Salvar agora</a></span>';
+     +' <a href="#" onclick="mxSalvarAtividade();return false;" style="color:#5DADE2;">Guardar agora</a></span>';
    }
 
    const cols=['label','type','rpe_col','start_time','elapsed_time','distance','average_watts','max_watts',
     'weighted_average_watts','average_heartrate','max_heartrate','average_cadence','intensity','joules','decoupling'];
    document.getElementById('ivHead').innerHTML=cols.map(function(c){
-    if(c==='rpe_col') return '<th style="color:#5DADE2;">RPE</th>';
-    return '<th>'+c+'</th>';
+    if(c==='rpe_col') return '<th style="color:#5DADE2;" title="Esforço percebido, 1 a 10. Grava ao sair do campo.">RPE</th>';
+    return '<th>'+(COL_IV[c]||c)+'</th>';
    }).join('');
    document.getElementById('ivBody').innerHTML=ivs.map(function(iv,idx){
     return '<tr>'+cols.map(function(c){
@@ -1246,19 +1364,19 @@ async function load(){
        +'onkeydown="if(event.key===\'Enter\'){event.preventDefault();this.blur();}" '
        +'/></td>';
      }
-     var v=iv[c];return '<td class="num">'+(v==null?'-':(typeof v==='number'?Math.round(v*10)/10:v))+'</td>';
+     return '<td class="num">'+celIv(c,iv[c])+'</td>';
     }).join('')+'</tr>';
    }).join('');
   }).catch(function(){
    // fallback sem RPE se o endpoint falhar
    const cols=['label','type','start_time','elapsed_time','distance','average_watts','max_watts',
     'weighted_average_watts','average_heartrate','max_heartrate','average_cadence','intensity','joules','decoupling'];
-   document.getElementById('ivHead').innerHTML=cols.map(c=>'<th>'+c+'</th>').join('');
+   document.getElementById('ivHead').innerHTML=cols.map(c=>'<th>'+(COL_IV[c]||c)+'</th>').join('');
    document.getElementById('ivBody').innerHTML=ivs.map(iv=>'<tr>'+cols.map(function(c){
-    var v=iv[c];return '<td class="num">'+(v==null?'-':(typeof v==='number'?Math.round(v*10)/10:v))+'</td>';
+    return '<td class="num">'+celIv(c,iv[c])+'</td>';
    }).join('')+'</tr>').join('');
   });
- } else document.getElementById('ivBody').innerHTML='<tr><td class="loading">Sem intervalos</td></tr>';
+ } else document.getElementById('ivBody').innerHTML='<tr><td class="loading">Esta sessão não tem intervalos.</td></tr>';
 
 
  document.getElementById('rawkv').innerHTML=Object.keys(a).sort()
@@ -1269,7 +1387,7 @@ window.addEventListener('resize',function(){
  if(Object.keys(NACTIVE).length)drawNirs();
  drawPvH(DATA.power_vs_hr||{});drawPowerCurve(DATA.power_curve||{});
  if(document.getElementById('dfaSection').style.display!=='none') desenharDFA();
- drawHist('phist',DATA.power_histogram,'#5DADE2');drawHist('hhist',DATA.hr_histogram,'#E74C3C');});
+ drawHist('phist',DATA.power_histogram,'#5DADE2','watts');drawHist('hhist',DATA.hr_histogram,'#E74C3C','heartrate');});
 
 // Escolha do atleta entre laps automaticos (deteccao do stream de
 // potencia) ou sincronizados com a Intervals.icu (icu_intervals). Fica
@@ -1461,7 +1579,8 @@ function mudarModoBlocos(modo){
   body: JSON.stringify({modo: modo})
  }).then(r=>r.json()).then(function(d){
   if(d.status!=='ok'){
-   alert('Não consegui gravar: '+(d.mensagem||'erro desconhecido'));
+   const i0=document.getElementById('modoBlocosInfo');
+   if(i0) i0.innerHTML='<span class="erro-box">Não foi possível guardar a escolha'+(d.mensagem?' ('+d.mensagem+')':'')+'. Tenta de novo.</span>';
    return;
   }
   _pintarBotoesModo(d.modo);
@@ -1470,7 +1589,10 @@ function mudarModoBlocos(modo){
   // recarrega a pagina para os intervalos e qualquer analise Moxy
   // reflectirem a escolha nova
   setTimeout(function(){ location.reload(); }, 400);
- }).catch(function(e){ alert('Erro de rede: '+e.message); });
+ }).catch(function(){
+  const i0=document.getElementById('modoBlocosInfo');
+  if(i0) i0.innerHTML='<span class="erro-box">Sem ligação ao servidor: a escolha não foi guardada. Tenta de novo.</span>';
+ });
 }
 
 carregarModoBlocos();

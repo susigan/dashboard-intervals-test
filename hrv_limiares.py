@@ -900,3 +900,107 @@ def limiares_rra1(streams, suavizar_resp=1):
                  'confianca; e a distancia entre dois metodos que deviam '
                  'concordar. Grande, nao confiar no valor'),
     }
+
+
+# ══════════════════════════════════════════════════════════════════════════
+# RESUMO DE a1 PARA A PAGINA DA ACTIVIDADE
+#
+# Sessao: quanto do tempo o a1 foi valido, a media, e o tempo em cada
+# regime (AER >= 0.75, TRN entre 0.50 e 0.75, ANA < 0.50).
+#
+# Por intervalo: os primeiros 120 s de cada intervalo sao ignorados. O a1
+# de cada segundo olha para os 120 s anteriores, por isso no inicio de um
+# intervalo ainda conta batimentos do intervalo de antes -- num teste por
+# patamares isso mistura dois patamares no mesmo numero.
+# ══════════════════════════════════════════════════════════════════════════
+
+JANELA_A1_S = 120
+CAUDA_S = 60
+
+
+def _regime(a1):
+    if a1 is None:
+        return None
+    if a1 >= A1_HRVT1_CLASSICO:
+        return 'AER'
+    if a1 >= A1_HRVT2:
+        return 'TRN'
+    return 'ANA'
+
+
+def _media(vs):
+    vs = [v for v in vs if v is not None]
+    return sum(vs) / len(vs) if vs else None
+
+
+def resumo_a1(streams, intervalos=None, artefacto_max=5.0):
+    """streams: {'dfa_a1', 'artifacts', 'respiration'} a 1 Hz.
+    intervalos: lista da Intervals.icu com start_index e end_index."""
+    a1 = streams.get('dfa_a1') or []
+    art = streams.get('artifacts') or []
+    resp = streams.get('respiration') or []
+    n = len(a1)
+    if not n:
+        return {'ok': False, 'motivo': 'sem stream de DFA-a1'}
+
+    def valido(i):
+        v = a1[i]
+        if v is None or not (0 < v <= A1_MAX_PLAUSIVEL):
+            return None
+        if i < len(art) and art[i] is not None and art[i] > artefacto_max:
+            return None
+        return v
+
+    vals = [valido(i) for i in range(n)]
+    ok = [v for v in vals if v is not None]
+    regimes = {'AER': 0, 'TRN': 0, 'ANA': 0}
+    for v in ok:
+        regimes[_regime(v)] += 1
+
+    def _r(v, c=3):
+        return round(v, c) if v is not None else None
+
+    sessao = {
+        'n_s': n,
+        'validos_s': len(ok),
+        'pct_valido': _r(len(ok) / n * 100, 1),
+        'a1_medio': _r(_media(ok)),
+        'regimes_s': regimes,
+        'artefactos_medio_pct': _r(_media(art), 2),
+        'resp_media': _r(_media(resp), 1),
+    }
+
+    linhas = []
+    for iv in intervalos or []:
+        ini, fim = iv.get('start_index'), iv.get('end_index')
+        if ini is None or fim is None or fim <= ini:
+            continue
+        ini, fim = max(0, int(ini)), min(n, int(fim))
+        dur = fim - ini
+        estavel = vals[ini + JANELA_A1_S:fim] if dur > JANELA_A1_S else []
+        cauda = vals[max(ini + JANELA_A1_S, fim - CAUDA_S):fim] \
+            if dur >= JANELA_A1_S + CAUDA_S else []
+        a1_cauda = _media(cauda)
+        bruto = art[ini:fim] if art else []
+        linhas.append({
+            'start_time': iv.get('start_time'),
+            'label': iv.get('label'),
+            'type': iv.get('type'),
+            'duracao_s': dur,
+            'average_watts': iv.get('average_watts'),
+            'average_heartrate': iv.get('average_heartrate'),
+            'a1_medio_pos120': _r(_media(estavel)),
+            'a1_cauda_60': _r(a1_cauda),
+            'regime': _regime(a1_cauda),
+            'pct_valido': (_r(sum(v is not None for v in estavel)
+                              / len(estavel) * 100, 1) if estavel else None),
+            'artefactos_pct': _r(_media(bruto), 2),
+            'resp_media': _r(_media(resp[ini:fim]), 1) if resp else None,
+            'curto': dur < JANELA_A1_S + CAUDA_S,
+        })
+
+    return {'ok': True, 'sessao': sessao, 'intervalos': linhas,
+            'artefacto_max': artefacto_max,
+            'nota': ('a1 por intervalo ignora os primeiros 120 s: antes '
+                     'disso a janela ainda inclui o intervalo anterior. '
+                     'Intervalos com menos de 180 s ficam sem a1 de fim.')}

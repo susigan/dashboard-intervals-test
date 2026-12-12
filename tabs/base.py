@@ -50,6 +50,7 @@ canvas { width:100%; display:block; }
 .kv .v.cf { color:#5DADE2; }
 .toggles { display:flex; gap:12px; flex-wrap:wrap; font-size:12px; margin-bottom:10px; }
 .toggles label { cursor:pointer; color:#8b949e; user-select:none; }
+.toggles input { min-width:0; margin:0 4px 0 0; vertical-align:-2px; }
 .toggles label.custom { color:#48C9B0; }
 .pill { display:inline-block; background:#1c2331; border:1px solid #30363d; border-radius:12px;
   padding:3px 10px; font-size:11px; margin:2px 4px 2px 0; color:#5DADE2; }

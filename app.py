@@ -669,6 +669,11 @@ def api_activity_full(activity_id):
     return tab_detalhe.api_full(activity_id)
 
 
+@app.route('/api/activity/<activity_id>/dfa')
+def api_activity_dfa(activity_id):
+    return tab_detalhe.api_dfa(activity_id)
+
+
 @app.route('/api/activity/<activity_id>/reservas')
 def api_activity_reservas(activity_id):
     return tab_detalhe.api_reservas(activity_id)

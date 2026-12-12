@@ -44,12 +44,13 @@ canvas { width:100%; display:block; }
 .legend { display:flex; gap:14px; font-size:12px; color:#8b949e; margin-bottom:8px; flex-wrap:wrap; }
 .legend span i { display:inline-block; width:10px; height:10px; border-radius:2px; margin-right:5px; }
 .kv { display:grid; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); gap:0 22px; font-size:13px; }
-.kv div { padding:5px 0; border-bottom:1px solid #21262d; display:flex; justify-content:space-between; gap:10px; }
-.kv .k { color:#8b949e; }
-.kv .v { font-variant-numeric:tabular-nums; text-align:right; }
+.kv div { padding:5px 0; border-bottom:1px solid #21262d; display:flex; justify-content:space-between; gap:10px; min-width:0; }
+.kv .k { color:#8b949e; flex:none; }
+.kv .v { font-variant-numeric:tabular-nums; text-align:right; min-width:0; overflow-wrap:anywhere; }
 .kv .v.cf { color:#5DADE2; }
 .toggles { display:flex; gap:12px; flex-wrap:wrap; font-size:12px; margin-bottom:10px; }
 .toggles label { cursor:pointer; color:#8b949e; user-select:none; }
+.toggles input { min-width:0; margin:0 4px 0 0; vertical-align:-2px; }
 .toggles label.custom { color:#48C9B0; }
 .pill { display:inline-block; background:#1c2331; border:1px solid #30363d; border-radius:12px;
   padding:3px 10px; font-size:11px; margin:2px 4px 2px 0; color:#5DADE2; }

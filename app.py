@@ -1173,6 +1173,22 @@ def api_debug_garmin_calorias():
 
     if not gc.tem_chave():
         return jsonify({'erro': 'GARMIN_PERSONAL_API_KEY não definida'}), 400
+    # ?data=2026-12-14,2026-12-13: só o que o Garmin diz nesses dias (até 7),
+    # sem a folha, para conferir à mão com a app do Garmin / MyFitnessPal
+    pedidas = [d.strip() for d in request.args.get('data', '').split(',')
+               if d.strip()][:7]
+    if pedidas:
+        try:
+            for d in pedidas:
+                datetime.strptime(d, '%Y-%m-%d')
+        except ValueError:
+            return jsonify({'erro': 'data em AAAA-MM-DD'}), 400
+        out = []
+        for d in pedidas:
+            out.append(gc.calorias(d))
+            _t.sleep(1.0)
+        return jsonify({'status': 'OK', 'dias': out})
+
     try:
         n = max(1, min(int(request.args.get('dias', 20)), 40))
     except ValueError:

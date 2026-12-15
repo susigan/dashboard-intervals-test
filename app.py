@@ -1158,6 +1158,101 @@ def api_debug_garmin():
     })
 
 
+@app.route('/api/debug/garmin-calorias')
+def api_debug_garmin_calorias():
+    """O 'Net', as 'Calorias' e as macros da Consolidado_Comida vêm do Garmin?
+
+    Pega nos últimos `dias` (20 por omissão, até 40) em que a folha tem Net
+    ou Calorias e pede ao Garmin o resumo do dia (gasto total, activo, BMR,
+    consumidas) e o registo de comida (kcal e macros). Só lê.
+    """
+    import time as _t
+    import statistics as st
+    import garmin_client as gc
+    import sheets_client
+
+    if not gc.tem_chave():
+        return jsonify({'erro': 'GARMIN_PERSONAL_API_KEY não definida'}), 400
+    # ?data=2026-12-14,2026-12-13: só o que o Garmin diz nesses dias (até 7),
+    # sem a folha, para conferir à mão com a app do Garmin / MyFitnessPal
+    pedidas = [d.strip() for d in request.args.get('data', '').split(',')
+               if d.strip()][:7]
+    if pedidas:
+        try:
+            for d in pedidas:
+                datetime.strptime(d, '%Y-%m-%d')
+        except ValueError:
+            return jsonify({'erro': 'data em AAAA-MM-DD'}), 400
+        out = []
+        for d in pedidas:
+            out.append(gc.calorias(d))
+            _t.sleep(1.0)
+        return jsonify({'status': 'OK', 'dias': out})
+
+    try:
+        n = max(1, min(int(request.args.get('dias', 20)), 40))
+    except ValueError:
+        n = 20
+    folha, err = sheets_client.carregar_corporal()
+    if err:
+        return jsonify({'erro': f'folha: {err}'}), 502
+    folha = [r for r in folha
+             if r.get('net') is not None or r.get('calorias') is not None][-n:]
+
+    garmin, erros = {}, {}
+    for r in folha:
+        g = gc.calorias(r['date'])
+        garmin[r['date']] = g
+        if g['erros']:
+            erros[r['date']] = g['erros']
+            if any('429' in v or 'token' in v for v in g['erros'].values()):
+                break
+        _t.sleep(1.0)
+
+    def comparar(col_folha, campo_garmin, tol):
+        pares = [(r[col_folha], garmin[r['date']].get(campo_garmin))
+                 for r in folha if r['date'] in garmin
+                 and isinstance(r.get(col_folha), (int, float))
+                 and isinstance(garmin[r['date']].get(campo_garmin), (int, float))]
+        if len(pares) < 3:
+            return {'dias_em_comum': len(pares)}
+        fs, gs_ = [p[0] for p in pares], [p[1] for p in pares]
+        try:
+            r = round(st.correlation(fs, gs_), 3)
+        except st.StatisticsError:
+            r = None
+        return {'dias_em_comum': len(pares),
+                'media_folha': round(st.mean(fs), 1),
+                'media_garmin': round(st.mean(gs_), 1),
+                'diferenca_media': round(st.mean(g - f for f, g in pares), 1),
+                'iguais': sum(1 for f, g in pares if abs(g - f) <= tol),
+                'r': r}
+
+    return jsonify({
+        'status': 'OK',
+        'periodo': {'de': folha[0]['date'] if folha else None,
+                    'ate': folha[-1]['date'] if folha else None},
+        'net': {'vs_gasto_total': comparar('net', 'total', 5),
+                'vs_ativa': comparar('net', 'ativa', 5),
+                'vs_consumidas_resumo': comparar('net', 'consumidas', 5)},
+        'calorias': {'vs_registo_comida': comparar('calorias', 'comida_kcal', 5),
+                     'vs_consumidas_resumo': comparar('calorias', 'consumidas', 5)},
+        'macros': {'carb': comparar('carb', 'comida_carb', 1),
+                   'ptn': comparar('ptn', 'comida_ptn', 1),
+                   'fat': comparar('fat', 'comida_fat', 1)},
+        'ultimos_dias': [
+            {'data': r['date'], 'folha_net': r.get('net'),
+             'folha_calorias': r.get('calorias'),
+             **{k: v for k, v in garmin.get(r['date'], {}).items()
+                if k not in ('data', 'erros')}}
+            for r in folha[-8:]],
+        'erros': erros,
+        'como_ler': ('"iguais" = dias com diferença até 5 kcal (1 g nas '
+                     'macros). O par com r perto de 1 e muitos iguais diz de '
+                     'onde vem a coluna da folha.'),
+    })
+
+
 @app.route('/api/debug/wellness-icu')
 def api_debug_wellness_icu():
     """O wellness da Intervals.icu traz o HRV nocturno do Garmin?

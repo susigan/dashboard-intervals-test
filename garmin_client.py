@@ -109,23 +109,34 @@ def fc_repouso(payload):
 
 
 def dia(data_iso):
-    """{'data', 'sono_h', 'rhr', 'erros'} de um dia (AAAA-MM-DD).
+    """{'data', 'sono_h', 'rhr', 'gasto', 'consumidas', 'erros'} de um dia.
 
-    O sono do dia D é a noite que acaba na manhã de D. A FC de repouso vem
-    do resumo diário: no próprio dia é provisória (o Garmin revê-a até o
-    dia acabar), por isso o dia de hoje não fica em cache."""
+    O sono do dia D é a noite que acaba na manhã de D. Do resumo diário (um
+    só pedido) saem a FC de repouso, o gasto total do dia (BMR + activo, o
+    "Net" da folha) e as calorias consumidas (as do MyFitnessPal, quando
+    está ligado ao Garmin; as macros não passam). No próprio dia tudo isto
+    é provisório, por isso o dia de hoje não fica em cache."""
     if data_iso in _cache_dias:
         return _cache_dias[data_iso]
-    out = {'data': data_iso, 'sono_h': None, 'rhr': None, 'erros': {}}
-    for chave, path, params, ler in (
-            ('sono_h', SONO_PATH, {'date': data_iso}, sono_horas),
-            ('rhr', RESUMO_PATH, {'calendarDate': data_iso}, fc_repouso)):
-        try:
-            out[chave] = ler(_get(path, params))
-        except GarminErro as e:
-            out['erros'][chave] = str(e)
-        except requests.RequestException as e:
-            out['erros'][chave] = type(e).__name__
+    out = {'data': data_iso, 'sono_h': None, 'rhr': None, 'gasto': None,
+           'consumidas': None, 'erros': {}}
+    try:
+        out['sono_h'] = sono_horas(_get(SONO_PATH, {'date': data_iso}))
+    except GarminErro as e:
+        out['erros']['sono_h'] = str(e)
+    except requests.RequestException as e:
+        out['erros']['sono_h'] = type(e).__name__
+    try:
+        st = _get(RESUMO_PATH, {'calendarDate': data_iso})
+        out['rhr'] = fc_repouso(st)
+        st = st if isinstance(st, dict) else {}
+        out['gasto'] = _num(st.get('totalKilocalories'), 500, 15000)
+        # 0 = nada registado, não uma refeição de zero calorias
+        out['consumidas'] = _num(st.get('consumedKilocalories'), 1, 20000)
+    except GarminErro as e:
+        out['erros']['resumo'] = str(e)
+    except requests.RequestException as e:
+        out['erros']['resumo'] = type(e).__name__
     if not out['erros'] and data_iso < time.strftime('%Y-%m-%d'):
         _cache_dias[data_iso] = out
     return out

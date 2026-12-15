@@ -23,6 +23,7 @@ ROOT = 'https://personal.connectapi.garmin.com'
 TOKEN_PATH = '/personalapitoken-service/personal-api/personal-api-key/token'
 SONO_PATH = '/sleep-service/sleep/dailySleep'
 RESUMO_PATH = '/usersummary-service/usersummary/daily'
+NUTRICAO_PATH = '/nutrition-service/food/logs/{}'
 
 _token = {'valor': None, 'ate': 0.0}
 _cache_dias = {}   # dias passados não mudam: lê-se cada um uma vez
@@ -127,4 +128,35 @@ def dia(data_iso):
             out['erros'][chave] = type(e).__name__
     if not out['erros'] and data_iso < time.strftime('%Y-%m-%d'):
         _cache_dias[data_iso] = out
+    return out
+
+
+def _num(v, lo, hi):
+    return v if isinstance(v, (int, float)) and lo <= v <= hi else None
+
+
+def calorias(data_iso):
+    """Calorias do dia: gasto (resumo diário) e o que comeste (registo de
+    comida do Garmin, onde entra o MyFitnessPal se estiver ligado).
+    Só para diagnóstico: não fica em cache nem na base de dados."""
+    out = {'data': data_iso, 'erros': {}}
+    try:
+        st = _get(RESUMO_PATH, {'calendarDate': data_iso}) or {}
+        for k, campo in (('total', 'totalKilocalories'),
+                         ('ativa', 'activeKilocalories'),
+                         ('bmr', 'bmrKilocalories'),
+                         ('consumidas', 'consumedKilocalories'),
+                         ('passos', 'totalSteps')):
+            out[k] = _num(st.get(campo), 1, 100000)
+    except (GarminErro, requests.RequestException) as e:
+        out['erros']['resumo'] = str(e) if isinstance(e, GarminErro) else type(e).__name__
+    try:
+        nu = _get(NUTRICAO_PATH.format(data_iso), {}) or {}
+        c = nu.get('dailyNutritionContent') or {}
+        out['comida_kcal'] = _num(c.get('calories'), 1, 20000)
+        out['comida_carb'] = _num(c.get('carbs'), 0.1, 3000)
+        out['comida_ptn'] = _num(c.get('protein'), 0.1, 1500)
+        out['comida_fat'] = _num(c.get('fat'), 0.1, 1000)
+    except (GarminErro, requests.RequestException) as e:
+        out['erros']['nutricao'] = str(e) if isinstance(e, GarminErro) else type(e).__name__
     return out

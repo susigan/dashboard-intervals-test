@@ -94,3 +94,30 @@ def test_401_nos_dados_pede_token_novo_uma_vez(monkeypatch):
                         lambda url, **kw: Resp(next(estados), {'restingHeartRate': 50}))
     assert gc.fc_repouso(gc._get(gc.RESUMO_PATH, {})) == 50
     assert len(tokens) == 2
+
+
+def test_calorias_le_resumo_e_registo_de_comida(monkeypatch):
+    _limpar(monkeypatch)
+    monkeypatch.setattr(gc.requests, 'post', lambda url, **kw: Resp(200, texto=_jwt(3600)))
+
+    def get(url, params=None, **kw):
+        if '/nutrition-service/' in url:
+            return Resp(200, {'dailyNutritionContent': {'calories': 2231, 'carbs': 272,
+                                                        'protein': 190, 'fat': 37}})
+        return Resp(200, {'totalKilocalories': 3190, 'activeKilocalories': 1100,
+                          'bmrKilocalories': 2090, 'consumedKilocalories': 0})
+
+    monkeypatch.setattr(gc.requests, 'get', get)
+    r = gc.calorias('2026-08-31')
+    assert (r['total'], r['ativa'], r['bmr']) == (3190, 1100, 2090)
+    assert r['consumidas'] is None                       # 0 = nada registado
+    assert (r['comida_kcal'], r['comida_carb'], r['comida_ptn'], r['comida_fat']) == (2231, 272, 190, 37)
+
+
+def test_calorias_sem_registo_de_comida_nao_estraga_o_resto(monkeypatch):
+    _limpar(monkeypatch)
+    monkeypatch.setattr(gc.requests, 'post', lambda url, **kw: Resp(200, texto=_jwt(3600)))
+    monkeypatch.setattr(gc.requests, 'get', lambda url, **kw: Resp(500) if '/nutrition-service/' in url
+                        else Resp(200, {'totalKilocalories': 2800}))
+    r = gc.calorias('2026-08-31')
+    assert r['total'] == 2800 and 'nutricao' in r['erros'] and 'resumo' not in r['erros']

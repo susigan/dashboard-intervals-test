@@ -121,3 +121,21 @@ def test_calorias_sem_registo_de_comida_nao_estraga_o_resto(monkeypatch):
                         else Resp(200, {'totalKilocalories': 2800}))
     r = gc.calorias('2026-08-31')
     assert r['total'] == 2800 and 'nutricao' in r['erros'] and 'resumo' not in r['erros']
+
+
+def test_dia_tira_gasto_e_consumidas_do_mesmo_resumo(monkeypatch):
+    _limpar(monkeypatch)
+    pedidos = []
+    monkeypatch.setattr(gc.requests, 'post', lambda url, **kw: Resp(200, texto=_jwt(3600)))
+
+    def get(url, params=None, **kw):
+        pedidos.append(url)
+        if url.endswith(gc.SONO_PATH):
+            return Resp(200, {'sleepTimeSeconds': 25200})
+        return Resp(200, {'restingHeartRate': 47, 'totalKilocalories': 3190,
+                          'consumedKilocalories': 0})
+
+    monkeypatch.setattr(gc.requests, 'get', get)
+    r = gc.dia('2026-08-31')
+    assert (r['rhr'], r['gasto'], r['consumidas']) == (47, 3190, None)
+    assert len(pedidos) == 2

@@ -320,6 +320,12 @@ def carregar(force=False):
     except Exception as e:
         print(f"Garmin: não aplicado ({type(e).__name__}: {e})")
     c, e2 = carregar_corporal()
+    # Net (gasto total) e Calorias (consumidas, via MyFitnessPal): do Garmin
+    try:
+        import garmin_sync
+        c = garmin_sync.aplicar_corporal(c)
+    except Exception as e:
+        print(f"Garmin: corporal não aplicado ({type(e).__name__}: {e})")
     _cache.update({'wellness': w, 'corporal': c, 'time': agora})
     erros = {k: v for k, v in (('wellness', e1), ('corporal', e2)) if v}
     return w, c, (erros or None)

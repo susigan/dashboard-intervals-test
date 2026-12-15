@@ -1048,6 +1048,101 @@ def api_export(nome):
     return Response(texto, mimetype=f'{mime}; charset=utf-8', headers=cab)
 
 
+@app.route('/api/debug/garmin')
+def api_debug_garmin():
+    """As horas de sono e a FC de repouso do Garmin batem com a folha?
+
+    Lê os últimos `dias` (30 por omissão, até 90) pela Personal API do
+    Garmin e compara com 'Horas de Sono' e 'HRR' do formulário. Só lê:
+    nada muda de fonte enquanto esta comparação não disser que batem.
+
+    Compara também com o dia anterior do Garmin, para apanhar um
+    desfasamento de datas (o sono do Garmin tem a data da manhã).
+    """
+    import time as _t
+    import statistics as st
+    import garmin_client as gc
+    import sheets_client
+
+    if not gc.tem_chave():
+        return jsonify({'erro': 'GARMIN_PERSONAL_API_KEY não definida. '
+                                'Cria a chave em Garmin Connect (Personal API '
+                                'Key) e põe-na nas variáveis do Railway.'}), 400
+    try:
+        n = max(1, min(int(request.args.get('dias', 30)), 90))
+    except ValueError:
+        n = 30
+    hoje = datetime.now().date()
+    datas = [(hoje - timedelta(days=i)).isoformat() for i in range(n, -1, -1)]
+
+    garmin, erros = {}, {}
+    for d in datas:
+        r = gc.dia(d)
+        garmin[d] = r
+        if r['erros']:
+            erros[d] = r['erros']
+            # chave rejeitada: não vale a pena insistir nos outros dias
+            if any('token' in v for v in r['erros'].values()):
+                return jsonify({'erro': 'o Garmin recusou a chave',
+                                'detalhe': r['erros']}), 502
+        _t.sleep(0.3)
+
+    folha = {}
+    try:
+        w, _c, _e = sheets_client.carregar()
+        folha = {str(x.get('date'))[:10]: x for x in (w or [])}
+    except Exception as e:
+        erros['folha'] = str(e)[:120]
+
+    def comparar(campo_g, campo_f, desvio, tol):
+        pares = []
+        for d in datas:
+            dg = (datetime.fromisoformat(d).date()
+                  + timedelta(days=desvio)).isoformat()
+            g = (garmin.get(dg) or {}).get(campo_g)
+            f = (folha.get(d) or {}).get(campo_f)
+            if isinstance(g, (int, float)) and isinstance(f, (int, float)):
+                pares.append((f, g))
+        if len(pares) < 5:
+            return {'dias_em_comum': len(pares)}
+        fs, gs = [p[0] for p in pares], [p[1] for p in pares]
+        try:
+            r = round(st.correlation(fs, gs), 3)
+        except st.StatisticsError:
+            r = None
+        return {'dias_em_comum': len(pares),
+                'media_folha': round(st.mean(fs), 2),
+                'media_garmin': round(st.mean(gs), 2),
+                'diferenca_media': round(st.mean(g - f for f, g in pares), 2),
+                'iguais': sum(1 for f, g in pares if abs(g - f) <= tol),
+                'r': r}
+
+    return jsonify({
+        'status': 'OK',
+        'periodo': {'de': datas[0], 'ate': datas[-1]},
+        'dias_com_dado': {
+            'sono_h': sum(1 for v in garmin.values() if v['sono_h'] is not None),
+            'rhr': sum(1 for v in garmin.values() if v['rhr'] is not None)},
+        'sono_h': {'mesmo_dia': comparar('sono_h', 'sleep_hours', 0, 0.5),
+                   'garmin_dia_anterior': comparar('sono_h', 'sleep_hours', -1, 0.5)},
+        'rhr': {'mesmo_dia': comparar('rhr', 'rhr', 0, 0),
+                'garmin_dia_anterior': comparar('rhr', 'rhr', -1, 0)},
+        'ultimos_dias': [
+            {'data': d, 'garmin_sono_h': garmin[d]['sono_h'],
+             'folha_sono_h': (folha.get(d) or {}).get('sleep_hours'),
+             'garmin_rhr': garmin[d]['rhr'],
+             'folha_rhr': (folha.get(d) or {}).get('rhr')}
+            for d in datas[-10:]],
+        'erros': erros,
+        'como_ler': ('"iguais" conta os dias em que o Garmin e a folha dão o '
+                     'mesmo valor (sono até 0,5 h de diferença, porque a folha '
+                     'arredonda à hora). Se "mesmo_dia" tiver r alto e muitos '
+                     'iguais, a folha é cópia do Garmin e pode passar a vir de '
+                     'lá. Se o "garmin_dia_anterior" bater melhor, as datas '
+                     'estão desfasadas um dia.'),
+    })
+
+
 @app.route('/api/debug/wellness-icu')
 def api_debug_wellness_icu():
     """O wellness da Intervals.icu traz o HRV nocturno do Garmin?

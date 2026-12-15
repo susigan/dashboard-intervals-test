@@ -1,0 +1,130 @@
+"""Garmin Connect Personal API: horas de sono e FC de repouso de um dia.
+
+A Personal API é a forma oficial de ler os TEUS dados do Garmin, com uma
+chave criada em Garmin Connect (página Personal API Key). Sem password.
+
+  GARMIN_PERSONAL_API_KEY   a chave (variável de ambiente no Railway)
+
+A chave troca-se por um token (um JWT em texto) que vale até 24 h; os
+pedidos de dados levam esse token como Bearer. Os caminhos e os nomes dos
+campos são os que o garmin-intervals-bridge mediu (docs/PERSONAL_API.md).
+
+A chave nunca entra em mensagens de erro nem em respostas.
+"""
+
+import os
+import time
+import base64
+import json
+
+import requests
+
+ROOT = 'https://personal.connectapi.garmin.com'
+TOKEN_PATH = '/personalapitoken-service/personal-api/personal-api-key/token'
+SONO_PATH = '/sleep-service/sleep/dailySleep'
+RESUMO_PATH = '/usersummary-service/usersummary/daily'
+
+_token = {'valor': None, 'ate': 0.0}
+_cache_dias = {}   # dias passados não mudam: lê-se cada um uma vez
+
+
+class GarminErro(Exception):
+    pass
+
+
+def tem_chave():
+    return bool(os.getenv('GARMIN_PERSONAL_API_KEY', '').strip())
+
+
+def _validade(jwt):
+    """Segundos até o JWT expirar (no máximo 24 h). Sem verificar a assinatura:
+    só serve para saber quando pedir outro."""
+    try:
+        corpo = jwt.split('.')[1]
+        corpo += '=' * (-len(corpo) % 4)
+        c = json.loads(base64.urlsafe_b64decode(corpo))
+        if c.get('exp') and c.get('iat'):
+            return min(int(c['exp']) - int(c['iat']), 24 * 3600)
+    except Exception:
+        pass
+    return 24 * 3600
+
+
+def _obter_token():
+    if _token['valor'] and time.time() < _token['ate']:
+        return _token['valor']
+    chave = os.getenv('GARMIN_PERSONAL_API_KEY', '').strip()
+    if not chave:
+        raise GarminErro('GARMIN_PERSONAL_API_KEY não definida')
+    r = requests.post(ROOT + TOKEN_PATH, timeout=20, allow_redirects=False,
+                      headers={'Authorization': 'ApiKey ' + chave})
+    if r.status_code != 200:
+        raise GarminErro(f'token: HTTP {r.status_code}'
+                         + (' (chave rejeitada ou expirada)'
+                            if r.status_code in (400, 401) else ''))
+    txt = r.text.strip()
+    if txt.startswith('{'):   # se um dia vier em JSON
+        txt = (json.loads(txt).get('access_token') or '').strip()
+    if txt.count('.') != 2:
+        raise GarminErro('token: resposta inesperada')
+    _token['valor'] = txt
+    _token['ate'] = time.time() + _validade(txt) - 300
+    return txt
+
+
+def _get(path, params):
+    for tentativa in (1, 2):
+        r = requests.get(ROOT + path, params=params, timeout=20,
+                         allow_redirects=False,
+                         headers={'Authorization': 'Bearer ' + _obter_token()})
+        if r.status_code == 401 and tentativa == 1:
+            _token['valor'] = None      # token caducou: pede outro, uma vez
+            continue
+        if r.status_code == 204:
+            return None
+        if r.status_code != 200:
+            raise GarminErro(f'{path}: HTTP {r.status_code}')
+        return r.json() if r.content else None
+    raise GarminErro(f'{path}: HTTP 401')
+
+
+def sono_horas(payload):
+    """Horas dormidas. A Personal API devolve o DTO directo; o login
+    normal embrulha-o em dailySleepDTO. Aceitam-se os dois."""
+    if not isinstance(payload, dict):
+        return None
+    dto = payload.get('dailySleepDTO', payload)
+    s = dto.get('sleepTimeSeconds') if isinstance(dto, dict) else None
+    if isinstance(s, (int, float)) and 0 < s <= 86400:
+        return round(s / 3600, 2)
+    return None
+
+
+def fc_repouso(payload):
+    if not isinstance(payload, dict):
+        return None
+    v = payload.get('restingHeartRate')
+    return v if isinstance(v, (int, float)) and 25 <= v <= 120 else None
+
+
+def dia(data_iso):
+    """{'data', 'sono_h', 'rhr', 'erros'} de um dia (AAAA-MM-DD).
+
+    O sono do dia D é a noite que acaba na manhã de D. A FC de repouso vem
+    do resumo diário: no próprio dia é provisória (o Garmin revê-a até o
+    dia acabar), por isso o dia de hoje não fica em cache."""
+    if data_iso in _cache_dias:
+        return _cache_dias[data_iso]
+    out = {'data': data_iso, 'sono_h': None, 'rhr': None, 'erros': {}}
+    for chave, path, params, ler in (
+            ('sono_h', SONO_PATH, {'date': data_iso}, sono_horas),
+            ('rhr', RESUMO_PATH, {'calendarDate': data_iso}, fc_repouso)):
+        try:
+            out[chave] = ler(_get(path, params))
+        except GarminErro as e:
+            out['erros'][chave] = str(e)
+        except requests.RequestException as e:
+            out['erros'][chave] = type(e).__name__
+    if not out['erros'] and data_iso < time.strftime('%Y-%m-%d'):
+        _cache_dias[data_iso] = out
+    return out

@@ -51,6 +51,12 @@ from tabs import (tab_volume, tab_atividades, tab_detalhe,
 if db.ENABLED:
     db.init_schema()
     print(f"Fonte de dados: {db.DRIVER} (com a API como fallback)")
+    try:
+        import garmin_sync
+        if garmin_sync.iniciar():
+            print("Garmin: sincronização de sono e FC de repouso ligada")
+    except Exception as _e_g:
+        print(f"Garmin: não arrancou ({type(_e_g).__name__}: {_e_g})")
 else:
     print("Fonte de dados: API Intervals.icu (DATABASE_URL nao definida)")
 
@@ -1048,6 +1054,13 @@ def api_export(nome):
     return Response(texto, mimetype=f'{mime}; charset=utf-8', headers=cab)
 
 
+@app.route('/api/garmin/estado')
+def api_garmin_estado():
+    """O que já veio do Garmin: dias guardados, últimos valores, erros."""
+    import garmin_sync
+    return jsonify(garmin_sync.estado())
+
+
 @app.route('/api/debug/garmin')
 def api_debug_garmin():
     """As horas de sono e a FC de repouso do Garmin batem com a folha?
@@ -1062,6 +1075,7 @@ def api_debug_garmin():
     import time as _t
     import statistics as st
     import garmin_client as gc
+    import garmin_sync
     import sheets_client
 
     if not gc.tem_chave():
@@ -1089,7 +1103,8 @@ def api_debug_garmin():
 
     folha = {}
     try:
-        w, _c, _e = sheets_client.carregar()
+        # a folha crua: carregar() já traz o Garmin por cima
+        w, _e = sheets_client.carregar_wellness()
         folha = {str(x.get('date'))[:10]: x for x in (w or [])}
     except Exception as e:
         erros['folha'] = str(e)[:120]
@@ -1128,8 +1143,8 @@ def api_debug_garmin():
         'rhr': {'mesmo_dia': comparar('rhr', 'rhr', 0, 0),
                 'garmin_dia_anterior': comparar('rhr', 'rhr', -1, 0)},
         'ultimos_dias': [
-            {'data': d, 'garmin_sono_h': garmin[d]['sono_h'],
-             'folha_sono_h': (folha.get(d) or {}).get('sleep_hours'),
+            {'data': d, 'garmin_sono': garmin_sync.horas_min(garmin[d]['sono_h']),
+             'folha_sono': garmin_sync.horas_min((folha.get(d) or {}).get('sleep_hours')),
              'garmin_rhr': garmin[d]['rhr'],
              'folha_rhr': (folha.get(d) or {}).get('rhr')}
             for d in datas[-10:]],

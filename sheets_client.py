@@ -313,6 +313,12 @@ def carregar(force=False):
         return _cache['wellness'], _cache['corporal'], None
 
     w, e1 = carregar_wellness()
+    # horas de sono e FC de repouso: do Garmin, onde ele tem (garmin_sync)
+    try:
+        import garmin_sync
+        w = garmin_sync.aplicar(w)
+    except Exception as e:
+        print(f"Garmin: não aplicado ({type(e).__name__}: {e})")
     c, e2 = carregar_corporal()
     _cache.update({'wellness': w, 'corporal': c, 'time': agora})
     erros = {k: v for k, v in (('wellness', e1), ('corporal', e2)) if v}

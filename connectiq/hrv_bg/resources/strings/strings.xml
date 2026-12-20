@@ -1,0 +1,6 @@
+<strings>
+    <string id="AppName">HRV 24h</string>
+    <string id="ServidorTitulo">Endereço do servidor</string>
+    <string id="TokenTitulo">Token</string>
+    <string id="SegundosTitulo">Segundos de RR por medição (10-25)</string>
+</strings>

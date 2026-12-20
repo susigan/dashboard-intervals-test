@@ -24,6 +24,8 @@ TOKEN_PATH = '/personalapitoken-service/personal-api/personal-api-key/token'
 SONO_PATH = '/sleep-service/sleep/dailySleep'
 RESUMO_PATH = '/usersummary-service/usersummary/daily'
 NUTRICAO_PATH = '/nutrition-service/food/logs/{}'
+HRV_PATH = '/hrv-service/hrv/{}'
+STRESS_PATH = '/wellness-service/wellness/dailyStress/{}'
 
 _token = {'valor': None, 'ate': 0.0}
 _cache_dias = {}   # dias passados não mudam: lê-se cada um uma vez
@@ -170,4 +172,64 @@ def calorias(data_iso):
         out['comida_fat'] = _num(c.get('fat'), 0.1, 1000)
     except (GarminErro, requests.RequestException) as e:
         out['erros']['nutricao'] = str(e) if isinstance(e, GarminErro) else type(e).__name__
+    return out
+
+
+def _resumo_serie(pontos):
+    """pontos: [(datetime, valor)] por ordem. Quantos, de quando a quando,
+    de quantos em quantos minutos e os valores (mín, mediana, máx)."""
+    import statistics as st
+    if not pontos:
+        return {'n': 0}
+    pontos.sort()
+    passos = [(b[0] - a[0]).total_seconds() / 60
+              for a, b in zip(pontos, pontos[1:])]
+    vals = [v for _, v in pontos]
+    ini, fim = pontos[0][0], pontos[-1][0]
+    return {'n': len(pontos),
+            'inicio': ini.strftime('%Y-%m-%d %H:%M'),
+            'fim': fim.strftime('%Y-%m-%d %H:%M'),
+            'horas_cobertas': round((fim - ini).total_seconds() / 3600, 1),
+            'passo_min': round(st.median(passos), 1) if passos else None,
+            'min': min(vals), 'mediana': st.median(vals), 'max': max(vals)}
+
+
+def hrv_intradia(data_iso):
+    """Que HRV o Garmin dá para um dia, e com que resolução. Só diagnóstico.
+
+    hrv: o rMSSD da noite (o "HRV Status"), em leituras de alguns minutos.
+    stress: o stress do dia todo, que o Garmin calcula a partir do HRV; não
+    é rMSSD, mas é a única série de 24 h que costuma existir. A Personal
+    API pode não o dar (fica o erro)."""
+    from datetime import datetime, timezone
+    out = {'data': data_iso, 'erros': {}}
+    try:
+        h = _get(HRV_PATH.format(data_iso), {}) or {}
+        s = h.get('hrvSummary') or {}
+        out['hrv_resumo'] = {k: s.get(k) for k in
+                             ('lastNightAvg', 'lastNight5MinHigh', 'weeklyAvg',
+                              'status', 'baseline')}
+        pts = []
+        for r in h.get('hrvReadings') or []:
+            v, t = r.get('hrvValue'), r.get('readingTimeLocal') or r.get('readingTimeGMT')
+            if isinstance(v, (int, float)) and t:
+                try:
+                    pts.append((datetime.fromisoformat(t[:19]), v))
+                except ValueError:
+                    pass
+        out['hrv_leituras'] = _resumo_serie(pts)
+        out['hrv_campos'] = sorted(h.keys())
+    except (GarminErro, requests.RequestException) as e:
+        out['erros']['hrv'] = str(e) if isinstance(e, GarminErro) else type(e).__name__
+    try:
+        sr = _get(STRESS_PATH.format(data_iso), {}) or {}
+        pts = []
+        for par in sr.get('stressValuesArray') or []:
+            if (isinstance(par, (list, tuple)) and len(par) >= 2
+                    and isinstance(par[1], (int, float)) and par[1] >= 0):
+                pts.append((datetime.fromtimestamp(par[0] / 1000, timezone.utc).replace(tzinfo=None), par[1]))
+        out['stress_24h'] = _resumo_serie(pts)
+        out['stress_24h']['fuso'] = 'GMT'
+    except (GarminErro, requests.RequestException) as e:
+        out['erros']['stress'] = str(e) if isinstance(e, GarminErro) else type(e).__name__
     return out

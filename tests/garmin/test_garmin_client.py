@@ -139,3 +139,40 @@ def test_dia_tira_gasto_e_consumidas_do_mesmo_resumo(monkeypatch):
     r = gc.dia('2026-08-31')
     assert (r['rhr'], r['gasto'], r['consumidas']) == (47, 3190, None)
     assert len(pedidos) == 2
+
+
+def test_hrv_intradia_resume_noite_e_stress(monkeypatch):
+    _limpar(monkeypatch)
+    hrv = {'hrvSummary': {'lastNightAvg': 48, 'weeklyAvg': 50, 'status': 'BALANCED'},
+           'hrvReadings': [{'hrvValue': 40 + i, 'readingTimeLocal':
+                            f'2026-12-18T0{1 + i // 12}:{(i % 12) * 5:02d}:00.0'}
+                           for i in range(24)]}
+    t0 = 1797552000000  # ms
+    stress = {'stressValuesArray': [[t0 + i * 180000, -1 if i == 5 else 20]
+                                    for i in range(480)]}
+
+    def falso_get(path, params):
+        return hrv if 'hrv-service' in path else stress
+    monkeypatch.setattr(gc, '_get', falso_get)
+    r = gc.hrv_intradia('2026-12-18')
+    assert r['erros'] == {}
+    assert r['hrv_resumo']['lastNightAvg'] == 48
+    assert r['hrv_leituras']['n'] == 24
+    assert r['hrv_leituras']['passo_min'] == 5
+    assert r['hrv_leituras']['inicio'] == '2026-12-18 01:00'
+    assert r['stress_24h']['n'] == 479          # o -1 (sem dado) fica de fora
+    assert r['stress_24h']['passo_min'] == 3
+    assert r['stress_24h']['horas_cobertas'] == 23.9
+
+
+def test_hrv_intradia_erro_num_nao_tapa_o_outro(monkeypatch):
+    _limpar(monkeypatch)
+
+    def falso_get(path, params):
+        if 'dailyStress' in path:
+            raise gc.GarminErro(path + ': HTTP 403')
+        return None   # 204: sem HRV nesse dia
+    monkeypatch.setattr(gc, '_get', falso_get)
+    r = gc.hrv_intradia('2026-12-18')
+    assert r['hrv_leituras'] == {'n': 0}
+    assert 'HTTP 403' in r['erros']['stress']

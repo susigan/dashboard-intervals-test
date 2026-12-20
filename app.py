@@ -1158,6 +1158,35 @@ def api_debug_garmin():
     })
 
 
+@app.route('/api/debug/garmin-hrv')
+def api_debug_garmin_hrv():
+    """O Garmin dá HRV ao longo do dia (para o Beta Model / FPCA)?
+
+    ?data=2026-12-18,2026-12-19 (até 7; por omissão os últimos 3 dias).
+    Para cada dia: o HRV da noite (quantas leituras, de quando a quando, de
+    quantos em quantos minutos) e a série de stress de 24 h. Só lê."""
+    import time as _t
+    import garmin_client as gc
+
+    if not gc.tem_chave():
+        return jsonify({'erro': 'GARMIN_PERSONAL_API_KEY não definida'}), 400
+    pedidas = [d.strip() for d in request.args.get('data', '').split(',')
+               if d.strip()][:7]
+    if not pedidas:
+        hoje = datetime.now().date()
+        pedidas = [(hoje - timedelta(days=i)).isoformat() for i in (3, 2, 1)]
+    try:
+        for d in pedidas:
+            datetime.strptime(d, '%Y-%m-%d')
+    except ValueError:
+        return jsonify({'erro': 'data em AAAA-MM-DD'}), 400
+    out = []
+    for d in pedidas:
+        out.append(gc.hrv_intradia(d))
+        _t.sleep(1.0)
+    return jsonify({'status': 'OK', 'dias': out})
+
+
 @app.route('/api/debug/garmin-calorias')
 def api_debug_garmin_calorias():
     """O 'Net', as 'Calorias' e as macros da Consolidado_Comida vêm do Garmin?

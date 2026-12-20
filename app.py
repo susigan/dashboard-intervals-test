@@ -1187,6 +1187,47 @@ def api_debug_garmin_hrv():
     return jsonify({'status': 'OK', 'dias': out})
 
 
+@app.route('/api/debug/garmin-hrv-fit')
+def api_debug_garmin_hrv_fit():
+    """O "Log HRV" do relógio está a gravar os RR no FIT das actividades?
+
+    ?id=123,456 (até 5 actividades) ou, sem id, as últimas `n` (3 por
+    omissão, até 5) dos últimos 14 dias. Baixa o FIT original pela Personal
+    API e conta as mensagens de HRV. Só lê; o FIT não é guardado."""
+    import time as _t
+    import garmin_client as gc
+
+    if not gc.tem_chave():
+        return jsonify({'erro': 'GARMIN_PERSONAL_API_KEY não definida'}), 400
+    ids = [i.strip() for i in request.args.get('id', '').split(',') if i.strip()][:5]
+    if any(not i.isdecimal() for i in ids):
+        return jsonify({'erro': 'id numérico'}), 400
+    lista = []
+    try:
+        if not ids:
+            try:
+                n = max(1, min(int(request.args.get('n', 3)), 5))
+            except ValueError:
+                n = 3
+            hoje = datetime.now().date()
+            lista = gc.atividades((hoje - timedelta(days=14)).isoformat(),
+                                  hoje.isoformat())[:n]
+            ids = [str(a['id']) for a in lista]
+    except Exception as e:
+        return jsonify({'erro': f'lista de actividades: {e}'}), 502
+    info = {str(a['id']): a for a in lista}
+    out = []
+    for i in ids:
+        r = dict(info.get(i, {'id': int(i)}))
+        try:
+            r.update(gc.hrv_do_fit(gc.fit_original(i)))
+        except Exception as e:
+            r['erro'] = f'{type(e).__name__}: {e}'
+        out.append(r)
+        _t.sleep(1.0)
+    return jsonify({'status': 'OK', 'atividades': out})
+
+
 @app.route('/api/debug/garmin-calorias')
 def api_debug_garmin_calorias():
     """O 'Net', as 'Calorias' e as macros da Consolidado_Comida vêm do Garmin?

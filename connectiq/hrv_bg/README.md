@@ -10,6 +10,16 @@ Serve para responder, no teu relógio:
 2. o leitor de batimentos funciona **dentro do serviço em segundo plano**?
 3. quantos RR limpos saem por medição, de dia e de noite, e quanto gasta de bateria?
 
+## Atalho no Windows
+
+`instalar.ps1` faz tudo abaixo por ordem (descompacta o SDK Manager, abre-o
+para baixares o SDK e o fēnix 7S, cria a chave, baixa este código, gera o
+token só na cópia local, compila e tenta copiar para o relógio):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\instalar.ps1
+```
+
 ## O que precisas no computador
 
 - **Connect IQ SDK** (SDK Manager): https://developer.garmin.com/connect-iq/sdk/

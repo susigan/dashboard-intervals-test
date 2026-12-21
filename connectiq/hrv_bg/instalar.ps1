@@ -22,14 +22,27 @@ param(
     [string]$Servidor = "https://dashboard-intervals-test-atheltica.up.railway.app"
 )
 $ErrorActionPreference = "Stop"
+$ProgressPreference = "SilentlyContinue"   # a barra de progresso torna o download muito lento no PS 5.1
 $Downloads = Split-Path $Zip -Parent
+$Log = Join-Path $Downloads "instalar_hrv_log.txt"
+try { Start-Transcript -Path $Log -Force | Out-Null } catch { }
+
+# Qualquer erro que pare o script aparece aqui, com a linha, e fica no log.
+trap {
+    Write-Host ""
+    Write-Host "    ERRO  $($_.Exception.Message)" -ForegroundColor Red
+    Write-Host "    linha $($_.InvocationInfo.ScriptLineNumber): $($_.InvocationInfo.Line.Trim())" -ForegroundColor Red
+    Write-Host "    log completo: $Log" -ForegroundColor Yellow
+    try { Stop-Transcript | Out-Null } catch { }
+    exit 1
+}
 $Keys      = Join-Path $env:USERPROFILE "connectiq-keys"
 $CiqHome   = Join-Path $env:APPDATA "Garmin\ConnectIQ"
 
 function Passo($n, $t) { Write-Host ""; Write-Host "[$n] $t" -ForegroundColor Cyan }
 function Ok($t)   { Write-Host "    OK  $t" -ForegroundColor Green }
 function Aviso($t){ Write-Host "    !!  $t" -ForegroundColor Yellow }
-function Parar($t){ Write-Host "    ERRO  $t" -ForegroundColor Red; exit 1 }
+function Parar($t){ Write-Host "    ERRO  $t" -ForegroundColor Red; try { Stop-Transcript | Out-Null } catch { }; exit 1 }
 
 # 1. SDK Manager -------------------------------------------------------------
 Passo 1 "SDK Manager"
@@ -120,9 +133,12 @@ $Src = Join-Path $Downloads "hrv_bg_src"
 $ZipSrc = Join-Path $Downloads "hrv_bg_src.zip"
 $url = "https://codeload.github.com/susigan/dashboard-intervals-test/zip/refs/heads/$Branch"
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+Write-Host "    a baixar $url"
 Invoke-WebRequest -Uri $url -OutFile $ZipSrc -UseBasicParsing
+Ok ("baixado: {0:N0} KB" -f ((Get-Item $ZipSrc).Length / 1KB))
 if (Test-Path $Src) { Remove-Item $Src -Recurse -Force }
 Expand-Archive -Path $ZipSrc -DestinationPath $Src -Force
+Ok "descompactado em $Src"
 $Proj = Get-ChildItem $Src -Recurse -Filter "monkey.jungle" |
         Where-Object { $_.FullName -like "*hrv_bg*" } | Select-Object -First 1
 if (-not $Proj) { Parar "nao encontrei connectiq\hrv_bg no branch $Branch" }
@@ -191,3 +207,4 @@ Write-Host ""
 Write-Host "Depois: desliga o cabo, abre a app 'HRV 24h' no relogio uma vez," -ForegroundColor Cyan
 Write-Host "deixa o telemovel perto com o Garmin Connect, e ve os dados em:" -ForegroundColor Cyan
 Write-Host "  $Servidor/api/debug/garmin-ciq?horas=24" -ForegroundColor Cyan
+try { Stop-Transcript | Out-Null } catch { }

@@ -2,4 +2,5 @@
     <property id="servidor" type="string">https://dashboard-intervals-test-atheltica.up.railway.app</property>
     <property id="token" type="string"></property>
     <property id="segundos" type="number">20</property>
+    <property id="hora_envio" type="number">6</property>
 </properties>

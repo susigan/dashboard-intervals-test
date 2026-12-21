@@ -3,4 +3,5 @@
     <string id="ServidorTitulo">Endereço do servidor</string>
     <string id="TokenTitulo">Token</string>
     <string id="SegundosTitulo">Segundos de RR por medição (10-25)</string>
+    <string id="HoraEnvioTitulo">Hora do envio diário (0-23)</string>
 </strings>

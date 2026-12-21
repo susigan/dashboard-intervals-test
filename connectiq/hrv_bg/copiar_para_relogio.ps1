@@ -95,15 +95,19 @@ if ($antiga) {
 }
 
 $f.CopyHere($Prg, 4 + 16 + 1024)
+# Por MTP o Windows mostra 0 KB para os ficheiros do relogio, por isso nao da
+# para comparar tamanhos: espera o ficheiro aparecer e mais uns segundos para
+# a copia (que corre em segundo plano) acabar antes de o script sair.
+Info "a copiar (ate 60 s)..."
 for ($i = 0; $i -lt 60; $i++) {
     Start-Sleep -Seconds 1
-    $novo = Achar $f
-    if ($novo -and $novo.Size -eq $tamanho) {
+    if (Achar $f) {
+        Start-Sleep -Seconds 5
         Ok ("copiado para {0}\...\GARMIN\Apps\{1} ({2:N0} KB, MTP)" -f $rel.Name, $nome, ($tamanho / 1KB))
         Write-Host "  Agora: desliga o cabo e abre a app 'HRV 24h' no relogio." -ForegroundColor Cyan
         exit 0
     }
 }
-Aviso "a copia nao ficou completa em GARMIN\Apps depois de 60 s."
-Aviso "Se o Windows mostrou uma janela de copia, espera ela acabar e confere a pasta."
+Aviso "o ficheiro nao apareceu em GARMIN\Apps depois de 60 s."
+Aviso "Arrasta a mao $Prg para fenix 7S\Internal Storage\GARMIN\Apps (a versao antiga ja saiu, nao vai perguntar nada)."
 exit 1

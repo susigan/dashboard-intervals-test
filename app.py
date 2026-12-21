@@ -1228,6 +1228,34 @@ def api_debug_garmin_hrv_fit():
     return jsonify({'status': 'OK', 'atividades': out})
 
 
+@app.route('/api/garmin-ciq/rr', methods=['POST'])
+def api_garmin_ciq_rr():
+    """Recebe os RR da app Connect IQ "HRV 24h" (connectiq/hrv_bg)."""
+    import garmin_ciq
+    if not garmin_ciq.token_ok(request.args.get('token', '')):
+        return jsonify({'erro': 'token'}), 403
+    corpo = request.get_json(silent=True)
+    if not isinstance(corpo, dict):
+        return jsonify({'erro': 'JSON'}), 400
+    try:
+        garmin_ciq.criar_tabela()
+        return jsonify({'ok': True, **garmin_ciq.gravar(corpo)})
+    except ValueError as e:
+        return jsonify({'erro': str(e)}), 400
+
+
+@app.route('/api/debug/garmin-ciq')
+def api_debug_garmin_ciq():
+    """O que a app "HRV 24h" mandou nas últimas `horas` (24 por omissão)."""
+    import garmin_ciq
+    try:
+        h = max(1, min(int(request.args.get('horas', 24)), 24 * 14))
+    except ValueError:
+        h = 24
+    garmin_ciq.criar_tabela()
+    return jsonify({'status': 'OK', **garmin_ciq.resumo(h)})
+
+
 @app.route('/api/debug/garmin-calorias')
 def api_debug_garmin_calorias():
     """O 'Net', as 'Calorias' e as macros da Consolidado_Comida vêm do Garmin?

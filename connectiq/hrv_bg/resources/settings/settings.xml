@@ -1,0 +1,11 @@
+<settings>
+    <setting propertyKey="@Properties.servidor" title="@Strings.ServidorTitulo">
+        <settingConfig type="alphaNumeric"/>
+    </setting>
+    <setting propertyKey="@Properties.token" title="@Strings.TokenTitulo">
+        <settingConfig type="alphaNumeric"/>
+    </setting>
+    <setting propertyKey="@Properties.segundos" title="@Strings.SegundosTitulo">
+        <settingConfig type="numeric" min="10" max="25"/>
+    </setting>
+</settings>

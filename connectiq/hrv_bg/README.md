@@ -52,11 +52,18 @@ monkeyc -f monkey.jungle -d fenix7s -y developer_key.der -o HrvBg.prg
 
 Liga o relógio por USB e copia `HrvBg.prg` para `GARMIN/APPS/`. Desliga o
 cabo, abre a app **HRV 24h** uma vez (regista o evento de 5 min) e podes
-sair: as medições continuam sozinhas. O telemóvel tem de estar perto com o
-Garmin Connect aberto em segundo plano (é por ele que o pedido sai).
+voltar ao mostrador: as medições continuam sozinhas.
 
-O ecrã da app mostra se está registada e o resultado da última medição
-(hora, n.º de RR, código HTTP) — só se actualiza com a app aberta.
+**Envio uma vez por dia.** As medições ficam numa fila no relógio. A partir
+da hora `hora_envio` (6 h por defeito, muda-se nas definições da app no
+Garmin Connect) o relógio manda a fila toda, em lotes de 12 encadeados
+(~2–3 lotes por execução, ~1 h para um dia inteiro), e não volta a usar o
+Bluetooth até ao dia seguinte. Se o telemóvel não estiver perto, tenta a cada
+5 min até conseguir. Fora de hora só envia se a fila passar de 300 medições
+(~25 h), para aliviar a memória; o máximo guardado é 400 (~33 h).
+
+O ecrã da app mostra se está registada, a última medição (hora, n.º de RR,
+HTTP ou "guardada"), o tamanho da fila e se já enviou hoje.
 
 ## Ver o que chegou
 

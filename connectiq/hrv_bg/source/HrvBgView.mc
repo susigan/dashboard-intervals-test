@@ -98,11 +98,13 @@ class HrvBgView extends WatchUi.View {
             var t = u["t"];
             if (t instanceof Number) {
                 var g = Gregorian.info(new Time.Moment(t), Time.FORMAT_SHORT);
-                y = _linha(dc, y, "ultima " + g.hour.format("%02d") + ":" + g.min.format("%02d")
-                                  + " HTTP " + u["http"]);
+                var http = (u["http"] != null) ? (" HTTP " + u["http"]) : " (guardada)";
+                y = _linha(dc, y, "ultima " + g.hour.format("%02d") + ":" + g.min.format("%02d") + http);
             }
             y = _linha(dc, y, "RR " + u["n"] + " cb " + u["cb"] + " fc " + u["cbfc"]);
-            y = _linha(dc, y, "na fila: " + u["fila"]);
+            var hora = Application.Properties.getValue("hora_envio");
+            var envio = (u["enviado_hoje"] == true) ? "enviado hoje" : ("envio as " + hora + "h");
+            y = _linha(dc, y, "na fila: " + u["fila"] + " | " + envio);
             if (u["erro"] != null) {
                 y = _linha(dc, y, u["erro"].toString());
             }

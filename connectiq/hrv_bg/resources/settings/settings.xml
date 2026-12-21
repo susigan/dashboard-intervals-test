@@ -8,4 +8,7 @@
     <setting propertyKey="@Properties.segundos" title="@Strings.SegundosTitulo">
         <settingConfig type="numeric" min="10" max="25"/>
     </setting>
+    <setting propertyKey="@Properties.hora_envio" title="@Strings.HoraEnvioTitulo">
+        <settingConfig type="numeric" min="0" max="23"/>
+    </setting>
 </settings>

@@ -154,9 +154,9 @@ class RrServiceDelegate extends System.ServiceDelegate {
         var fim = _idx("q_fim");
         var pacotes = [] as Array<Dictionary>;
         for (var k = ini; k < fim && pacotes.size() < LOTE; k++) {
-            var p = Application.Storage.getValue("q" + k);
-            if (p instanceof Dictionary) {
-                pacotes.add(p);
+            var item = Application.Storage.getValue("q" + k);
+            if (item instanceof Dictionary) {
+                pacotes.add(item);
             }
         }
         _lote = (fim - ini < LOTE) ? (fim - ini) : LOTE;

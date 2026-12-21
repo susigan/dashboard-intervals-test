@@ -148,13 +148,18 @@ Ok "projecto em $ProjDir"
 # 6. Token -------------------------------------------------------------------
 Passo 6 "Token"
 $TokFile = Join-Path $Keys "token.txt"
-if (Test-Path $TokFile) { $Token = (Get-Content $TokFile -Raw).Trim() }
-else {
+$Token = ""
+if (Test-Path $TokFile) { $Token = ([IO.File]::ReadAllText($TokFile)).Trim() }
+if ($Token.Length -lt 16) {
+    # ficheiro em falta ou vazio: gera um novo (48 caracteres hex)
+    $rng = New-Object System.Security.Cryptography.RNGCryptoServiceProvider
     $b = New-Object byte[] 24
-    [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b)
-    $Token = -join ($b | ForEach-Object { $_.ToString("x2") })
-    Set-Content -Path $TokFile -Value $Token -NoNewline
+    $rng.GetBytes($b)
+    $Token = ($b | ForEach-Object { "{0:x2}" -f $_ }) -join ""
+    [IO.File]::WriteAllText($TokFile, $Token)
+    Ok "token novo gerado"
 }
+if ($Token.Length -lt 16) { Parar "nao consegui gerar o token" }
 $Props = Join-Path $ProjDir "resources\settings\properties.xml"
 $x = [xml](Get-Content $Props -Raw)
 foreach ($p in $x.properties.property) {
@@ -162,6 +167,7 @@ foreach ($p in $x.properties.property) {
     if ($p.id -eq "servidor") { $p.InnerText = $Servidor }
 }
 $x.Save($Props)
+if (-not ((Get-Content $Props -Raw) -match [regex]::Escape($Token))) { Parar "o token nao ficou em $Props" }
 Ok "token escrito so na copia local ($TokFile)"
 Write-Host "    Poe no Railway a variavel:  GARMIN_CIQ_TOKEN = $Token" -ForegroundColor Magenta
 

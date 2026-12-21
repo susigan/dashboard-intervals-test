@@ -184,7 +184,7 @@ Ok "compilado: $Prg"
 
 # 8. Copiar para o relogio ---------------------------------------------------
 Passo 8 "Copiar para o relogio"
-$copiador = Join-Path $Proj.FullName "copiar_para_relogio.ps1"
+$copiador = Join-Path $ProjDir "copiar_para_relogio.ps1"
 & powershell -NoProfile -ExecutionPolicy Bypass -File $copiador -Prg $Prg
 if ($LASTEXITCODE -ne 0) {
     Aviso "nao copiei para o relogio. Liga-o por USB e corre depois:"

@@ -72,16 +72,38 @@ $f = Entrar $f "^Apps$"
 if (-not $f) { Aviso "nao encontrei a pasta Apps dentro de GARMIN (nomes acima)"; exit 1 }
 
 $nome = Split-Path $Prg -Leaf
-# 16 = responder 'Sim a todos' (substitui a versao antiga, se houver)
-$f.CopyHere($Prg, 16)
-for ($i = 0; $i -lt 30; $i++) {
+$base = [IO.Path]::GetFileNameWithoutExtension($nome)
+$tamanho = (Get-Item $Prg).Length
+function Achar($pasta) {
+    $pasta.Items() | Where-Object { $_.Name -eq $nome -or $_.Name -eq $base } | Select-Object -First 1
+}
+
+# Por MTP o Windows ignora o 'Sim a todos' e abre a janela "Copiar / Nao copiar",
+# que fecha sozinha quando o script acaba. Por isso a versao antiga sai antes:
+# move-a para uma pasta no PC (mover nao pergunta nada) e so depois copia a nova.
+$antiga = Achar $f
+if ($antiga) {
+    $bak = Join-Path $env:TEMP ("hrvbg_antigo_" + (Get-Date -Format "yyyyMMdd_HHmmss"))
+    New-Item -ItemType Directory -Path $bak -Force | Out-Null
+    $shell.Namespace($bak).MoveHere($antiga, 4 + 16 + 1024)
+    for ($i = 0; $i -lt 30 -and (Achar $f); $i++) { Start-Sleep -Seconds 1 }
+    if (Achar $f) {
+        Aviso "nao consegui tirar a versao antiga de GARMIN\Apps. Apaga-a a mao e corre outra vez."
+        exit 1
+    }
+    Info "versao antiga tirada do relogio (copia em $bak)"
+}
+
+$f.CopyHere($Prg, 4 + 16 + 1024)
+for ($i = 0; $i -lt 60; $i++) {
     Start-Sleep -Seconds 1
-    if ($f.Items() | Where-Object { $_.Name -eq $nome -or $_.Name -eq [IO.Path]::GetFileNameWithoutExtension($nome) }) {
-        Ok "copiado para $($rel.Name)\...\GARMIN\Apps\$nome (MTP)"
+    $novo = Achar $f
+    if ($novo -and $novo.Size -eq $tamanho) {
+        Ok ("copiado para {0}\...\GARMIN\Apps\{1} ({2:N0} KB, MTP)" -f $rel.Name, $nome, ($tamanho / 1KB))
         Write-Host "  Agora: desliga o cabo e abre a app 'HRV 24h' no relogio." -ForegroundColor Cyan
         exit 0
     }
 }
-Aviso "a copia nao apareceu em GARMIN\Apps depois de 30 s."
+Aviso "a copia nao ficou completa em GARMIN\Apps depois de 60 s."
 Aviso "Se o Windows mostrou uma janela de copia, espera ela acabar e confere a pasta."
 exit 1

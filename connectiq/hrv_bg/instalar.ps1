@@ -175,6 +175,7 @@ Write-Host "    Poe no Railway a variavel:  GARMIN_CIQ_TOKEN = $Token" -Foregrou
 Passo 7 "Compilar para $Device"
 $Prg = Join-Path $Downloads "HrvBg.prg"
 $monkeyc = Join-Path $Sdk "bin\monkeyc.bat"
+if (Test-Path $Prg) { Remove-Item $Prg -Force }   # nunca copiar uma versao velha
 & $monkeyc -f $Proj.FullName -d $Device -y $Key -o $Prg -w
 if ($LASTEXITCODE -ne 0 -or -not (Test-Path $Prg)) {
     Parar "a compilacao falhou: copia as mensagens acima e manda-mas"
@@ -183,30 +184,11 @@ Ok "compilado: $Prg"
 
 # 8. Copiar para o relogio ---------------------------------------------------
 Passo 8 "Copiar para o relogio"
-$copiado = $false
-try {
-    $shell = New-Object -ComObject Shell.Application
-    $pc = $shell.Namespace(17)   # Este PC
-    $rel = $pc.Items() | Where-Object { $_.Name -match "fenix|f.nix|Garmin" } | Select-Object -First 1
-    if ($rel) {
-        $f = $rel.GetFolder
-        foreach ($nivel in @("Internal Storage|Armazenamento interno|Primary", "GARMIN", "APPS|Apps")) {
-            $prox = $f.Items() | Where-Object { $_.Name -match "^($nivel)$" } | Select-Object -First 1
-            if (-not $prox) { $f = $null; break }
-            $f = $prox.GetFolder
-        }
-        if ($f) {
-            $f.CopyHere($Prg)
-            Start-Sleep -Seconds 5
-            $copiado = $true
-            Ok "copiado para $($rel.Name)\...\GARMIN\APPS"
-        }
-    }
-} catch { }
-if (-not $copiado) {
-    Aviso "nao encontrei o relogio pelo USB. Liga-o e copia a mao:"
-    Aviso "  $Prg  ->  fenix 7S\Internal Storage\GARMIN\APPS"
-    Start-Process explorer.exe "/select,`"$Prg`""
+$copiador = Join-Path $Proj.FullName "copiar_para_relogio.ps1"
+& powershell -NoProfile -ExecutionPolicy Bypass -File $copiador -Prg $Prg
+if ($LASTEXITCODE -ne 0) {
+    Aviso "nao copiei para o relogio. Liga-o por USB e corre depois:"
+    Aviso "  powershell -ExecutionPolicy Bypass -File `"$copiador`""
 }
 
 Write-Host ""

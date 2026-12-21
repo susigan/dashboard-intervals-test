@@ -42,6 +42,9 @@ def criar_tabela():
         chamadas    INTEGER,
         erro        TEXT
     )""")
+    tem = {c['nome'] for c in db.colunas_de('garmin_ciq_rr')}
+    if 'extra' not in tem:
+        db._exec('ALTER TABLE garmin_ciq_rr ADD COLUMN extra TEXT')
 
 
 def analisar(rr):
@@ -73,16 +76,20 @@ def gravar(corpo):
     rr = [int(v) for v in rr if _num(v) is not None][:400]
     a = analisar(rr)
     erro = corpo.get('erro')
+    # diagnóstico: leituras com FC e a FC instantânea no fim da medição
+    extra = {k: _num(corpo.get(k)) for k in ('com_fc', 'fc_agora')
+             if _num(corpo.get(k)) is not None}
     db._exec("""INSERT INTO garmin_ciq_rr
                   (t, recebido_em, rr, n_rr, n_limpos, rmssd, fc_rr, fc,
-                   stress, bateria, chamadas, erro)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                   stress, bateria, chamadas, erro, extra)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT (t) DO NOTHING""",
              (t, datetime.now(timezone.utc).isoformat(timespec='seconds'),
               json.dumps(rr), len(rr), a['n_limpos'], a['rmssd'], a['fc_rr'],
               _num(corpo.get('fc')), _num(corpo.get('stress')),
               _num(corpo.get('bateria')), _num(corpo.get('chamadas')),
-              str(erro)[:200] if erro else None))
+              str(erro)[:200] if erro else None,
+              json.dumps(extra) if extra else None))
     return {'n_rr': len(rr), **a}
 
 
@@ -92,15 +99,16 @@ def resumo(horas=24):
     import time
     desde = int(time.time()) - int(horas) * 3600
     linhas = db._exec("""SELECT t, n_rr, n_limpos, rmssd, fc_rr, fc, stress,
-                                bateria, chamadas, erro
+                                bateria, chamadas, erro, extra
                          FROM garmin_ciq_rr WHERE t >= ? ORDER BY t""",
                       (desde,), fetch='all') or []
     pontos = []
-    for t, n, nl, rm, fcr, fc, st, bat, ch, err in linhas:
+    for t, n, nl, rm, fcr, fc, st, bat, ch, err, ex in linhas:
         pontos.append({'utc': datetime.fromtimestamp(t, timezone.utc).strftime('%Y-%m-%d %H:%M'),
                        'n_rr': n, 'n_limpos': nl, 'rmssd': rm, 'fc_rr': fcr,
                        'fc': fc, 'stress': st, 'bateria': bat,
-                       'chamadas': ch, 'erro': err})
+                       'chamadas': ch, 'erro': err,
+                       **(json.loads(ex) if ex else {})})
     com_rr = [p for p in pontos if p['n_rr']]
     com_rmssd = [p for p in pontos if p['rmssd'] is not None]
     passos = [(b - a) / 60 for a, b in zip([r[0] for r in linhas],

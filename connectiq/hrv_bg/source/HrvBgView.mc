@@ -102,6 +102,7 @@ class HrvBgView extends WatchUi.View {
                                   + " HTTP " + u["http"]);
             }
             y = _linha(dc, y, "RR " + u["n"] + " cb " + u["cb"] + " fc " + u["cbfc"]);
+            y = _linha(dc, y, "na fila: " + u["fila"]);
             if (u["erro"] != null) {
                 y = _linha(dc, y, u["erro"].toString());
             }

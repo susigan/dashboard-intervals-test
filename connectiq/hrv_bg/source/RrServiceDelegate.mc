@@ -73,6 +73,42 @@ class RrServiceDelegate extends System.ServiceDelegate {
         return amostra.data.toNumber();
     }
 
+    // Fila no relógio: cada medição fica guardada em Storage ("q" + índice)
+    // até o servidor responder 200. Sem telemóvel (-104), nada se perde.
+    // Até FILA_MAX medições (~2 dias a cada 5 min); passando disso, cai a
+    // mais antiga.
+    const FILA_MAX = 600;
+    const LOTE = 12;          // medições por envio
+    private var _lote as Number = 0;
+
+    private function _idx(chave as String) as Number {
+        var v = Application.Storage.getValue(chave);
+        return (v instanceof Number) ? v : 0;
+    }
+
+    private function _enfileirar(p as Dictionary) as Void {
+        var ini = _idx("q_ini");
+        var fim = _idx("q_fim");
+        Application.Storage.setValue("q" + fim, p);
+        fim += 1;
+        while (fim - ini > FILA_MAX) {
+            Application.Storage.deleteValue("q" + ini);
+            ini += 1;
+        }
+        Application.Storage.setValue("q_ini", ini);
+        Application.Storage.setValue("q_fim", fim);
+    }
+
+    private function _sair(extra as Dictionary) as Void {
+        var r = {"t" => _inicio, "n" => _rr.size(), "cb" => _chamadas,
+                 "cbfc" => _comFc, "fila" => _idx("q_fim") - _idx("q_ini")};
+        var ks = extra.keys();
+        for (var i = 0; i < ks.size(); i++) {
+            r[ks[i]] = extra[ks[i]];
+        }
+        Background.exit(r);
+    }
+
     private function _enviar(erro as String?) as Void {
         if (_enviado) {
             return;
@@ -93,28 +129,40 @@ class RrServiceDelegate extends System.ServiceDelegate {
             stress = _ultimo(SensorHistory.getStressHistory({:period => 1}));
         } catch (e) {
         }
-        var servidor = Application.Properties.getValue("servidor");
-        var token = Application.Properties.getValue("token");
-        var corpo = {
-            "v" => 1,
+        // só valores presentes: nulos não vão para o Storage
+        var p = {
             "t" => _inicio,
             "rr" => _rr,
             "chamadas" => _chamadas,
             "com_fc" => _comFc,
-            "fc_agora" => fcAgora,
-            "fc" => fc,
-            "stress" => stress,
-            "bateria" => System.getSystemStats().battery.toNumber(),
-            "erro" => erro
-        };
+            "bateria" => System.getSystemStats().battery.toNumber()
+        } as Dictionary<String, Application.PropertyValueType>;
+        if (fcAgora != null) { p["fc_agora"] = fcAgora; }
+        if (fc != null) { p["fc"] = fc; }
+        if (stress != null) { p["stress"] = stress; }
+        if (erro != null) { p["erro"] = erro; }
+        _enfileirar(p);
+
+        var servidor = Application.Properties.getValue("servidor");
+        var token = Application.Properties.getValue("token");
         if (!(servidor instanceof String) || servidor.length() == 0) {
-            Background.exit({"t" => _inicio, "n" => _rr.size(), "cb" => _chamadas,
-                             "cbfc" => _comFc, "erro" => "sem servidor"});
+            _sair({"erro" => "sem servidor"});
             return;
         }
+        // as mais antigas primeiro, até LOTE
+        var ini = _idx("q_ini");
+        var fim = _idx("q_fim");
+        var pacotes = [] as Array<Dictionary>;
+        for (var k = ini; k < fim && pacotes.size() < LOTE; k++) {
+            var p = Application.Storage.getValue("q" + k);
+            if (p instanceof Dictionary) {
+                pacotes.add(p);
+            }
+        }
+        _lote = (fim - ini < LOTE) ? (fim - ini) : LOTE;
         Communications.makeWebRequest(
             servidor + "/api/garmin-ciq/rr?token=" + token,
-            corpo,
+            {"v" => 2, "pacotes" => pacotes},
             {
                 :method => Communications.HTTP_REQUEST_METHOD_POST,
                 :headers => {"Content-Type" => Communications.REQUEST_CONTENT_TYPE_JSON},
@@ -125,7 +173,14 @@ class RrServiceDelegate extends System.ServiceDelegate {
     }
 
     function onResposta(codigo as Number, dados as Dictionary or String or PersistedContent.Iterator or Null) as Void {
-        Background.exit({"t" => _inicio, "n" => _rr.size(), "cb" => _chamadas,
-                         "cbfc" => _comFc, "http" => codigo});
+        if (codigo == 200) {
+            // o servidor guardou o lote: tira-o da fila
+            var ini = _idx("q_ini");
+            for (var k = ini; k < ini + _lote; k++) {
+                Application.Storage.deleteValue("q" + k);
+            }
+            Application.Storage.setValue("q_ini", ini + _lote);
+        }
+        _sair({"http" => codigo});
     }
 }

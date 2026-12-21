@@ -1237,8 +1237,19 @@ def api_garmin_ciq_rr():
     corpo = request.get_json(silent=True)
     if not isinstance(corpo, dict):
         return jsonify({'erro': 'JSON'}), 400
+    garmin_ciq.criar_tabela()
+    # v2: a app manda um lote da fila do relógio; v1: um pacote só
+    if isinstance(corpo.get('pacotes'), list):
+        gravados, recusados = 0, 0
+        for p in corpo['pacotes'][:100]:
+            try:
+                garmin_ciq.gravar(p if isinstance(p, dict) else {})
+                gravados += 1
+            except ValueError:
+                recusados += 1
+        # 200 mesmo com recusados: um pacote estragado não deve encravar a fila
+        return jsonify({'ok': True, 'gravados': gravados, 'recusados': recusados})
     try:
-        garmin_ciq.criar_tabela()
         return jsonify({'ok': True, **garmin_ciq.gravar(corpo)})
     except ValueError as e:
         return jsonify({'erro': str(e)}), 400

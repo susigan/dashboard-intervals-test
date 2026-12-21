@@ -1267,6 +1267,26 @@ def api_debug_garmin_ciq():
     return jsonify({'status': 'OK', **garmin_ciq.resumo(h)})
 
 
+@app.route('/api/debug/fit-inspecionar', methods=['POST'])
+def api_debug_fit_inspecionar():
+    """Lê um ficheiro copiado do relógio (corpo do pedido = bytes) e diz que
+    mensagens FIT tem. ?nome= só para identificar. Protegido pelo mesmo
+    token da app (GARMIN_CIQ_TOKEN). Não guarda nada."""
+    import garmin_ciq
+    import garmin_client as gc
+    if not garmin_ciq.token_ok(request.args.get('token', '')):
+        return jsonify({'erro': 'token'}), 403
+    dados = request.get_data(cache=False) or b''
+    if not dados or len(dados) > 30 * 1024 * 1024:
+        return jsonify({'erro': 'ficheiro vazio ou maior que 30 MB'}), 400
+    try:
+        r = gc.inspecionar_fit(dados)
+    except Exception as e:
+        r = {'erro': f'{type(e).__name__}: {e}', 'bytes': len(dados),
+             'cabecalho_hex': dados[:16].hex()}
+    return jsonify({'nome': request.args.get('nome', '')[:200], **r})
+
+
 @app.route('/api/debug/garmin-calorias')
 def api_debug_garmin_calorias():
     """O 'Net', as 'Calorias' e as macros da Consolidado_Comida vêm do Garmin?

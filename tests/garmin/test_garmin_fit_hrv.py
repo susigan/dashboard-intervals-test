@@ -82,3 +82,16 @@ def test_fit_original_recusa_id_estranho():
     except ValueError:
         return
     assert False
+
+
+def test_inspecionar_fit_conta_mensagens():
+    r = gc.inspecionar_fit(fit_com_rr([1000, 990] * 10, 20))
+    assert r['fit'] is True
+    assert r['mensagens'][0]['nome'] == 'hrv_mesgs' and r['mensagens'][0]['n'] == 4
+    assert 'time' in r['mensagens'][0]['campos']
+    assert 'hrv_mesgs' in r['exemplos']
+
+
+def test_inspecionar_ficheiro_que_nao_e_fit():
+    r = gc.inspecionar_fit(b'nao sou fit nenhum')
+    assert r['fit'] is False and r['bytes'] == 18

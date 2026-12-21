@@ -331,3 +331,42 @@ def hrv_do_fit(dados):
                              'produto': d.get('product_name') or d.get('garmin_product') or d.get('product')})
     out['sensores_fc'] = sensores
     return out
+
+
+def inspecionar_fit(dados):
+    """Que mensagens tem um ficheiro do relógio (FIT ou não). Para descobrir
+    o que as pastas GARMIN\\HSA, HRVStatus, Monitor, Metrics guardam.
+    Conta todas as mensagens (as sem nome no perfil vêm como número), dá os
+    campos de cada uma e 3 exemplos das que interessam ao HRV."""
+    out = {'bytes': len(dados), 'cabecalho_hex': dados[:16].hex()}
+    if len(dados) < 12 or dados[8:12] != b'.FIT':
+        out['fit'] = False
+        return out
+    from garmin_fit_sdk import Decoder, Stream
+    msgs, erros = Decoder(Stream.from_byte_array(bytearray(dados))).read(
+        convert_datetimes_to_dates=False)
+    out['fit'] = True
+    out['erros_fit'] = [str(e) for e in erros][:3]
+    resumo = {}
+    for nome, lista in msgs.items():
+        if not isinstance(lista, list):
+            continue
+        campos = set()
+        for m in lista[:50]:
+            if isinstance(m, dict):
+                campos.update(str(k) for k in m.keys())
+        resumo[str(nome)] = {'nome': str(nome), 'n': len(lista),
+                             'campos': sorted(campos)[:40]}
+    # lista (não dicionário): o jsonify do Flask reordena chaves
+    out['mensagens'] = sorted(resumo.values(), key=lambda m: -m['n'])
+    interesse = ('hrv', 'beat', 'bbi', 'stress', 'rr', 'respiration', 'monitoring',
+                 'file_id', 'device_info')
+    exemplos = {}
+    for nome, lista in msgs.items():
+        n = str(nome).lower()
+        if isinstance(lista, list) and (n[:1].isdigit() or any(k in n for k in interesse)):
+            exemplos[str(nome)] = [{str(k): (v if isinstance(v, (int, float, str, type(None)))
+                                             else str(v)[:120]) for k, v in m.items()}
+                                   for m in lista[:3] if isinstance(m, dict)]
+    out['exemplos'] = exemplos
+    return out

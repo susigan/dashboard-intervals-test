@@ -1237,8 +1237,19 @@ def api_garmin_ciq_rr():
     corpo = request.get_json(silent=True)
     if not isinstance(corpo, dict):
         return jsonify({'erro': 'JSON'}), 400
+    garmin_ciq.criar_tabela()
+    # v2: a app manda um lote da fila do relógio; v1: um pacote só
+    if isinstance(corpo.get('pacotes'), list):
+        gravados, recusados = 0, 0
+        for p in corpo['pacotes'][:100]:
+            try:
+                garmin_ciq.gravar(p if isinstance(p, dict) else {})
+                gravados += 1
+            except ValueError:
+                recusados += 1
+        # 200 mesmo com recusados: um pacote estragado não deve encravar a fila
+        return jsonify({'ok': True, 'gravados': gravados, 'recusados': recusados})
     try:
-        garmin_ciq.criar_tabela()
         return jsonify({'ok': True, **garmin_ciq.gravar(corpo)})
     except ValueError as e:
         return jsonify({'erro': str(e)}), 400
@@ -1254,6 +1265,26 @@ def api_debug_garmin_ciq():
         h = 24
     garmin_ciq.criar_tabela()
     return jsonify({'status': 'OK', **garmin_ciq.resumo(h)})
+
+
+@app.route('/api/debug/fit-inspecionar', methods=['POST'])
+def api_debug_fit_inspecionar():
+    """Lê um ficheiro copiado do relógio (corpo do pedido = bytes) e diz que
+    mensagens FIT tem. ?nome= só para identificar. Protegido pelo mesmo
+    token da app (GARMIN_CIQ_TOKEN). Não guarda nada."""
+    import garmin_ciq
+    import garmin_client as gc
+    if not garmin_ciq.token_ok(request.args.get('token', '')):
+        return jsonify({'erro': 'token'}), 403
+    dados = request.get_data(cache=False) or b''
+    if not dados or len(dados) > 30 * 1024 * 1024:
+        return jsonify({'erro': 'ficheiro vazio ou maior que 30 MB'}), 400
+    try:
+        r = gc.inspecionar_fit(dados)
+    except Exception as e:
+        r = {'erro': f'{type(e).__name__}: {e}', 'bytes': len(dados),
+             'cabecalho_hex': dados[:16].hex()}
+    return jsonify({'nome': request.args.get('nome', '')[:200], **r})
 
 
 @app.route('/api/debug/garmin-calorias')

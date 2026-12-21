@@ -2,6 +2,7 @@ import Toybox.Application;
 import Toybox.Background;
 import Toybox.Communications;
 import Toybox.Lang;
+import Toybox.PersistedContent;
 import Toybox.Sensor;
 import Toybox.SensorHistory;
 import Toybox.System;
@@ -105,7 +106,7 @@ class RrServiceDelegate extends System.ServiceDelegate {
         );
     }
 
-    function onResposta(codigo as Number, dados as Dictionary or String or Null) as Void {
+    function onResposta(codigo as Number, dados as Dictionary or String or PersistedContent.Iterator or Null) as Void {
         Background.exit({"t" => _inicio, "n" => _rr.size(), "http" => codigo});
     }
 }

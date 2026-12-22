@@ -109,3 +109,26 @@ def test_janela_modo_teste_guarda_rr_crus(monkeypatch, tmp_path):
     assert sem['n_rr_cru'] == 180 and 'rr' not in sem
     com = gq.resumo_janelas(1, com_rr=True)['pontos'][0]
     assert com['rr'] == cru
+
+
+def test_filtros_cortam_onde_o_relogio_perdeu_batimentos():
+    # 3 leituras de 4 s com batimentos de 800/810 alternados; na do meio o
+    # relógio perdeu metade: a diferença entre batimentos que não são
+    # seguidos (800 -> 1000) não pode entrar no "contiguo".
+    def leitura(t, rr):
+        return [-(1 + t)] + rr
+    cru = (leitura(4000, [800, 810] * 2 + [800])
+           + leitura(8000, [810, 800, 810, 800, 810])
+           + leitura(12000, [1000, 800])           # 1,8 s em 4 s: falhas
+           + leitura(16000, [810, 800, 810, 800, 810]))
+    f = gq.rmssd_filtros(cru * 4)
+    assert f['n_pacotes'] == 16
+    assert f['salto20']['n_difs'] > f['contiguo']['n_difs']
+    assert f['segmentos'] > 1
+
+
+def test_filtros_lista_sem_marcas():
+    f = gq.rmssd_filtros([800, 840] * 40)
+    assert f['n_pacotes'] == 1 and f['segmentos'] == 1
+    assert f['bruto']['rmssd'] == 40.0
+    assert f['salto10']['rmssd'] == 40.0

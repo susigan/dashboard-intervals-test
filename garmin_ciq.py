@@ -197,6 +197,89 @@ def gravar_janela(j):
     return c
 
 
+def separar_pacotes(cru):
+    """RR crus do modo teste -> [(ms desde o início da janela ou None, [rr])].
+    A app põe antes de cada leitura do sensor (~4 s) uma marca negativa
+    -(1 + ms); listas antigas sem marcas dão um só pacote sem tempo."""
+    pacotes = []
+    for v in cru:
+        if v < 0:
+            pacotes.append((-v - 1, []))
+        else:
+            if not pacotes:
+                pacotes.append((None, []))
+            pacotes[-1][1].append(v)
+    return [p for p in pacotes if p[1]]
+
+
+def _rmssd(difs):
+    if len(difs) < MIN_DIFS_JANELA:
+        return {'rmssd': None, 'n_difs': len(difs)}
+    return {'rmssd': round(math.sqrt(sum(d * d for d in difs) / len(difs)), 1),
+            'n_difs': len(difs)}
+
+
+def rmssd_filtros(cru):
+    """rMSSD da mesma janela com vários filtros de artefacto, para comparar
+    o pulso com a cinta sem ter de repetir o teste:
+      bruto     só 300-2000 ms
+      salto20   o que a app faz (salto <= 20% do RR anterior)
+      salto10   salto <= 10%
+      mediana   tira RR a mais de 20% da mediana dos 11 vizinhos; depois salto20
+      contiguo  mediana, e só diferenças entre batimentos seguidos de verdade:
+                corta onde a soma dos RR de uma leitura não bate com o tempo
+                desde a anterior (o relógio perdeu batimentos ali)"""
+    pacotes = separar_pacotes(cru)
+    # cada batimento: (rr, segmento contíguo)
+    batidas, seg, t_ant = [], 0, None
+    rr_todos = [v for _, l in pacotes for v in l if RR_MIN <= v <= RR_MAX]
+    med_g = sorted(rr_todos)[len(rr_todos) // 2] if rr_todos else 800
+    for t, lista in pacotes:
+        if t is None or t_ant is None or abs((t - t_ant) - sum(lista)) > med_g:
+            seg += 1
+        t_ant = t
+        for v in lista:
+            batidas.append((v, seg))
+    n = len(batidas)
+
+    def difs(ok, lim, mesmo_seg):
+        out = []
+        for i in range(1, n):
+            a, b = batidas[i - 1], batidas[i]
+            if not (ok[i - 1] and ok[i]):
+                continue
+            if mesmo_seg and a[1] != b[1]:
+                continue
+            d = b[0] - a[0]
+            if lim is None or abs(d) <= lim * a[0]:
+                out.append(d)
+        return out
+
+    faixa = [RR_MIN <= v <= RR_MAX for v, _ in batidas]
+    med = []
+    for i in range(n):
+        viz = sorted(batidas[j][0] for j in range(max(0, i - 5), min(n, i + 6))
+                     if faixa[j])
+        m = viz[len(viz) // 2] if viz else 0
+        med.append(faixa[i] and m > 0 and abs(batidas[i][0] - m) <= 0.2 * m)
+    limpos = [v for (v, _), ok in zip(batidas, faixa) if ok]
+    dur_ms = None
+    tempos = [t for t, _ in pacotes if t is not None]
+    if len(tempos) >= 2:
+        dur_ms = tempos[-1] - tempos[0] + sum(pacotes[0][1])
+    return {
+        'n_batidas': n,
+        'n_pacotes': len(pacotes),
+        'segmentos': seg,
+        'cobertura_pct': round(100 * sum(limpos) / dur_ms) if dur_ms else None,
+        'bruto': _rmssd(difs(faixa, None, False)),
+        'salto20': _rmssd(difs(faixa, 0.2, False)),
+        'salto10': _rmssd(difs(faixa, 0.1, False)),
+        'mediana': _rmssd(difs(med, 0.2, False)),
+        'contiguo': _rmssd(difs(med, 0.2, True)),
+    }
+
+
 def resumo_janelas(horas=24, com_rr=False):
     """Janelas das últimas `horas`. com_rr=True junta os RR crus (modo
     teste) a cada ponto; sem isso só diz quantos há."""
@@ -214,7 +297,8 @@ def resumo_janelas(horas=24, com_rr=False):
              'bateria': bat}
         if cru:
             lista = json.loads(cru)
-            p['n_rr_cru'] = len(lista)
+            p['n_rr_cru'] = sum(1 for v in lista if v >= 0)
+            p['filtros'] = rmssd_filtros(lista)
             if com_rr:
                 p['rr'] = lista
         pontos.append(p)

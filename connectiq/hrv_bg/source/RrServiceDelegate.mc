@@ -20,7 +20,8 @@ class RrServiceDelegate extends System.ServiceDelegate {
     const FILA_ALIVIAR = 600;   // ~30 h de janelas
     const LOTE = 40;            // janelas por pedido (cada uma tem ~9 números)
     const LIMITE_MS = 25000;    // o serviço tem 30 s no total
-    const RR_POR_LOTE = 1200;   // batimentos crus por pedido (modo teste)
+    const RR_POR_LOTE = 400;    // RR crus por pedido (modo teste): ~1 janela,
+                                // para caber na memória do segundo plano
 
     private var _t0 as Number = 0;
     private var _lote as Number = 0;

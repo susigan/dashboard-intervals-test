@@ -159,6 +159,10 @@ def criar_tabela_janelas():
         stress      DOUBLE PRECISION,
         bateria     DOUBLE PRECISION
     )""")
+    tem = {c['nome'] for c in db.colunas_de('garmin_ciq_janelas')}
+    if 'rr' not in tem:
+        # RR crus da janela, só no modo teste da app (lista JSON, em ms)
+        db._exec('ALTER TABLE garmin_ciq_janelas ADD COLUMN rr TEXT')
 
 
 def calcular_janela(j):
@@ -177,31 +181,43 @@ def gravar_janela(j):
     if not isinstance(t, int) or t < 1_600_000_000:
         raise ValueError('t (segundos Unix) em falta')
     c = calcular_janela(j)
+    cru = j.get('rr') if isinstance(j.get('rr'), list) else None
+    cru = [int(v) for v in cru if _num(v) is not None][:800] if cru else None
     db._exec("""INSERT INTO garmin_ciq_janelas
                   (t, recebido_em, dur_s, n_rr, n_limpos, n_difs, soma_q,
-                   soma_rr, rmssd, rr_medio, fc, stress, bateria)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                   soma_rr, rmssd, rr_medio, fc, stress, bateria, rr)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT (t) DO NOTHING""",
              (t, datetime.now(timezone.utc).isoformat(timespec='seconds'),
               _num(j.get('d')), _num(j.get('n')), _num(j.get('nl')),
               _num(j.get('nd')), _num(j.get('sq')), _num(j.get('sr')),
               c['rmssd'], c['rr_medio'], c['fc'],
-              _num(j.get('st')), _num(j.get('bat'))))
+              _num(j.get('st')), _num(j.get('bat')),
+              json.dumps(cru) if cru else None))
     return c
 
 
-def resumo_janelas(horas=24):
+def resumo_janelas(horas=24, com_rr=False):
+    """Janelas das últimas `horas`. com_rr=True junta os RR crus (modo
+    teste) a cada ponto; sem isso só diz quantos há."""
     import time
     desde = int(time.time()) - int(horas) * 3600
     linhas = db._exec("""SELECT t, dur_s, n_rr, n_limpos, n_difs, rmssd,
-                                rr_medio, fc, stress, bateria
+                                rr_medio, fc, stress, bateria, rr
                          FROM garmin_ciq_janelas WHERE t >= ? ORDER BY t""",
                       (desde,), fetch='all') or []
-    pontos = [{'utc': datetime.fromtimestamp(t, timezone.utc).strftime('%Y-%m-%d %H:%M'),
-               'dur_s': d, 'n_rr': n, 'n_limpos': nl, 'n_difs': nd,
-               'rmssd': rm, 'rr_medio': rrm, 'fc': fc, 'stress': st,
-               'bateria': bat}
-              for t, d, n, nl, nd, rm, rrm, fc, st, bat in linhas]
+    pontos = []
+    for t, d, n, nl, nd, rm, rrm, fc, st, bat, cru in linhas:
+        p = {'utc': datetime.fromtimestamp(t, timezone.utc).strftime('%Y-%m-%d %H:%M'),
+             't': t, 'dur_s': d, 'n_rr': n, 'n_limpos': nl, 'n_difs': nd,
+             'rmssd': rm, 'rr_medio': rrm, 'fc': fc, 'stress': st,
+             'bateria': bat}
+        if cru:
+            lista = json.loads(cru)
+            p['n_rr_cru'] = len(lista)
+            if com_rr:
+                p['rr'] = lista
+        pontos.append(p)
     com = [p for p in pontos if p['rmssd'] is not None]
     possiveis = int(horas) * 20
     return {

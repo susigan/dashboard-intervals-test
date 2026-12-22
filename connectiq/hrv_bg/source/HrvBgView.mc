@@ -35,6 +35,10 @@ class HrvBgView extends WatchUi.View {
     private var _ultRmssd as Float? = null;
     private var _ultFc as Number? = null;
     private var _erro as String? = null;
+    // modo teste: guarda também cada batimento cru da janela (para testar
+    // filtros contra a cinta). Liga/desliga com START; desliga-se sozinho.
+    private var _cru as Array<Number> = [] as Array<Number>;
+    const CRU_MAX = 600;              // batimentos por janela (200 bpm x 3 min)
     private var _timer as Timer.Timer? = null;
 
     function initialize() {
@@ -83,6 +87,22 @@ class HrvBgView extends WatchUi.View {
         _fecharJanela(Time.now().value());
     }
 
+    // Modo teste ligado até ao instante guardado em "cru_ate" (s Unix).
+    function modoTeste() as Boolean {
+        var ate = Application.Storage.getValue("cru_ate");
+        return (ate instanceof Number) && Time.now().value() < ate;
+    }
+
+    // START: liga o modo teste por 1 h, ou desliga-o
+    function alternarTeste() as Void {
+        if (modoTeste()) {
+            Application.Storage.setValue("cru_ate", 0);
+        } else {
+            Application.Storage.setValue("cru_ate", Time.now().value() + 3600);
+        }
+        WatchUi.requestUpdate();
+    }
+
     // redesenha quando o minuto muda (e só aí)
     private function _agendarMinuto() as Void {
         var falta = 60 - System.getClockTime().sec;
@@ -105,6 +125,7 @@ class HrvBgView extends WatchUi.View {
         _sq = 0;
         _sr = 0;
         _ant = 0;
+        _cru = [] as Array<Number>;
     }
 
     private function _fecharJanela(agora as Number) as Void {
@@ -126,6 +147,10 @@ class HrvBgView extends WatchUi.View {
             }
         } catch (e) {
         }
+        if (_cru.size() > 0) {
+            j["rr"] = _cru as Array<Application.PropertyValueType>;
+            _cru = [] as Array<Number>;
+        }
         Fila.enfileirar(j);
         _ultRmssd = (_nd >= 30) ? Math.sqrt(_sq.toFloat() / _nd).toFloat() : null;
         _ultFc = (_nl > 0) ? (60000 * _nl / _sr) : null;
@@ -146,9 +171,13 @@ class HrvBgView extends WatchUi.View {
         if (ints == null) {
             return;
         }
+        var cru = modoTeste();
         for (var i = 0; i < ints.size(); i++) {
             var rr = ints[i];
             _n += 1;
+            if (cru && _cru.size() < CRU_MAX) {
+                _cru.add(rr);
+            }
             if (rr < RR_MIN || rr > RR_MAX) {
                 _ant = 0;
                 continue;
@@ -203,6 +232,14 @@ class HrvBgView extends WatchUi.View {
         }
         dc.drawText(cx, y, fp, linha1, Graphics.TEXT_JUSTIFY_CENTER);
         y += dc.getFontHeight(fp);
+        if (modoTeste()) {
+            var ate = Gregorian.info(new Time.Moment(Application.Storage.getValue("cru_ate") as Number), Time.FORMAT_SHORT);
+            dc.setColor(Graphics.COLOR_ORANGE, Graphics.COLOR_TRANSPARENT);
+            dc.drawText(cx, y - 2 * dc.getFontHeight(fp), fp,
+                        "TESTE RR cru ate " + ate.hour.format("%02d") + ":" + ate.min.format("%02d"),
+                        Graphics.TEXT_JUSTIFY_CENTER);
+            dc.setColor(Graphics.COLOR_LT_GRAY, Graphics.COLOR_TRANSPARENT);
+        }
         var env = Application.Storage.getValue("enviado_dia");
         var u = Application.Storage.getValue("ultimo");
         var linha2 = "fila " + Fila.tamanho();
@@ -212,5 +249,20 @@ class HrvBgView extends WatchUi.View {
             linha2 += " | http " + u["http"];
         }
         dc.drawText(cx, y, fp, linha2, Graphics.TEXT_JUSTIFY_CENTER);
+    }
+}
+
+// START (ou toque) liga/desliga o modo teste
+class HrvBgDelegate extends WatchUi.BehaviorDelegate {
+    private var _vista as HrvBgView;
+
+    function initialize(vista as HrvBgView) {
+        BehaviorDelegate.initialize();
+        _vista = vista;
+    }
+
+    function onSelect() as Boolean {
+        _vista.alternarTeste();
+        return true;
     }
 }

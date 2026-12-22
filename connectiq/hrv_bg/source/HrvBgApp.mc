@@ -36,7 +36,8 @@ class HrvBgApp extends Application.AppBase {
         // Abrir a app = "manda já": a próxima medição envia a fila mesmo que
         // o envio do dia já tenha sido feito.
         Application.Storage.deleteValue("enviado_dia");
-        return [new HrvBgView()];
+        var vista = new HrvBgView();
+        return [vista, new HrvBgDelegate(vista)];
     }
 
     // O resultado de cada medição (só chega aqui com a app aberta).

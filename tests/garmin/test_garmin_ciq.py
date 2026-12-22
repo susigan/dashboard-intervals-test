@@ -96,3 +96,16 @@ def test_janela_sem_t_e_recusada(monkeypatch, tmp_path):
     import pytest
     with pytest.raises(ValueError):
         gq.gravar_janela({'nd': 40, 'sq': 100})
+
+
+def test_janela_modo_teste_guarda_rr_crus(monkeypatch, tmp_path):
+    _base(monkeypatch, tmp_path)
+    gq.criar_tabela_janelas()
+    agora = (int(time.time()) // 180) * 180
+    cru = [800, 810, 790, 2500, 805, 795] * 30
+    gq.gravar_janela({'t': agora - 180, 'd': 180, 'n': 180, 'nl': 150,
+                      'nd': 120, 'sq': 120 * 100, 'sr': 150 * 800, 'rr': cru})
+    sem = gq.resumo_janelas(1)['pontos'][0]
+    assert sem['n_rr_cru'] == 180 and 'rr' not in sem
+    com = gq.resumo_janelas(1, com_rr=True)['pontos'][0]
+    assert com['rr'] == cru

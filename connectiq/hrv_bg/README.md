@@ -73,6 +73,13 @@ Bluetooth até ao dia seguinte. Se o telemóvel não estiver perto, tenta a cada
 O ecrã da app mostra se está registada, a última medição (hora, n.º de RR,
 HTTP ou "guardada"), o tamanho da fila e se já enviou hoje.
 
+## Modo teste (RR crus)
+
+Para comparar o pulso com uma cinta e testar filtros, carrega em **START**
+com a app aberta: aparece "TESTE RR cru até HH:MM" e, durante 1 h, cada
+janela leva também todos os batimentos crus (sem filtro). Desliga-se sozinho
+ou com outro START. Os RR ficam em `/api/debug/garmin-ciq-janelas?horas=2&rr=1`.
+
 ## Ver o que chegou
 
 `/api/debug/garmin-ciq-janelas?horas=24` — janelas de 3 min, quantas com

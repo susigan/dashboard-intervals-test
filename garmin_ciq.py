@@ -159,6 +159,10 @@ def criar_tabela_janelas():
         stress      DOUBLE PRECISION,
         bateria     DOUBLE PRECISION
     )""")
+    tem = {c['nome'] for c in db.colunas_de('garmin_ciq_janelas')}
+    if 'rr' not in tem:
+        # RR crus da janela, só no modo teste da app (lista JSON, em ms)
+        db._exec('ALTER TABLE garmin_ciq_janelas ADD COLUMN rr TEXT')
 
 
 def calcular_janela(j):
@@ -177,31 +181,127 @@ def gravar_janela(j):
     if not isinstance(t, int) or t < 1_600_000_000:
         raise ValueError('t (segundos Unix) em falta')
     c = calcular_janela(j)
+    cru = j.get('rr') if isinstance(j.get('rr'), list) else None
+    cru = [int(v) for v in cru if _num(v) is not None][:800] if cru else None
     db._exec("""INSERT INTO garmin_ciq_janelas
                   (t, recebido_em, dur_s, n_rr, n_limpos, n_difs, soma_q,
-                   soma_rr, rmssd, rr_medio, fc, stress, bateria)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                   soma_rr, rmssd, rr_medio, fc, stress, bateria, rr)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT (t) DO NOTHING""",
              (t, datetime.now(timezone.utc).isoformat(timespec='seconds'),
               _num(j.get('d')), _num(j.get('n')), _num(j.get('nl')),
               _num(j.get('nd')), _num(j.get('sq')), _num(j.get('sr')),
               c['rmssd'], c['rr_medio'], c['fc'],
-              _num(j.get('st')), _num(j.get('bat'))))
+              _num(j.get('st')), _num(j.get('bat')),
+              json.dumps(cru) if cru else None))
     return c
 
 
-def resumo_janelas(horas=24):
+def separar_pacotes(cru):
+    """RR crus do modo teste -> [(ms desde o início da janela ou None, [rr])].
+    A app põe antes de cada leitura do sensor (~4 s) uma marca negativa
+    -(1 + ms); listas antigas sem marcas dão um só pacote sem tempo."""
+    pacotes = []
+    for v in cru:
+        if v < 0:
+            pacotes.append((-v - 1, []))
+        else:
+            if not pacotes:
+                pacotes.append((None, []))
+            pacotes[-1][1].append(v)
+    return [p for p in pacotes if p[1]]
+
+
+def _rmssd(difs):
+    if len(difs) < MIN_DIFS_JANELA:
+        return {'rmssd': None, 'n_difs': len(difs)}
+    return {'rmssd': round(math.sqrt(sum(d * d for d in difs) / len(difs)), 1),
+            'n_difs': len(difs)}
+
+
+def rmssd_filtros(cru):
+    """rMSSD da mesma janela com vários filtros de artefacto, para comparar
+    o pulso com a cinta sem ter de repetir o teste:
+      bruto     só 300-2000 ms
+      salto20   o que a app faz (salto <= 20% do RR anterior)
+      salto10   salto <= 10%
+      mediana   tira RR a mais de 20% da mediana dos 11 vizinhos; depois salto20
+      contiguo  mediana, e só diferenças entre batimentos seguidos de verdade:
+                corta onde a soma dos RR de uma leitura não bate com o tempo
+                desde a anterior (o relógio perdeu batimentos ali)"""
+    pacotes = separar_pacotes(cru)
+    # cada batimento: (rr, segmento contíguo)
+    batidas, seg, t_ant = [], 0, None
+    rr_todos = [v for _, l in pacotes for v in l if RR_MIN <= v <= RR_MAX]
+    med_g = sorted(rr_todos)[len(rr_todos) // 2] if rr_todos else 800
+    for t, lista in pacotes:
+        if t is None or t_ant is None or abs((t - t_ant) - sum(lista)) > med_g:
+            seg += 1
+        t_ant = t
+        for v in lista:
+            batidas.append((v, seg))
+    n = len(batidas)
+
+    def difs(ok, lim, mesmo_seg):
+        out = []
+        for i in range(1, n):
+            a, b = batidas[i - 1], batidas[i]
+            if not (ok[i - 1] and ok[i]):
+                continue
+            if mesmo_seg and a[1] != b[1]:
+                continue
+            d = b[0] - a[0]
+            if lim is None or abs(d) <= lim * a[0]:
+                out.append(d)
+        return out
+
+    faixa = [RR_MIN <= v <= RR_MAX for v, _ in batidas]
+    med = []
+    for i in range(n):
+        viz = sorted(batidas[j][0] for j in range(max(0, i - 5), min(n, i + 6))
+                     if faixa[j])
+        m = viz[len(viz) // 2] if viz else 0
+        med.append(faixa[i] and m > 0 and abs(batidas[i][0] - m) <= 0.2 * m)
+    limpos = [v for (v, _), ok in zip(batidas, faixa) if ok]
+    dur_ms = None
+    tempos = [t for t, _ in pacotes if t is not None]
+    if len(tempos) >= 2:
+        dur_ms = tempos[-1] - tempos[0] + sum(pacotes[0][1])
+    return {
+        'n_batidas': n,
+        'n_pacotes': len(pacotes),
+        'segmentos': seg,
+        'cobertura_pct': round(100 * sum(limpos) / dur_ms) if dur_ms else None,
+        'bruto': _rmssd(difs(faixa, None, False)),
+        'salto20': _rmssd(difs(faixa, 0.2, False)),
+        'salto10': _rmssd(difs(faixa, 0.1, False)),
+        'mediana': _rmssd(difs(med, 0.2, False)),
+        'contiguo': _rmssd(difs(med, 0.2, True)),
+    }
+
+
+def resumo_janelas(horas=24, com_rr=False):
+    """Janelas das últimas `horas`. com_rr=True junta os RR crus (modo
+    teste) a cada ponto; sem isso só diz quantos há."""
     import time
     desde = int(time.time()) - int(horas) * 3600
     linhas = db._exec("""SELECT t, dur_s, n_rr, n_limpos, n_difs, rmssd,
-                                rr_medio, fc, stress, bateria
+                                rr_medio, fc, stress, bateria, rr
                          FROM garmin_ciq_janelas WHERE t >= ? ORDER BY t""",
                       (desde,), fetch='all') or []
-    pontos = [{'utc': datetime.fromtimestamp(t, timezone.utc).strftime('%Y-%m-%d %H:%M'),
-               'dur_s': d, 'n_rr': n, 'n_limpos': nl, 'n_difs': nd,
-               'rmssd': rm, 'rr_medio': rrm, 'fc': fc, 'stress': st,
-               'bateria': bat}
-              for t, d, n, nl, nd, rm, rrm, fc, st, bat in linhas]
+    pontos = []
+    for t, d, n, nl, nd, rm, rrm, fc, st, bat, cru in linhas:
+        p = {'utc': datetime.fromtimestamp(t, timezone.utc).strftime('%Y-%m-%d %H:%M'),
+             't': t, 'dur_s': d, 'n_rr': n, 'n_limpos': nl, 'n_difs': nd,
+             'rmssd': rm, 'rr_medio': rrm, 'fc': fc, 'stress': st,
+             'bateria': bat}
+        if cru:
+            lista = json.loads(cru)
+            p['n_rr_cru'] = sum(1 for v in lista if v >= 0)
+            p['filtros'] = rmssd_filtros(lista)
+            if com_rr:
+                p['rr'] = lista
+        pontos.append(p)
     com = [p for p in pontos if p['rmssd'] is not None]
     possiveis = int(horas) * 20
     return {

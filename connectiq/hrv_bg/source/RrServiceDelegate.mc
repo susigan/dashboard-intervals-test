@@ -20,6 +20,8 @@ class RrServiceDelegate extends System.ServiceDelegate {
     const FILA_ALIVIAR = 600;   // ~30 h de janelas
     const LOTE = 40;            // janelas por pedido (cada uma tem ~9 números)
     const LIMITE_MS = 25000;    // o serviço tem 30 s no total
+    const RR_POR_LOTE = 400;    // RR crus por pedido (modo teste): ~1 janela,
+                                // para caber na memória do segundo plano
 
     private var _t0 as Number = 0;
     private var _lote as Number = 0;
@@ -75,14 +77,23 @@ class RrServiceDelegate extends System.ServiceDelegate {
     private function _proximoLote() as Void {
         var ini = Fila.idx("j_ini");
         var fim = Fila.idx("j_fim");
+        // janelas do modo teste trazem os RR crus (~150-400 números cada):
+        // o lote pára antes de passar de RR_POR_LOTE batimentos
         var janelas = [] as Array<Dictionary>;
-        for (var k = ini; k < fim && janelas.size() < LOTE; k++) {
+        var nrr = 0;
+        var k = ini;
+        while (k < fim && janelas.size() < LOTE && (janelas.size() == 0 || nrr < RR_POR_LOTE)) {
             var j = Application.Storage.getValue("j" + k);
             if (j instanceof Dictionary) {
                 janelas.add(j);
+                var cru = j["rr"];
+                if (cru instanceof Array) {
+                    nrr += cru.size();
+                }
             }
+            k += 1;
         }
-        _lote = (fim - ini < LOTE) ? (fim - ini) : LOTE;
+        _lote = k - ini;
         Communications.makeWebRequest(
             _servidor + "/api/garmin-ciq/rr?token=" + _token,
             {"v" => 3, "janelas" => janelas},

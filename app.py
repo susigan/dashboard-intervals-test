@@ -1287,7 +1287,8 @@ def api_debug_garmin_ciq_janelas():
     except ValueError:
         h = 24
     garmin_ciq.criar_tabela_janelas()
-    return jsonify({'status': 'OK', **garmin_ciq.resumo_janelas(h)})
+    com_rr = request.args.get('rr') == '1'   # RR crus do modo teste
+    return jsonify({'status': 'OK', **garmin_ciq.resumo_janelas(h, com_rr)})
 
 
 @app.route('/api/debug/fit-inspecionar', methods=['POST'])

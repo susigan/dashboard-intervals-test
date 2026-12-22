@@ -35,6 +35,16 @@ class HrvBgView extends WatchUi.View {
     private var _ultRmssd as Float? = null;
     private var _ultFc as Number? = null;
     private var _erro as String? = null;
+    // modo teste: guarda também cada batimento cru da janela (para testar
+    // filtros contra a cinta). Liga/desliga com START; desliga-se sozinho.
+    // Cada leitura do sensor (~4 s) entra como uma marca negativa,
+    // -(1 + ms desde o início da janela), seguida dos seus RR: assim o
+    // servidor sabe onde o relógio perdeu batimentos.
+    private var _cru as Array<Number> = [] as Array<Number>;
+    const CRU_MAX = 700;              // marcas + batimentos por janela
+    private var _testeAte as Number = 0;  // modo teste ligado até (s Unix)
+    private var _tIni as Number = 0;      // System.getTimer() no início da janela
+    private var _ultCob as Number? = null; // % do tempo coberto por batimentos
     private var _timer as Timer.Timer? = null;
 
     function initialize() {
@@ -43,6 +53,8 @@ class HrvBgView extends WatchUi.View {
 
     function onShow() as Void {
         Application.Storage.setValue("fg", 1);
+        var ate = Application.Storage.getValue("cru_ate");
+        _testeAte = (ate instanceof Number) ? ate : 0;
         _erro = null;
         _novaJanela(Time.now().value());
         try {
@@ -83,6 +95,18 @@ class HrvBgView extends WatchUi.View {
         _fecharJanela(Time.now().value());
     }
 
+    // Modo teste ligado até ao instante guardado em "cru_ate" (s Unix).
+    function modoTeste() as Boolean {
+        return Time.now().value() < _testeAte;
+    }
+
+    // START: liga o modo teste por 1 h, ou desliga-o
+    function alternarTeste() as Void {
+        _testeAte = modoTeste() ? 0 : Time.now().value() + 3600;
+        Application.Storage.setValue("cru_ate", _testeAte);
+        WatchUi.requestUpdate();
+    }
+
     // redesenha quando o minuto muda (e só aí)
     private function _agendarMinuto() as Void {
         var falta = 60 - System.getClockTime().sec;
@@ -105,6 +129,8 @@ class HrvBgView extends WatchUi.View {
         _sq = 0;
         _sr = 0;
         _ant = 0;
+        _tIni = System.getTimer();
+        _cru = [] as Array<Number>;
     }
 
     private function _fecharJanela(agora as Number) as Void {
@@ -126,9 +152,15 @@ class HrvBgView extends WatchUi.View {
             }
         } catch (e) {
         }
+        if (_cru.size() > 0) {
+            j["rr"] = _cru as Array<Application.PropertyValueType>;
+            _cru = [] as Array<Number>;
+        }
         Fila.enfileirar(j);
         _ultRmssd = (_nd >= 30) ? Math.sqrt(_sq.toFloat() / _nd).toFloat() : null;
         _ultFc = (_nl > 0) ? (60000 * _nl / _sr) : null;
+        var dur = fim - _gIni;
+        _ultCob = (dur > 0) ? (_sr / (dur * 10)) : null;
         _n = 0;
     }
 
@@ -146,9 +178,16 @@ class HrvBgView extends WatchUi.View {
         if (ints == null) {
             return;
         }
+        var cru = modoTeste() && _cru.size() < CRU_MAX;
+        if (cru && ints.size() > 0) {
+            _cru.add(-(1 + System.getTimer() - _tIni));
+        }
         for (var i = 0; i < ints.size(); i++) {
             var rr = ints[i];
             _n += 1;
+            if (cru && _cru.size() < CRU_MAX) {
+                _cru.add(rr);
+            }
             if (rr < RR_MIN || rr > RR_MAX) {
                 _ant = 0;
                 continue;
@@ -203,6 +242,17 @@ class HrvBgView extends WatchUi.View {
         }
         dc.drawText(cx, y, fp, linha1, Graphics.TEXT_JUSTIFY_CENTER);
         y += dc.getFontHeight(fp);
+        if (modoTeste()) {
+            // cobertura ~100% = o relógio está a receber uma cinta, não o pulso
+            var ate = Gregorian.info(new Time.Moment(_testeAte), Time.FORMAT_SHORT);
+            var txt = "TESTE ate " + ate.hour.format("%02d") + ":" + ate.min.format("%02d");
+            if (_ultCob != null) {
+                txt += ((_ultCob as Number) >= 95 ? " | CINTA? " : " | pulso ") + _ultCob + "%";
+            }
+            dc.setColor(Graphics.COLOR_ORANGE, Graphics.COLOR_TRANSPARENT);
+            dc.drawText(cx, y - 2 * dc.getFontHeight(fp), fp, txt, Graphics.TEXT_JUSTIFY_CENTER);
+            dc.setColor(Graphics.COLOR_LT_GRAY, Graphics.COLOR_TRANSPARENT);
+        }
         var env = Application.Storage.getValue("enviado_dia");
         var u = Application.Storage.getValue("ultimo");
         var linha2 = "fila " + Fila.tamanho();
@@ -212,5 +262,20 @@ class HrvBgView extends WatchUi.View {
             linha2 += " | http " + u["http"];
         }
         dc.drawText(cx, y, fp, linha2, Graphics.TEXT_JUSTIFY_CENTER);
+    }
+}
+
+// START (ou toque) liga/desliga o modo teste
+class HrvBgDelegate extends WatchUi.BehaviorDelegate {
+    private var _vista as HrvBgView;
+
+    function initialize(vista as HrvBgView) {
+        BehaviorDelegate.initialize();
+        _vista = vista;
+    }
+
+    function onSelect() as Boolean {
+        _vista.alternarTeste();
+        return true;
     }
 }

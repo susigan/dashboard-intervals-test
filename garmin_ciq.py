@@ -125,3 +125,92 @@ def resumo(horas=24):
         'erros': sorted({p['erro'] for p in pontos if p['erro']}),
         'pontos': pontos[-300:],
     }
+
+
+# ---------------------------------------------------------------------------
+# v3: janelas de 3 min calculadas no relógio
+#
+# Com a app aberta no ecrã o relógio entrega todos os batimentos (em segundo
+# plano só entrega com a app aberta, e aos bocados). A app passou a gravar o
+# RR contínuo e a resumir cada janela de 3 min alinhada ao relógio (a grade
+# do Beta Model: 480 janelas por dia). Não manda os RR: manda as somas, e o
+# rMSSD calcula-se aqui, para o limiar poder mudar sem mexer no relógio.
+#   t   início da janela (s Unix)     d   duração gravada (s)
+#   n   batimentos recebidos          nl  batimentos limpos (300–2000 ms)
+#   nd  diferenças sucessivas válidas (salto <= 20%)
+#   sq  soma dos quadrados dessas diferenças (ms²)
+#   sr  soma dos RR limpos (ms)       st  stress do relógio   bat  bateria
+MIN_DIFS_JANELA = 30            # ~1/6 de uma janela em repouso
+
+
+def criar_tabela_janelas():
+    db._exec("""CREATE TABLE IF NOT EXISTS garmin_ciq_janelas (
+        t           BIGINT PRIMARY KEY,
+        recebido_em TEXT,
+        dur_s       INTEGER,
+        n_rr        INTEGER,
+        n_limpos    INTEGER,
+        n_difs      INTEGER,
+        soma_q      DOUBLE PRECISION,
+        soma_rr     DOUBLE PRECISION,
+        rmssd       DOUBLE PRECISION,
+        rr_medio    DOUBLE PRECISION,
+        fc          DOUBLE PRECISION,
+        stress      DOUBLE PRECISION,
+        bateria     DOUBLE PRECISION
+    )""")
+
+
+def calcular_janela(j):
+    """rMSSD, RR médio e FC de uma janela a partir das somas."""
+    nd, sq = _num(j.get('nd')), _num(j.get('sq'))
+    nl, sr = _num(j.get('nl')), _num(j.get('sr'))
+    rmssd = (round(math.sqrt(sq / nd), 1)
+             if nd and sq is not None and nd >= MIN_DIFS_JANELA else None)
+    rr_medio = round(sr / nl, 1) if nl and sr else None
+    fc = round(60000 / rr_medio, 1) if rr_medio else None
+    return {'rmssd': rmssd, 'rr_medio': rr_medio, 'fc': fc}
+
+
+def gravar_janela(j):
+    t = j.get('t')
+    if not isinstance(t, int) or t < 1_600_000_000:
+        raise ValueError('t (segundos Unix) em falta')
+    c = calcular_janela(j)
+    db._exec("""INSERT INTO garmin_ciq_janelas
+                  (t, recebido_em, dur_s, n_rr, n_limpos, n_difs, soma_q,
+                   soma_rr, rmssd, rr_medio, fc, stress, bateria)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT (t) DO NOTHING""",
+             (t, datetime.now(timezone.utc).isoformat(timespec='seconds'),
+              _num(j.get('d')), _num(j.get('n')), _num(j.get('nl')),
+              _num(j.get('nd')), _num(j.get('sq')), _num(j.get('sr')),
+              c['rmssd'], c['rr_medio'], c['fc'],
+              _num(j.get('st')), _num(j.get('bat'))))
+    return c
+
+
+def resumo_janelas(horas=24):
+    import time
+    desde = int(time.time()) - int(horas) * 3600
+    linhas = db._exec("""SELECT t, dur_s, n_rr, n_limpos, n_difs, rmssd,
+                                rr_medio, fc, stress, bateria
+                         FROM garmin_ciq_janelas WHERE t >= ? ORDER BY t""",
+                      (desde,), fetch='all') or []
+    pontos = [{'utc': datetime.fromtimestamp(t, timezone.utc).strftime('%Y-%m-%d %H:%M'),
+               'dur_s': d, 'n_rr': n, 'n_limpos': nl, 'n_difs': nd,
+               'rmssd': rm, 'rr_medio': rrm, 'fc': fc, 'stress': st,
+               'bateria': bat}
+              for t, d, n, nl, nd, rm, rrm, fc, st, bat in linhas]
+    com = [p for p in pontos if p['rmssd'] is not None]
+    possiveis = int(horas) * 20
+    return {
+        'horas': horas,
+        'janelas': len(pontos),
+        'com_rmssd': len(com),
+        'cobertura_pct': round(100 * len(com) / possiveis, 1) if possiveis else 0,
+        'limpos_pct_mediana': sorted(round(100 * p['n_limpos'] / p['n_rr'])
+                                     for p in pontos if p['n_rr'])[len(pontos) // 2]
+        if any(p['n_rr'] for p in pontos) else None,
+        'pontos': pontos[-500:],
+    }

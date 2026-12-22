@@ -1,11 +1,10 @@
-// HRV 24h: protótipo. A cada 5 min o serviço em segundo plano liga o
-// leitor de batimentos ~20 s, junta os intervalos (RR/BBI) e manda-os,
-// com a FC e o stress do histórico do relógio, para o nosso servidor.
+// HRV 24h: protótipo. Com a app aberta no ecrã (fica como mostrador), o
+// relógio entrega todos os intervalos entre batimentos (RR); a app calcula
+// o rMSSD em janelas de 3 min e guarda-as numa fila. O serviço em segundo
+// plano só envia essa fila para o servidor, uma vez por dia.
 //
-// Perguntas que este protótipo responde no Fenix 7S:
-//  1. o relógio entrega os intervalos do sensor do pulso (sem cinta)?
-//  2. o leitor de batimentos funciona dentro do serviço em segundo plano?
-//  3. quantos RR limpos saem por medição, de dia e de noite?
+// No Fenix 7S o RR só chega com uma app aberta a pedi-lo: em segundo plano,
+// com o relógio no mostrador, vem a FC mas não os intervalos (testado).
 import Toybox.Application;
 import Toybox.Background;
 import Toybox.Lang;

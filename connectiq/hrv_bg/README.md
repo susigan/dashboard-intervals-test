@@ -1,14 +1,21 @@
 # HRV 24h — protótipo Connect IQ
 
-App para o Fenix 7S que, **a cada 5 min e em segundo plano**, liga o leitor de
-batimentos ~20 s, junta os intervalos entre batimentos (RR/BBI) e manda-os,
-com a FC e o stress do histórico do relógio, para `POST /api/garmin-ciq/rr`.
-O servidor guarda o pacote cru e calcula o rMSSD (`garmin_ciq.py`).
+App para o Fenix 7S que fica **aberta no ecrã, como mostrador** (bateria,
+hora grande e data) e grava **todos** os intervalos entre batimentos (RR)
+do sensor do pulso. A cada 3 min do relógio (00:00, 00:03, ... — a grade do
+Beta Model, 480 janelas/dia) fecha uma janela e guarda só o resumo numa fila:
+batimentos recebidos e limpos, diferenças válidas, soma dos quadrados, soma
+dos RR, stress e bateria. O serviço em segundo plano só envia essa fila para
+`POST /api/garmin-ciq/rr` (`{"v":3,"janelas":[...]}`); o servidor calcula o
+rMSSD (`garmin_ciq.py`, mínimo 30 diferenças por janela).
 
-Serve para responder, no teu relógio:
-1. o Fenix 7S entrega ao Connect IQ os intervalos do **sensor do pulso** (sem cinta)?
-2. o leitor de batimentos funciona **dentro do serviço em segundo plano**?
-3. quantos RR limpos saem por medição, de dia e de noite, e quanto gasta de bateria?
+**Porquê aberta:** testado no Fenix 7S, o relógio só entrega os RR com uma
+app aberta a pedi-los. Com o relógio no mostrador normal, o segundo plano
+recebe a FC mas nenhum intervalo. Mostradores não podem ler o sensor.
+
+Para gastar pouco: não guarda os RR (só as somas), recebe os batimentos de
+4 em 4 s e redesenha o ecrã só quando muda o minuto. Depois de uma atividade
+o relógio volta ao mostrador normal: abre a app outra vez.
 
 ## Atalho no Windows
 
@@ -68,19 +75,21 @@ HTTP ou "guardada"), o tamanho da fila e se já enviou hoje.
 
 ## Ver o que chegou
 
-`/api/debug/garmin-ciq?horas=24` — pacotes, quantos com RR, rMSSD, passo
-entre medições, erros e os pontos (UTC).
+`/api/debug/garmin-ciq-janelas?horas=24` — janelas de 3 min, quantas com
+rMSSD, cobertura (% das janelas possíveis), % de batimentos limpos e os
+pontos (UTC). `/api/debug/garmin-ciq` tem os pacotes da versão anterior.
 
 | O que vês | O que quer dizer |
 |---|---|
-| `n_rr` 15–30 por pacote e `rmssd` preenchido | resposta **sim** às perguntas 1 e 2 |
-| pacotes chegam mas `n_rr` = 0 | o segundo plano corre, mas o relógio não dá RR do pulso ali |
-| `erro` começa por `listener:` | o leitor de batimentos não é permitido em segundo plano |
-| nada chega | ver o ecrã da app (HTTP ≠ 200, token, telemóvel longe) |
+| janelas com `n_rr` ~150–250 e `rmssd` preenchido | a app aberta está a gravar bem |
+| `n_rr` alto mas `rmssd` vazio | muito movimento: poucas diferenças válidas |
+| janelas só em parte do dia | a app esteve fechada (atividade, ou saíste dela) |
+| nada chega | ver no ecrã a linha "fila" e o "http" (telemóvel longe, token) |
 
 ## Limitações conhecidas
 
-- O Connect IQ só acorda o serviço **a cada 5 min no mínimo** e dá-lhe **30 s**.
+- O Connect IQ só acorda o serviço **a cada 5 min no mínimo** e dá-lhe **30 s**:
+  serve para enviar, não para medir.
 - RR do pulso com movimento tem muito artefacto; o servidor filtra (300–2000 ms
   e saltos > 20%) mas guarda o cru para refazer o filtro depois.
 - Não foi compilado neste repositório (o dispositivo exige login no SDK Manager).

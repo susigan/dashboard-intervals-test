@@ -1238,6 +1238,17 @@ def api_garmin_ciq_rr():
     if not isinstance(corpo, dict):
         return jsonify({'erro': 'JSON'}), 400
     garmin_ciq.criar_tabela()
+    # v3: janelas de 3 min calculadas no relógio (app aberta no ecrã)
+    if isinstance(corpo.get('janelas'), list):
+        garmin_ciq.criar_tabela_janelas()
+        gravados, recusados = 0, 0
+        for j in corpo['janelas'][:200]:
+            try:
+                garmin_ciq.gravar_janela(j if isinstance(j, dict) else {})
+                gravados += 1
+            except ValueError:
+                recusados += 1
+        return jsonify({'ok': True, 'gravados': gravados, 'recusados': recusados})
     # v2: a app manda um lote da fila do relógio; v1: um pacote só
     if isinstance(corpo.get('pacotes'), list):
         gravados, recusados = 0, 0
@@ -1265,6 +1276,18 @@ def api_debug_garmin_ciq():
         h = 24
     garmin_ciq.criar_tabela()
     return jsonify({'status': 'OK', **garmin_ciq.resumo(h)})
+
+
+@app.route('/api/debug/garmin-ciq-janelas')
+def api_debug_garmin_ciq_janelas():
+    """Janelas de 3 min (rMSSD) gravadas com a app "HRV 24h" aberta."""
+    import garmin_ciq
+    try:
+        h = max(1, min(int(request.args.get('horas', 24)), 24 * 14))
+    except ValueError:
+        h = 24
+    garmin_ciq.criar_tabela_janelas()
+    return jsonify({'status': 'OK', **garmin_ciq.resumo_janelas(h)})
 
 
 @app.route('/api/debug/fit-inspecionar', methods=['POST'])

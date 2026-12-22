@@ -67,3 +67,32 @@ def test_token(monkeypatch):
     assert gq.token_ok('abc') and not gq.token_ok('x')
     monkeypatch.setenv('GARMIN_CIQ_TOKEN', '')
     assert not gq.token_ok('')
+
+
+def test_janela_calcula_rmssd_das_somas(monkeypatch, tmp_path):
+    _base(monkeypatch, tmp_path)
+    gq.criar_tabela_janelas()
+    agora = (int(time.time()) // 180) * 180
+    # 170 batimentos de ~1000 ms, 150 diferenças com |d| = 40 ms -> rMSSD 40
+    gq.gravar_janela({'t': agora - 360, 'd': 180, 'n': 175, 'nl': 170,
+                      'nd': 150, 'sq': 150 * 1600, 'sr': 170 * 1000,
+                      'st': 20, 'bat': 80})
+    # poucas diferenças: guarda, mas sem rMSSD
+    gq.gravar_janela({'t': agora - 180, 'd': 180, 'n': 40, 'nl': 20,
+                      'nd': 10, 'sq': 10 * 900, 'sr': 20 * 800})
+    r = gq.resumo_janelas(1)
+    assert r['janelas'] == 2 and r['com_rmssd'] == 1
+    p0, p1 = r['pontos']
+    assert p0['rmssd'] == 40.0 and p0['rr_medio'] == 1000.0 and p0['fc'] == 60.0
+    assert p1['rmssd'] is None and p1['fc'] == 75.0
+    # repetir a mesma janela não duplica
+    gq.gravar_janela({'t': agora - 360, 'nd': 150, 'sq': 1, 'nl': 1, 'sr': 1})
+    assert gq.resumo_janelas(1)['janelas'] == 2
+
+
+def test_janela_sem_t_e_recusada(monkeypatch, tmp_path):
+    _base(monkeypatch, tmp_path)
+    gq.criar_tabela_janelas()
+    import pytest
+    with pytest.raises(ValueError):
+        gq.gravar_janela({'nd': 40, 'sq': 100})

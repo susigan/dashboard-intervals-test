@@ -2,42 +2,70 @@ import Toybox.Application;
 import Toybox.Background;
 import Toybox.Graphics;
 import Toybox.Lang;
+import Toybox.Math;
 import Toybox.Sensor;
+import Toybox.SensorHistory;
 import Toybox.System;
 import Toybox.Time;
 import Toybox.Time.Gregorian;
+import Toybox.Timer;
 import Toybox.WatchUi;
 
-// Ecrã da app:
-//  - hora e data
-//  - TESTE AO VIVO: com a app aberta, liga o leitor de batimentos e mostra
-//    quantos RR chegam (responde se o pulso dá RR ao Connect IQ)
-//  - resultado da última medição em segundo plano
+// A app aberta é quem grava: o Fenix só entrega os intervalos entre
+// batimentos (RR) com uma app aberta a pedi-los. Fica no ecrã como um
+// mostrador (hora e data) e, para gastar pouco:
+//  - não guarda os RR: vai somando o que o rMSSD precisa;
+//  - fecha uma janela a cada 3 min do relógio (00:00, 00:03, ...), a grade
+//    do Beta Model, e guarda só o resumo na fila;
+//  - redesenha o ecrã uma vez por minuto.
 class HrvBgView extends WatchUi.View {
 
-    private var _rrAoVivo as Number = 0;
-    private var _ultimoRr as Number? = null;
-    private var _leituras as Number = 0;
+    const JANELA = 180;               // s
+    const RR_MIN = 300;
+    const RR_MAX = 2000;
+
+    private var _jIni as Number = 0;  // início da janela (múltiplo de 3 min)
+    private var _gIni as Number = 0;  // quando começou a gravar nesta janela
+    private var _n as Number = 0;     // batimentos recebidos
+    private var _nl as Number = 0;    // batimentos limpos
+    private var _nd as Number = 0;    // diferenças válidas
+    private var _sq as Number = 0;    // soma dos quadrados das diferenças
+    private var _sr as Number = 0;    // soma dos RR limpos
+    private var _ant as Number = 0;   // RR limpo anterior (0 = nenhum)
+    private var _ultRmssd as Float? = null;
+    private var _ultFc as Number? = null;
     private var _erro as String? = null;
+    private var _timer as Timer.Timer? = null;
 
     function initialize() {
         View.initialize();
     }
 
     function onShow() as Void {
-        // o serviço em segundo plano regista se a app estava aberta
         Application.Storage.setValue("fg", 1);
-        _rrAoVivo = 0;
-        _leituras = 0;
         _erro = null;
+        _novaJanela(Time.now().value());
         try {
             Sensor.setEnabledSensors([Sensor.SENSOR_ONBOARD_HEARTRATE] as Array<Sensor.SensorType>);
+        } catch (e) {
+        }
+        // 4 s por chamada gasta menos; se o relógio não aceitar, 1 s
+        if (!_registar(4) && !_registar(1)) {
+            _erro = "sem leitor";
+        }
+        _timer = new Timer.Timer();
+        _agendarMinuto();
+    }
+
+    private function _registar(periodo as Number) as Boolean {
+        try {
             Sensor.registerSensorDataListener(method(:onDados), {
-                :period => 1,
+                :period => periodo,
                 :heartBeatIntervals => { :enabled => true }
             });
+            return true;
         } catch (e) {
-            _erro = e.getErrorMessage();
+            return false;
         }
     }
 
@@ -47,72 +75,142 @@ class HrvBgView extends WatchUi.View {
             Sensor.unregisterSensorDataListener();
         } catch (e) {
         }
+        if (_timer != null) {
+            (_timer as Timer.Timer).stop();
+            _timer = null;
+        }
+        // guarda o pedaço da janela que ficou a meio (o servidor vê a duração)
+        _fecharJanela(Time.now().value());
+    }
+
+    // redesenha quando o minuto muda (e só aí)
+    private function _agendarMinuto() as Void {
+        var falta = 60 - System.getClockTime().sec;
+        if (_timer != null) {
+            (_timer as Timer.Timer).start(method(:onMinuto), falta * 1000 + 50, false);
+        }
+    }
+
+    function onMinuto() as Void {
+        WatchUi.requestUpdate();
+        _agendarMinuto();
+    }
+
+    private function _novaJanela(agora as Number) as Void {
+        _jIni = agora - (agora % JANELA);
+        _gIni = agora;
+        _n = 0;
+        _nl = 0;
+        _nd = 0;
+        _sq = 0;
+        _sr = 0;
+        _ant = 0;
+    }
+
+    private function _fecharJanela(agora as Number) as Void {
+        if (_n == 0) {
+            return;
+        }
+        var fim = (agora < _jIni + JANELA) ? agora : _jIni + JANELA;
+        var j = {"t" => _jIni, "d" => fim - _gIni, "n" => _n, "nl" => _nl,
+                 "nd" => _nd, "sq" => _sq, "sr" => _sr,
+                 "bat" => System.getSystemStats().battery.toNumber()}
+                as Dictionary<String, Application.PropertyValueType>;
+        try {
+            var it = SensorHistory.getStressHistory({:period => 1});
+            if (it != null) {
+                var a = it.next();
+                if (a != null && a.data != null) {
+                    j["st"] = (a.data as Numeric).toNumber();
+                }
+            }
+        } catch (e) {
+        }
+        Fila.enfileirar(j);
+        _ultRmssd = (_nd >= 30) ? Math.sqrt(_sq.toFloat() / _nd).toFloat() : null;
+        _ultFc = (_nl > 0) ? (60000 * _nl / _sr) : null;
+        _n = 0;
     }
 
     function onDados(dados as Sensor.SensorData) as Void {
-        _leituras += 1;
+        var agora = Time.now().value();
+        if (agora >= _jIni + JANELA) {
+            _fecharJanela(agora);
+            _novaJanela(agora);
+        }
         var hrd = dados.heartRateData;
-        if (hrd != null) {
-            var ints = hrd.heartBeatIntervals;
-            if (ints != null) {
-                _rrAoVivo += ints.size();
-                if (ints.size() > 0) {
-                    _ultimoRr = ints[ints.size() - 1];
+        if (hrd == null) {
+            return;
+        }
+        var ints = hrd.heartBeatIntervals;
+        if (ints == null) {
+            return;
+        }
+        for (var i = 0; i < ints.size(); i++) {
+            var rr = ints[i];
+            _n += 1;
+            if (rr < RR_MIN || rr > RR_MAX) {
+                _ant = 0;
+                continue;
+            }
+            _nl += 1;
+            _sr += rr;
+            if (_ant > 0) {
+                var d = rr - _ant;
+                if ((d < 0 ? -d : d) * 5 <= _ant) {   // salto <= 20%
+                    _nd += 1;
+                    _sq += d * d;
                 }
             }
+            _ant = rr;
         }
-        WatchUi.requestUpdate();
     }
 
-    private function _linha(dc as Graphics.Dc, y as Number, txt as String) as Number {
-        dc.drawText(dc.getWidth() / 2, y, Graphics.FONT_XTINY, txt, Graphics.TEXT_JUSTIFY_CENTER);
-        return y + dc.getFontHeight(Graphics.FONT_XTINY);
-    }
-
+    // Ecrã: bateria, hora grande e data; o resto pequeno, em cinzento, no fundo.
+    // Só é redesenhado uma vez por minuto (o temporizador de onShow).
     function onUpdate(dc as Graphics.Dc) as Void {
         dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_BLACK);
         dc.clear();
-        var cx = dc.getWidth() / 2;
+        var w = dc.getWidth();
+        var h = dc.getHeight();
+        var cx = w / 2;
         var agora = Gregorian.info(Time.now(), Time.FORMAT_MEDIUM);
-        var y = dc.getHeight() / 8;
-        dc.drawText(cx, y, Graphics.FONT_MEDIUM,
+
+        var fHora = Graphics.FONT_NUMBER_HOT;
+        var yHora = h / 2 - dc.getFontHeight(fHora) / 2 - h / 12;
+        // bateria acima da hora
+        var bat = System.getSystemStats().battery;
+        dc.drawText(cx, yHora - dc.getFontHeight(Graphics.FONT_SMALL), Graphics.FONT_SMALL,
+                    bat.format("%.0f") + "%", Graphics.TEXT_JUSTIFY_CENTER);
+        dc.drawText(cx, yHora, fHora,
                     agora.hour.format("%02d") + ":" + agora.min.format("%02d"),
                     Graphics.TEXT_JUSTIFY_CENTER);
-        y += dc.getFontHeight(Graphics.FONT_MEDIUM);
-        y = _linha(dc, y, agora.day_of_week + " " + agora.day + " " + agora.month);
+        var yData = yHora + dc.getFontHeight(fHora);
+        dc.drawText(cx, yData, Graphics.FONT_SMALL,
+                    agora.day_of_week + " " + agora.day + " " + agora.month,
+                    Graphics.TEXT_JUSTIFY_CENTER);
 
-        // teste ao vivo (app aberta)
-        dc.setColor(Graphics.COLOR_GREEN, Graphics.COLOR_TRANSPARENT);
+        dc.setColor(Graphics.COLOR_LT_GRAY, Graphics.COLOR_TRANSPARENT);
+        var fp = Graphics.FONT_XTINY;
+        var y = h - 2 * dc.getFontHeight(fp) - h / 14;
+        var linha1;
         if (_erro != null) {
-            y = _linha(dc, y, "ao vivo: " + _erro);
+            linha1 = "sensor: " + _erro;
+        } else if (_ultRmssd != null) {
+            linha1 = "rMSSD " + (_ultRmssd as Float).format("%.0f") + "  FC " + _ultFc;
         } else {
-            y = _linha(dc, y, "ao vivo RR " + _rrAoVivo + " em " + _leituras + "s");
-            if (_ultimoRr != null) {
-                y = _linha(dc, y, "ultimo RR " + _ultimoRr + " ms");
-            }
+            linha1 = "HRV: a medir";
         }
-
-        // segundo plano
-        dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
-        var reg = Background.getTemporalEventRegisteredTime() != null;
-        y = _linha(dc, y, reg ? "fundo: a cada 5 min" : "fundo: NAO registado");
+        dc.drawText(cx, y, fp, linha1, Graphics.TEXT_JUSTIFY_CENTER);
+        y += dc.getFontHeight(fp);
+        var env = Application.Storage.getValue("enviado_dia");
         var u = Application.Storage.getValue("ultimo");
-        if (u instanceof Dictionary) {
-            var t = u["t"];
-            if (t instanceof Number) {
-                var g = Gregorian.info(new Time.Moment(t), Time.FORMAT_SHORT);
-                var http = (u["http"] != null) ? (" HTTP " + u["http"]) : " (guardada)";
-                y = _linha(dc, y, "ultima " + g.hour.format("%02d") + ":" + g.min.format("%02d") + http);
-            }
-            y = _linha(dc, y, "RR " + u["n"] + " cb " + u["cb"] + " fc " + u["cbfc"]);
-            var hora = Application.Properties.getValue("hora_envio");
-            var envio = (u["enviado_hoje"] == true) ? "enviado hoje" : ("envio as " + hora + "h");
-            y = _linha(dc, y, "na fila: " + u["fila"] + " | " + envio);
-            if (u["erro"] != null) {
-                y = _linha(dc, y, u["erro"].toString());
-            }
-        } else {
-            y = _linha(dc, y, "sem medicoes ainda");
+        var linha2 = "fila " + Fila.tamanho();
+        if (env instanceof Number && env == Fila.hoje()) {
+            linha2 += " | enviado";
+        } else if (u instanceof Dictionary && u["http"] != null) {
+            linha2 += " | http " + u["http"];
         }
+        dc.drawText(cx, y, fp, linha2, Graphics.TEXT_JUSTIFY_CENTER);
     }
 }

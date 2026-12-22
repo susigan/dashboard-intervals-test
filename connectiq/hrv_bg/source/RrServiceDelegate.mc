@@ -1,8 +1,11 @@
+import Toybox.ActivityMonitor;
 import Toybox.Application;
 import Toybox.Background;
 import Toybox.Communications;
 import Toybox.Lang;
+import Toybox.Math;
 import Toybox.PersistedContent;
+import Toybox.SensorHistory;
 import Toybox.System;
 import Toybox.Time;
 import Toybox.Time.Gregorian;
@@ -14,12 +17,18 @@ import Toybox.Time.Gregorian;
 //  - depois de se abrir a app (a app apaga a marca "enviado hoje");
 //  - fora disso, só se a fila passar de FILA_ALIVIAR.
 // Fora desses casos sai logo, sem Bluetooth.
+// Antes disso, a cada 5 min e com a app fechada, lê o histórico do relógio
+// (stress, FC, Body Battery) e a respiração, em caixas de 3 min (24 h).
 (:background)
 class RrServiceDelegate extends System.ServiceDelegate {
 
     const FILA_ALIVIAR = 600;   // ~30 h de janelas
     const LOTE = 40;            // janelas por pedido (cada uma tem ~9 números)
     const LIMITE_MS = 25000;    // o serviço tem 30 s no total
+    const CAIXA = 180;          // s: a grade de 3 min
+    const BLOCO = 20;           // caixas por bloco na fila (1 h)
+    const BLOCO_MAX = 240;      // com a app aberta junta até 12 h
+    const RECUO_MAX = 1800;     // no máximo 30 min de histórico por evento
     const RR_POR_LOTE = 400;    // RR crus por pedido (modo teste): ~1 janela,
                                 // para caber na memória do segundo plano
 
@@ -36,6 +45,10 @@ class RrServiceDelegate extends System.ServiceDelegate {
     function onTemporalEvent() as Void {
         _t0 = System.getTimer();
         _limparFilaAntiga();
+        try {
+            _coletarFundo();
+        } catch (e) {
+        }
         var fila = Fila.tamanho();
         var hora = 6;
         var hp = Application.Properties.getValue("hora_envio");
@@ -59,6 +72,106 @@ class RrServiceDelegate extends System.ServiceDelegate {
         _servidor = servidor;
         _token = (token instanceof String) ? token : "";
         _proximoLote();
+    }
+
+    // Histórico desde a última leitura, em caixas de 3 min já fechadas.
+    private function _coletarFundo() as Void {
+        var agora = Time.now().value();
+        var fim = agora - agora % CAIXA;
+        var ult = Application.Storage.getValue("bg_ult");
+        // sem leitura anterior (ou relógio acertado para trás): últimos 30 min
+        var ini = (ult instanceof Number && ult <= fim) ? ult : fim - RECUO_MAX;
+        if (fim - ini > RECUO_MAX) {
+            ini = fim - RECUO_MAX;
+        }
+        if (fim <= ini) {
+            return;
+        }
+        var n = (fim - ini) / CAIXA;
+        var op = {:period => new Time.Duration(fim - ini + CAIXA),
+                  :order => SensorHistory.ORDER_NEWEST_FIRST};
+        var st as Array? = null;
+        var fc as Array? = null;
+        var bb as Array? = null;
+        if (SensorHistory has :getStressHistory) {
+            st = _caixas(SensorHistory.getStressHistory(op), ini, fim, n, 0);
+        }
+        if (SensorHistory has :getHeartRateHistory) {
+            fc = _caixas(SensorHistory.getHeartRateHistory(op), ini, fim, n, 1);
+        }
+        if (SensorHistory has :getBodyBatteryHistory) {
+            bb = _caixas(SensorHistory.getBodyBatteryHistory(op), ini, fim, n, 0);
+        }
+        var resp as Numeric? = null;
+        var info = ActivityMonitor.getInfo();
+        if ((info has :respirationRate) && info.respirationRate != null) {
+            resp = info.respirationRate;
+        }
+
+        // junta ao bloco aberto (se for a continuação dele)
+        var b = _blocoNovo(ini);
+        var v = Application.Storage.getValue("bg_bloco");
+        if (v instanceof Dictionary) {
+            var tam0 = (v["st"] as Array).size();
+            if (tam0 > 0 && (v["t"] as Number) + CAIXA * tam0 == ini) {
+                b = v;
+            } else if (tam0 > 0) {
+                Fila.enfileirar(v);   // houve um salto: fecha o anterior
+            }
+        }
+        var aberta = Application.Storage.getValue("fg") == 1;
+        for (var i = 0; i < n; i++) {
+            (b["st"] as Array).add(st != null ? st[i] : null);
+            (b["fc"] as Array).add(fc != null ? fc[i] : null);
+            (b["bb"] as Array).add(bb != null ? bb[i] : null);
+            (b["rs"] as Array).add(i == n - 1 ? resp : null);
+            var tam = (b["st"] as Array).size();
+            // com a app aberta é ela que mexe na fila: o bloco espera
+            if ((tam >= BLOCO && !aberta) || tam >= BLOCO_MAX) {
+                Fila.enfileirar(b);
+                b = _blocoNovo(ini + CAIXA * (i + 1));
+            }
+        }
+        Application.Storage.setValue("bg_bloco", b as Dictionary<String, Application.PropertyValueType>);
+        Application.Storage.setValue("bg_ult", fim);
+    }
+
+    private function _blocoNovo(t as Number) as Dictionary {
+        return {"k" => "bg", "t" => t, "st" => [], "fc" => [], "bb" => [], "rs" => []}
+               as Dictionary<String, Application.PropertyValueType>;
+    }
+
+    // média das amostras de cada caixa [ini, fim); null onde não há
+    private function _caixas(it, ini as Number, fim as Number, n as Number,
+                             minimo as Number) as Array {
+        var soma = new [n];
+        var cont = new [n];
+        for (var i = 0; i < n; i++) {
+            soma[i] = 0.0;
+            cont[i] = 0;
+        }
+        if (it != null) {
+            var a = it.next();
+            while (a != null) {
+                if (a.when != null) {
+                    var tv = (a.when as Time.Moment).value();
+                    if (tv < ini) {
+                        break;
+                    }
+                    if (tv < fim && a.data != null && (a.data as Numeric) >= minimo) {
+                        var k = (tv - ini) / CAIXA;
+                        soma[k] += (a.data as Numeric).toFloat();
+                        cont[k] += 1;
+                    }
+                }
+                a = it.next();
+            }
+        }
+        var out = new [n];
+        for (var i = 0; i < n; i++) {
+            out[i] = (cont[i] > 0) ? Math.round(soma[i] / cont[i]).toNumber() : null;
+        }
+        return out;
     }
 
     // a fila da versão anterior (pacotes de 20 s) já não serve: apaga-a

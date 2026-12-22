@@ -197,6 +197,65 @@ def gravar_janela(j):
     return c
 
 
+# ── Segundo plano (24 h, sem a app aberta) ──────────────────────────────
+# A cada 5 min o serviço lê o histórico do relógio (stress, FC, Body Battery)
+# e a respiração do momento, e junta-os em caixas de 3 min (a mesma grade das
+# janelas). Manda blocos de 1 h: {"k": "bg", "t": início, "st": [...],
+# "fc": [...], "bb": [...], "rs": [...]}, uma posição por caixa, null se vazia.
+
+def criar_tabela_fundo():
+    db._exec("""CREATE TABLE IF NOT EXISTS garmin_ciq_fundo (
+        t           BIGINT PRIMARY KEY,
+        recebido_em TEXT,
+        stress      DOUBLE PRECISION,
+        fc          DOUBLE PRECISION,
+        bb          DOUBLE PRECISION,
+        resp        DOUBLE PRECISION
+    )""")
+
+
+def gravar_fundo(bloco):
+    """Um bloco do segundo plano -> uma linha por caixa de 3 min com dados.
+    Devolve quantas caixas gravou."""
+    t0 = bloco.get('t')
+    if not isinstance(t0, int) or t0 < 1_600_000_000:
+        raise ValueError('t (segundos Unix) em falta')
+    series = {c: bloco.get(c) if isinstance(bloco.get(c), list) else []
+              for c in ('st', 'fc', 'bb', 'rs')}
+    n = min(max((len(v) for v in series.values()), default=0), 480)
+    agora = datetime.now(timezone.utc).isoformat(timespec='seconds')
+    gravadas = 0
+    for i in range(n):
+        vals = [(_num(series[c][i]) if i < len(series[c]) else None)
+                for c in ('st', 'fc', 'bb', 'rs')]
+        # o relógio marca stress inválido (actividade, movimento) com < 0
+        if vals[0] is not None and vals[0] < 0:
+            vals[0] = None
+        if all(v is None for v in vals):
+            continue
+        db._exec("""INSERT INTO garmin_ciq_fundo
+                      (t, recebido_em, stress, fc, bb, resp)
+                    VALUES (?, ?, ?, ?, ?, ?)
+                    ON CONFLICT (t) DO NOTHING""",
+                 (t0 + 180 * i, agora, *vals))
+        gravadas += 1
+    return gravadas
+
+
+def resumo_fundo(horas=24):
+    import time
+    desde = int(time.time()) - int(horas) * 3600
+    linhas = db._exec("""SELECT t, stress, fc, bb, resp FROM garmin_ciq_fundo
+                         WHERE t >= ? ORDER BY t""", (desde,), fetch='all') or []
+    pontos = [{'utc': datetime.fromtimestamp(t, timezone.utc).strftime('%Y-%m-%d %H:%M'),
+               't': t, 'stress': st, 'fc': fc, 'bb': bb, 'resp': rs}
+              for t, st, fc, bb, rs in linhas]
+    com_stress = sum(1 for p in pontos if p['stress'] is not None)
+    return {'horas': horas, 'caixas': len(pontos), 'com_stress': com_stress,
+            'cobertura_stress_pct': round(100 * com_stress / (horas * 20), 1),
+            'pontos': pontos}
+
+
 def separar_pacotes(cru):
     """RR crus do modo teste -> [(ms desde o início da janela ou None, [rr])].
     A app põe antes de cada leitura do sensor (~4 s) uma marca negativa

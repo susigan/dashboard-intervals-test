@@ -1241,14 +1241,20 @@ def api_garmin_ciq_rr():
     # v3: janelas de 3 min calculadas no relógio (app aberta no ecrã)
     if isinstance(corpo.get('janelas'), list):
         garmin_ciq.criar_tabela_janelas()
-        gravados, recusados = 0, 0
+        garmin_ciq.criar_tabela_fundo()
+        gravados, recusados, caixas = 0, 0, 0
         for j in corpo['janelas'][:200]:
+            j = j if isinstance(j, dict) else {}
             try:
-                garmin_ciq.gravar_janela(j if isinstance(j, dict) else {})
+                if j.get('k') == 'bg':     # bloco do segundo plano (24 h)
+                    caixas += garmin_ciq.gravar_fundo(j)
+                else:
+                    garmin_ciq.gravar_janela(j)
                 gravados += 1
             except ValueError:
                 recusados += 1
-        return jsonify({'ok': True, 'gravados': gravados, 'recusados': recusados})
+        return jsonify({'ok': True, 'gravados': gravados, 'recusados': recusados,
+                        'caixas_fundo': caixas})
     # v2: a app manda um lote da fila do relógio; v1: um pacote só
     if isinstance(corpo.get('pacotes'), list):
         gravados, recusados = 0, 0
@@ -1289,6 +1295,19 @@ def api_debug_garmin_ciq_janelas():
     garmin_ciq.criar_tabela_janelas()
     com_rr = request.args.get('rr') == '1'   # RR crus do modo teste
     return jsonify({'status': 'OK', **garmin_ciq.resumo_janelas(h, com_rr)})
+
+
+@app.route('/api/debug/garmin-ciq-fundo')
+def api_debug_garmin_ciq_fundo():
+    """Stress, FC, Body Battery e respiração a cada 3 min, 24 h, lidos pelo
+    segundo plano da app "HRV 24h" (não precisa da app aberta)."""
+    import garmin_ciq
+    try:
+        h = max(1, min(int(request.args.get('horas', 24)), 24 * 14))
+    except ValueError:
+        h = 24
+    garmin_ciq.criar_tabela_fundo()
+    return jsonify({'status': 'OK', **garmin_ciq.resumo_fundo(h)})
 
 
 @app.route('/api/debug/fit-inspecionar', methods=['POST'])

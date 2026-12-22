@@ -59,7 +59,8 @@ da hora `hora_envio` (6 h por defeito, muda-se nas definições da app no
 Garmin Connect) o relógio manda a fila toda, em lotes de 12 encadeados
 (~2–3 lotes por execução, ~1 h para um dia inteiro), e não volta a usar o
 Bluetooth até ao dia seguinte. Se o telemóvel não estiver perto, tenta a cada
-5 min até conseguir. Fora de hora só envia se a fila passar de 300 medições
+5 min até conseguir. Abrir a app força um envio na medição seguinte
+(para ver os dados sem esperar pelo dia seguinte). Fora de hora só envia se a fila passar de 300 medições
 (~25 h), para aliviar a memória; o máximo guardado é 400 (~33 h).
 
 O ecrã da app mostra se está registada, a última medição (hora, n.º de RR,

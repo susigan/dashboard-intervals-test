@@ -34,6 +34,9 @@ class HrvBgApp extends Application.AppBase {
         if (Background.getTemporalEventRegisteredTime() == null) {
             Background.registerForTemporalEvent(new Time.Duration(5 * 60));
         }
+        // Abrir a app = "manda já": a próxima medição envia a fila mesmo que
+        // o envio do dia já tenha sido feito.
+        Application.Storage.deleteValue("enviado_dia");
         return [new HrvBgView()];
     }
 

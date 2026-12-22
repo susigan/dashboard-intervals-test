@@ -73,6 +73,21 @@ Bluetooth até ao dia seguinte. Se o telemóvel não estiver perto, tenta a cada
 O ecrã da app mostra se está registada, a última medição (hora, n.º de RR,
 HTTP ou "guardada"), o tamanho da fila e se já enviou hoje.
 
+## 24 h sem a app aberta (stress, FC, Body Battery, respiração)
+
+O rMSSD só sai com a app aberta, mas o resto o relógio guarda sozinho. A cada
+5 min o serviço em segundo plano lê o histórico do relógio desde a última
+leitura e junta-o em caixas de 3 min, na mesma grade das janelas:
+
+- stress da Garmin (o relógio não o calcula em actividade ou com movimento);
+- FC média;
+- Body Battery;
+- respiração do momento (uma por leitura).
+
+Guarda blocos de 1 h na mesma fila e envia-os com as janelas. Com a app
+aberta, o bloco espera até a app fechar (até 12 h). No servidor ficam em
+`garmin_ciq_fundo`: `/api/debug/garmin-ciq-fundo?horas=24`.
+
 ## Modo teste (RR crus)
 
 Para comparar o pulso com uma cinta e testar filtros, carrega em **START**

@@ -132,3 +132,18 @@ def test_filtros_lista_sem_marcas():
     assert f['n_pacotes'] == 1 and f['segmentos'] == 1
     assert f['bruto']['rmssd'] == 40.0
     assert f['salto10']['rmssd'] == 40.0
+
+
+def test_fundo_grava_uma_linha_por_caixa(monkeypatch, tmp_path):
+    _base(monkeypatch, tmp_path)
+    gq.criar_tabela_fundo()
+    t0 = (int(time.time()) // 180) * 180 - 3600
+    n = gq.gravar_fundo({'k': 'bg', 't': t0, 'st': [25, None, -1, 40],
+                         'fc': [60, 62, None, 70], 'bb': [80, None, None, None],
+                         'rs': [None, None, None, 14.5]})
+    assert n == 3                       # a caixa 2 (stress -1, resto vazio) cai
+    r = gq.resumo_fundo(2)
+    assert r['caixas'] == 3 and r['com_stress'] == 2
+    assert r['pontos'][-1]['resp'] == 14.5
+    assert gq.gravar_fundo({'k': 'bg', 't': t0, 'st': [99]}) == 1   # repetido
+    assert gq.resumo_fundo(2)['pontos'][0]['stress'] == 25          # não muda

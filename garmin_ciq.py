@@ -76,8 +76,9 @@ def gravar(corpo):
     rr = [int(v) for v in rr if _num(v) is not None][:400]
     a = analisar(rr)
     erro = corpo.get('erro')
-    # diagnóstico: leituras com FC e a FC instantânea no fim da medição
-    extra = {k: _num(corpo.get(k)) for k in ('com_fc', 'fc_agora')
+    # diagnóstico: leituras com FC, a FC instantânea no fim da medição e se a
+    # app estava aberta no ecrã (1) ou o relógio no mostrador (0)
+    extra = {k: _num(corpo.get(k)) for k in ('com_fc', 'fc_agora', 'app_aberta')
              if _num(corpo.get(k)) is not None}
     db._exec("""INSERT INTO garmin_ciq_rr
                   (t, recebido_em, rr, n_rr, n_limpos, rmssd, fc_rr, fc,

@@ -173,6 +173,8 @@ class RrServiceDelegate extends System.ServiceDelegate {
             "bateria" => System.getSystemStats().battery.toNumber()
         } as Dictionary<String, Application.PropertyValueType>;
         if (fcAgora != null) { p["fc_agora"] = fcAgora; }
+        var fg = Application.Storage.getValue("fg");
+        p["app_aberta"] = (fg instanceof Number) ? fg : 0;
         if (fc != null) { p["fc"] = fc; }
         if (stress != null) { p["stress"] = stress; }
         if (erro != null) { p["erro"] = erro; }

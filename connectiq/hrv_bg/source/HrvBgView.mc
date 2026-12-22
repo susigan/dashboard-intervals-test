@@ -25,6 +25,8 @@ class HrvBgView extends WatchUi.View {
     }
 
     function onShow() as Void {
+        // o serviço em segundo plano regista se a app estava aberta
+        Application.Storage.setValue("fg", 1);
         _rrAoVivo = 0;
         _leituras = 0;
         _erro = null;
@@ -40,6 +42,7 @@ class HrvBgView extends WatchUi.View {
     }
 
     function onHide() as Void {
+        Application.Storage.setValue("fg", 0);
         try {
             Sensor.unregisterSensorDataListener();
         } catch (e) {

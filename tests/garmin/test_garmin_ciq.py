@@ -38,7 +38,7 @@ def test_gravar_e_resumo(monkeypatch, tmp_path):
         gq.gravar({'v': 1, 't': agora - 600 + i * 300,
                    'rr': [1000, 1030, 980, 1010, 990, 1020, 1000, 985] * 2,
                    'fc': 60, 'stress': 25, 'bateria': 80, 'chamadas': 20,
-                   'com_fc': 20, 'fc_agora': 58})
+                   'com_fc': 20, 'fc_agora': 58, 'app_aberta': 1})
     gq.gravar({'v': 1, 't': agora - 900, 'rr': [], 'erro': 'listener: x'})
     # o mesmo pacote outra vez (reenvio) não duplica
     gq.gravar({'v': 1, 't': agora - 600, 'rr': [1000] * 10})
@@ -50,6 +50,7 @@ def test_gravar_e_resumo(monkeypatch, tmp_path):
     assert r['erros'] == ['listener: x']
     assert r['pontos'][-1]['stress'] == 25
     assert r['pontos'][-1]['com_fc'] == 20 and r['pontos'][-1]['fc_agora'] == 58
+    assert r['pontos'][-1]['app_aberta'] == 1
 
 
 def test_gravar_recusa_sem_t(monkeypatch, tmp_path):

@@ -295,15 +295,18 @@ def api_reservas(activity_id):
     return jsonify({'status': 'ok', 'modalidade': mod,
                     'cp': cp, 'w_prime': wp,
                     'origem_do_cp': _CACHE_CP.get(mod + '__origem'),
+                    'cp_info': _CACHE_CP.get(mod + '__info') or {},
                     'reservas': reservas,
                     'nota': ("o W′ funciona em qualquer sessão com potência; "
                              "o M′ só onde houve Moxy E o CER for válido")})
 
 
-# CP e W' por modalidade, calculados uma vez. Sao os mesmos para todas as
-# actividades da modalidade -- ir busca-los a cada actividade aberta
-# tornava a navegacao lenta sem nada em troca.
+# CP e W' por modalidade. Sao os mesmos para todas as actividades da
+# modalidade -- ir busca-los a cada actividade aberta tornava a navegacao
+# lenta. A cache dura poucos minutos: o atleta escolhe e grava o modelo na
+# tab CP-Model, e essa escolha tem de chegar aqui sem reiniciar o servidor.
 _CACHE_CP = {}
+_CACHE_CP_VALIDADE_S = 300
 _CACHE_CER = {}
 
 
@@ -346,10 +349,13 @@ def _cp_wp_da_modalidade(mod):
     as chaves 'cp_w' e 'wp_j', e o endpoint /api/cp/actual devolve o
     instantaneo gravado ou calcula na hora.
     """
-    if mod in _CACHE_CP:
-        return _CACHE_CP[mod]
+    import time as _t
+    em_cache = _CACHE_CP.get(mod)
+    if em_cache and _t.time() - _CACHE_CP.get(mod + '__t', 0) < _CACHE_CP_VALIDADE_S:
+        return em_cache
     cp = wp = None
     origem = None
+    info = {}
     try:
         import api_cp as _acp
         fn = getattr(_acp, 'cp_actual_dados', None)
@@ -365,10 +371,18 @@ def _cp_wp_da_modalidade(mod):
         if (d or {}).get('status') == 'ok':
             cp, wp = d.get('cp_w'), d.get('wp_j')
             origem = d.get('origem')
+            # o que a aba W' mostra sobre o modelo: qual, quao bem ajusta e
+            # se foi o atleta que o gravou na tab CP-Model
+            info = {k: d.get(k) for k in ('modelo', 'see_pct', 'n_pts',
+                                          'season', 'data_referencia')}
+            info['gravado'] = origem == 'instantaneo gravado'
     except Exception as e:
         origem = f'{type(e).__name__}: {e}'
+    info['origem'] = origem
     _CACHE_CP[mod] = (cp, wp)
     _CACHE_CP[mod + '__origem'] = origem
+    _CACHE_CP[mod + '__info'] = info
+    _CACHE_CP[mod + '__t'] = _t.time()
     return cp, wp
 
 
@@ -412,6 +426,9 @@ table.dfa-iv th{text-transform:none;letter-spacing:0}
 .wleg{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:12px;color:#c9d1d9;margin:8px 4px 0}
 .wleg i{display:inline-block;width:12px;height:9px;border-radius:2px;margin-right:5px}
 .wtab td,.wtab th{white-space:nowrap}
+.wfonte{font-size:13px;color:#c9d1d9;margin:0 0 12px}.wfonte b{color:#e6edf3}.wfonte .nao{color:#F0883E}
+.wgraf{position:relative}.wtip{position:absolute;top:6px;pointer-events:none;background:#0d1117;border:1px solid #30363d;border-radius:6px;padding:6px 9px;font-size:12px;color:#c9d1d9;white-space:nowrap;display:none;font-variant-numeric:tabular-nums}
+.wtip b{color:#e6edf3}
 .subnav{display:flex;gap:4px;margin:18px 0 4px;border-bottom:1px solid #30363d;overflow-x:auto}
 .subnav a{flex:none;min-height:40px;display:flex;align-items:center}
 #painelW #wSection h2{margin-top:14px}
@@ -585,9 +602,10 @@ details.mais{margin:-8px 0 20px}
 <div id="painelW" role="tabpanel" aria-labelledby="tabW" hidden>
 <div id="wSection" style="display:none">
 <h2>Reserva anaer&oacute;bia (W&prime;)</h2>
-<p class="sub" style="margin:-6px 0 10px">Quanto do W&prime; gastaste acima do CP e quanto recuperaste. Modelo diferencial de Skiba (&tau; = W&prime; &divide; dist&acirc;ncia abaixo do CP), com o CP e o W&prime; da tab CP-Model.</p>
+<p class="sub" style="margin:-6px 0 6px">Quanto do W&prime; gastaste acima do CP e quanto recuperaste. Modelo diferencial de Skiba (&tau; = W&prime; &divide; dist&acirc;ncia abaixo do CP).</p>
+<p class="wfonte" id="wFonte"></p>
 <div class="wk" id="wKpis"></div>
-<div class="chartbox"><svg id="wGraf" height="280" role="img" aria-label="Pot&ecirc;ncia e W&prime; restante ao longo da sess&atilde;o" style="display:block;width:100%"></svg>
+<div class="chartbox wgraf"><div class="wtip" id="wTip"></div><svg id="wGraf" height="300" role="img" aria-label="Pot&ecirc;ncia e W&prime; restante ao longo da sess&atilde;o" style="display:block;width:100%"></svg>
 <div class="wleg"><span><i style="background:#3b4450"></i>pot&ecirc;ncia</span><span><i style="background:#F0883E"></i>acima do CP</span><span><i style="background:#E3B341"></i>W&prime; restante</span><span><i style="background:rgba(227,179,65,.25)"></i>CP &plusmn; 5 W</span><span><i style="background:#1f2937"></i>repeti&ccedil;&otilde;es</span></div></div>
 <p class="sub" id="wSens"></p>
 <h3>Repeti&ccedil;&atilde;o a repeti&ccedil;&atilde;o</h3>
@@ -1264,7 +1282,7 @@ function wSim(P,n,t,r,pr,cp,w){let b=w,lo=w;
 function wAlvo(n,t,r,pr,f,cp,w){let lo=cp,hi=cp+w/t+1;
  for(let j=0;j<40;j++){const m=(lo+hi)/2;if(wSim(m,n,t,r,pr,cp,w)>=f*w)lo=m;else hi=m;}
  return lo;}
-function desenharWprime(r,a,d){
+function desenharWprime(r,a,d,ci){
  const sec=document.getElementById('wSection'),mot=document.getElementById('wMotivo');
  if(!r||!r.ok||!(r.serie||[]).length){
   if(r&&r.motivo){mot.style.display='';mot.textContent='Reserva anaeróbia (W′): '+r.motivo+'.';}
@@ -1272,6 +1290,11 @@ function desenharWprime(r,a,d){
  sec.style.display='';
  const cp=r.cp,wp=r.w_prime,ser=r.serie,n=ser.length;
  const watts=STREAMS.watts||[],hr=STREAMS.heartrate||[];
+ const fo=document.getElementById('wFonte');ci=ci||{};
+ const det=[ci.see_pct!=null?'SEE '+String(ci.see_pct).replace('.',',')+'%':'',ci.n_pts?ci.n_pts+' pontos':'',ci.season?'temporada '+ci.season:''].filter(Boolean).join(' · ');
+ fo.innerHTML='CP e W′ da <a href="/cp-model">tab CP-Model</a>'+(ci.modelo?': <b>'+ci.modelo+'</b>':'')+(det?' · '+det:'')
+  +(ci.gravado?' · o modelo que gravaste'+(ci.data_referencia?' em '+String(ci.data_referencia).slice(0,10):'')+'.'
+   :'. <span class="nao">Ainda não gravaste um modelo para esta modalidade</span>: este é o de menor SEE dos 3 e pode mudar. Grava o que escolheres na tab CP-Model.');
  const hrMax=a.athlete_max_hr||null,kg=a.icu_weight||null,rpe=a.icu_rpe||a.perceived_exertion||null;
  const hrTop=hr.reduce((m,v)=>(v!=null&&v>m)?v:m,0);
  const cls=wp<W_ESC[0]?'baixo':wp<W_ESC[1]?'médio':'alto';
@@ -1279,7 +1302,7 @@ function desenharWprime(r,a,d){
  const iMin=r.instante_do_minimo_s;
  const pctMax=(hrMax&&hrTop)?Math.round(hrTop/hrMax*100):null;
  const K=[
-  ['CP',Math.round(cp)+' W','tab CP-Model'],
+  ['CP',Math.round(cp)+' W',(ci&&ci.modelo)?ci.modelo:'tab CP-Model'],
   ['W′',wKj(wp)+' kJ',(jkg?jkg+' J/kg · ':'')+cls,1],
   ['Mínimo do W′',Math.round(r.minimo_pct)+'%',(iMin!=null?'aos '+wMmss(iMin)+' · ':'')+wKj(r.minimo_j)+' kJ'],
   ['Gasto acima do CP',String(r.kj_acima_cp.toFixed(1)).replace('.',',')+' kJ','= '+(r.kj_acima_cp*1000/wp).toFixed(1).replace('.',',')+'× o teu W′'],
@@ -1287,35 +1310,68 @@ function desenharWprime(r,a,d){
   ['FC máxima',hrTop?hrTop+' bpm':'—',pctMax?pctMax+'% da tua máxima':'']];
  document.getElementById('wKpis').innerHTML=K.map(k=>'<div class="card'+(k[3]?' w':'')+'"><div class="label">'+k[0]+'</div><div class="value">'+k[1]+'</div><small>'+k[2]+'</small></div>').join('');
 
- const sm=(r.sensibilidade||{}).cp_menos,sp=(r.sensibilidade||{}).cp_mais;
- document.getElementById('wSens').textContent=(sm&&sp)
-  ?'Um erro de 5 W no CP muda o gasto desta sessão de '+sp.kj_acima_cp.toFixed(1).replace('.',',')+' kJ (CP '+Math.round(sp.cp)+' W) para '+sm.kj_acima_cp.toFixed(1).replace('.',',')+' kJ (CP '+Math.round(sm.cp)+' W), e o mínimo de '+Math.round(sp.minimo_pct)+'% para '+Math.round(sm.minimo_pct)+'%.':'';
+ const sm5=(r.sensibilidade||{}).cp_menos,sp5=(r.sensibilidade||{}).cp_mais;
+ document.getElementById('wSens').textContent=(sm5&&sp5)
+  ?'Um erro de 5 W no CP muda o gasto desta sessão de '+sp5.kj_acima_cp.toFixed(1).replace('.',',')+' kJ (CP '+Math.round(sp5.cp)+' W) para '+sm5.kj_acima_cp.toFixed(1).replace('.',',')+' kJ (CP '+Math.round(sm5.cp)+' W), e o mínimo de '+Math.round(sp5.minimo_pct)+'% para '+Math.round(sm5.minimo_pct)+'%.':'';
 
  const ivs=((d.intervals&&(d.intervals.icu_intervals||d.intervals))||[]).filter(x=>x&&x.start_index!=null&&x.end_index!=null);
- const svg=document.getElementById('wGraf');
+ // Grafico: potencia em area (media de 5 amostras, para tirar o ruido e
+ // os zeros de roda livre), com a parte acima do CP a laranja; por baixo
+ // o W' restante com a faixa CP +- 5 W. As repeticoes de trabalho levam o
+ // numero da tabela. Passar o dedo/rato mostra tempo, potencia e W'.
+ const svg=document.getElementById('wGraf'),tip=document.getElementById('wTip');
+ const repNum=[];let kr=0;
+ ivs.forEach(v=>{if(v.type==='WORK'&&v.average_watts!=null){kr++;repNum.push({s:v.start_index,e:v.end_index,k:kr});}});
+ const m=watts.length,sm=new Array(m);
+ for(let i=0;i<m;i++){let s=0,c=0;for(let j=Math.max(0,i-2);j<=Math.min(m-1,i+2);j++){if(watts[j]!=null){s+=watts[j];c++;}}sm[i]=c?s/c:0;}
+ const pVals=sm.filter(v=>v>0),pmax=Math.max(cp*1.3,pVals.reduce((a,v)=>v>a?v:a,0));
+ let geo=null;
  function graf(){
-  const W=svg.clientWidth||800,H=280,L=46,R=10,T1=8,H1=110,T2=140,H2=116;
-  const x=i=>L+(W-L-R)*i/Math.max(1,n-1);
-  const pv=watts.filter(v=>v!=null),pmax=Math.max(cp*1.4,...pv.slice(0,20000));
+  const W=svg.clientWidth||800,H=300,L=50,R=14,T1=20,H1=118,T2=164,H2=104,B=T2+H2;
+  const PW=W-L-R,x=i=>L+PW*i/Math.max(1,n-1),xs=i=>L+PW*i/Math.max(1,m-1);
   const yp=v=>T1+H1-H1*Math.min(v,pmax)/pmax,yb=v=>T2+H2-H2*v/wp;
-  let s='';
-  ivs.forEach(v=>{if(v.type==='WORK')s+='<rect x="'+x(v.start_index).toFixed(1)+'" y="'+T1+'" width="'+Math.max(0,x(v.end_index)-x(v.start_index)).toFixed(1)+'" height="'+(T2+H2-T1)+'" fill="#1f2937" opacity=".6"/>';});
-  const m=watts.length,bw=(W-L-R)/Math.max(1,m)+.4;
-  watts.forEach((v,i)=>{if(v==null)return;const xi=L+(W-L-R)*i/Math.max(1,m-1);
-   s+='<rect x="'+xi.toFixed(1)+'" y="'+yp(v).toFixed(1)+'" width="'+bw.toFixed(2)+'" height="'+(T1+H1-yp(v)).toFixed(1)+'" fill="'+(v>cp?'#F0883E':'#3b4450')+'"/>';});
-  s+='<line x1="'+L+'" x2="'+(W-R)+'" y1="'+yp(cp)+'" y2="'+yp(cp)+'" stroke="#e6edf3" stroke-dasharray="5 4"/>'
-   +'<text x="'+(L-6)+'" y="'+(yp(cp)+4)+'" text-anchor="end" fill="#e6edf3" font-size="11">CP</text>'
-   +'<text x="'+(L-6)+'" y="'+(T1+9)+'" text-anchor="end" fill="#8b949e" font-size="11">'+Math.round(pmax)+'W</text>';
-  const st=Math.max(1,Math.ceil(n/1500));
-  const pts=a=>{const o=[];for(let i=0;i<a.length;i+=st)o.push(x(i).toFixed(1)+','+yb(a[i]).toFixed(1));return o;};
-  if(sm&&sp)s+='<polygon points="'+pts(sp.serie).concat(pts(sm.serie).reverse()).join(' ')+'" fill="rgba(227,179,65,.25)"/>';
-  [0,50,100].forEach(p=>{const y=yb(wp*p/100);s+='<line x1="'+L+'" x2="'+(W-R)+'" y1="'+y+'" y2="'+y+'" stroke="#30363d"/><text x="'+(L-6)+'" y="'+(y+4)+'" text-anchor="end" fill="#8b949e" font-size="11">'+p+'%</text>';});
-  s+='<polyline points="'+pts(ser).join(' ')+'" fill="none" stroke="#E3B341" stroke-width="2"/>';
-  const im=ser.indexOf(Math.min(...ser));
-  s+='<circle cx="'+x(im)+'" cy="'+yb(ser[im])+'" r="4" fill="#E3B341"/><text x="'+(x(im)-8)+'" y="'+(yb(ser[im])+16)+'" text-anchor="end" fill="#E3B341" font-size="11">mín. '+Math.round(r.minimo_pct)+'%</text>';
-  const passo=W<500?20:10;
-  for(let t=0;t<=n/60;t+=passo)if(x(t*60)<W-R-18)s+='<text x="'+x(t*60)+'" y="'+(H-2)+'" text-anchor="middle" fill="#8b949e" font-size="11">'+t+' min</text>';
-  svg.setAttribute('viewBox','0 0 '+W+' '+H);svg.innerHTML=s;}
+  let s='<defs><clipPath id="wAcima"><rect x="'+L+'" y="0" width="'+PW+'" height="'+yp(cp).toFixed(1)+'"/></clipPath></defs>';
+  repNum.forEach(o=>{const x0=x(o.s),x1=x(Math.min(n-1,o.e));
+   s+='<rect x="'+x0.toFixed(1)+'" y="'+T1+'" width="'+Math.max(0,x1-x0).toFixed(1)+'" height="'+(B-T1)+'" fill="#1c2430"/>';
+   if(x1-x0>=14)s+='<text x="'+((x0+x1)/2).toFixed(1)+'" y="'+(T1-6)+'" text-anchor="middle" fill="#8b949e" font-size="11">'+o.k+'</text>';});
+  // area de potencia, um ponto por pixel (media do balde)
+  const passo=Math.max(1,Math.floor(m/PW));let d='M'+L+','+(T1+H1);
+  for(let i=0;i<m;i+=passo){let a=0,c=0;for(let j=i;j<Math.min(m,i+passo);j++){a+=sm[j];c++;}d+=' L'+xs(i).toFixed(1)+','+yp(a/c).toFixed(1);}
+  d+=' L'+(L+PW)+','+(T1+H1)+' Z';
+  s+='<path d="'+d+'" fill="#3b4450"/><path d="'+d+'" fill="#F0883E" clip-path="url(#wAcima)"/>';
+  s+='<line x1="'+L+'" x2="'+(L+PW)+'" y1="'+yp(cp).toFixed(1)+'" y2="'+yp(cp).toFixed(1)+'" stroke="#e6edf3" stroke-dasharray="5 4"/>'
+   +'<text x="'+(L-6)+'" y="'+(yp(cp)+4).toFixed(1)+'" text-anchor="end" fill="#e6edf3" font-size="11">CP</text>'
+   +'<text x="'+(L-6)+'" y="'+(T1+H1+4)+'" text-anchor="end" fill="#8b949e" font-size="11">0 W</text>'
+   +'<text x="'+(L-6)+'" y="'+(T1+9)+'" text-anchor="end" fill="#8b949e" font-size="11">'+Math.round(pmax)+' W</text>';
+  // W' restante
+  const st=Math.max(1,Math.ceil(n/PW));
+  const pts=a=>{const o=[];for(let i=0;i<a.length;i+=st)o.push(x(i).toFixed(1)+','+yb(a[i]).toFixed(1));o.push(x(a.length-1).toFixed(1)+','+yb(a[a.length-1]).toFixed(1));return o;};
+  [0,50,100].forEach(p=>{const y=yb(wp*p/100);s+='<line x1="'+L+'" x2="'+(L+PW)+'" y1="'+y+'" y2="'+y+'" stroke="#30363d"/><text x="'+(L-6)+'" y="'+(y+4)+'" text-anchor="end" fill="#8b949e" font-size="11">'+p+'%</text>';});
+  const lp=pts(ser);
+  s+='<polygon points="'+L+','+B+' '+lp.join(' ')+' '+(L+PW)+','+B+'" fill="rgba(227,179,65,.08)"/>';
+  if(sm5&&sp5)s+='<polygon points="'+pts(sp5.serie).concat(pts(sm5.serie).reverse()).join(' ')+'" fill="rgba(227,179,65,.25)"/>';
+  s+='<polyline points="'+lp.join(' ')+'" fill="none" stroke="#E3B341" stroke-width="2"/>';
+  const im=ser.indexOf(Math.min(...ser)),mx=x(im),my=yb(ser[im]),dir=mx>L+PW-80;
+  s+='<circle cx="'+mx.toFixed(1)+'" cy="'+my.toFixed(1)+'" r="4" fill="#E3B341"/><text x="'+(dir?mx-8:mx+8).toFixed(1)+'" y="'+(my+16).toFixed(1)+'" text-anchor="'+(dir?'end':'start')+'" fill="#E3B341" font-size="11">mín. '+Math.round(r.minimo_pct)+'%</text>';
+  // eixo do tempo com um passo que nao encavalita etiquetas
+  const durMin=n/60,passos=[1,2,5,10,15,20,30,60];
+  const pm=passos.find(p=>PW*p/durMin>=70)||60;
+  for(let t=0;t<=durMin;t+=pm){const xt=x(t*60);if(xt<=L+PW-16)s+='<text x="'+xt.toFixed(1)+'" y="'+(H-4)+'" text-anchor="middle" fill="#8b949e" font-size="11">'+t+' min</text>';}
+  s+='<line id="wCur" x1="0" x2="0" y1="'+T1+'" y2="'+B+'" stroke="#e6edf3" stroke-opacity=".5" visibility="hidden"/>';
+  s+='<rect id="wHit" x="'+L+'" y="'+T1+'" width="'+PW+'" height="'+(B-T1)+'" fill="transparent"/>';
+  svg.setAttribute('viewBox','0 0 '+W+' '+H);svg.innerHTML=s;geo={L,PW,W,yTip:T2+H2*0.62};}
+ function mover(ev){if(!geo)return;const bb=svg.getBoundingClientRect(),px=(ev.clientX-bb.left)*geo.W/bb.width;
+  const f=Math.max(0,Math.min(1,(px-geo.L)/geo.PW)),i=Math.round(f*(n-1)),j=Math.round(f*(m-1));
+  const cur=document.getElementById('wCur');cur.setAttribute('x1',px);cur.setAttribute('x2',px);cur.setAttribute('visibility','visible');
+  const pw=watts[j]!=null?Math.round(sm[j])+' W':'—';
+  tip.innerHTML=wMmss(i)+' · <b>'+pw+'</b> · W′ <b>'+Math.round(ser[i]/wp*100)+'%</b> ('+wKj(ser[i])+' kJ)';
+  tip.style.display='block';const tw=tip.offsetWidth,lx=px*bb.width/geo.W;
+  const pb=tip.parentNode.getBoundingClientRect(),ox=bb.left-pb.left,oy=bb.top-pb.top; // SVG nao tem offsetLeft
+  tip.style.left=(ox+Math.max(4,Math.min(bb.width-tw-4,lx+12)))+'px';
+  // na parte de baixo do painel do W', que fica vazia: nao tapa os numeros das repeticoes
+  tip.style.top=(oy+(geo.yTip*bb.height/300))+'px';}
+ svg.onpointermove=mover;svg.onpointerdown=mover;
+ svg.onpointerleave=()=>{tip.style.display='none';const c=document.getElementById('wCur');if(c)c.setAttribute('visibility','hidden');};
  if(window.__wRO)window.__wRO.disconnect();
  window.__wRO=new ResizeObserver(graf);window.__wRO.observe(svg);
 
@@ -1338,8 +1394,10 @@ function desenharWprime(r,a,d){
  if(hot.length){const g=hot.reduce((s,o)=>s+o.gasto,0)/hot.length,rc=hot.reduce((s,o)=>s+o.got,0)/hot.length,net=g-rc,left=ser[n-1];
   const mais=net>0?Math.floor(left/net):null;
   pv.style.display='';
-  pv.innerHTML='Nas '+hot.length+' repetições acima do CP gastaste em média <b>'+wKj(g)+' kJ</b> e recuperaste <b>'+wKj(rc)+' kJ</b> antes da seguinte.'
-   +(mais!=null?' Ao mesmo ritmo, aguentarias mais <b>~'+mais+' repetições</b> antes de esgotar o W′.':'')
+  pv.innerHTML=(hot.length===1?'Na única repetição acima do CP gastaste <b>'+wKj(g)+' kJ</b> e recuperaste <b>'+wKj(rc)+' kJ</b> antes da seguinte.'
+    :'Nas '+hot.length+' repetições acima do CP gastaste em média <b>'+wKj(g)+' kJ</b> e recuperaste <b>'+wKj(rc)+' kJ</b> antes da seguinte.')
+   +(mais==null?'':mais>50?' Ao mesmo ritmo, ficarias muito longe de esgotar o W′.'
+    :' Ao mesmo ritmo, aguentarias mais <b>~'+mais+' repetiç'+(mais===1?'ão':'ões')+'</b> antes de esgotar o W′.')
    +(r.minimo_pct>=50?' Este treino ficou longe do limite: para trabalho perto do VO2max, a potência pode subir (ver a calculadora em baixo).':'');}
 
  const F=r.fontes||[];
@@ -1468,7 +1526,7 @@ async function load(){
     }
    });
    window.__RESERVAS__=rb.reservas||{};
-   try{desenharWprime(rb.reservas&&rb.reservas.wprime,a,d);}catch(e){console.error('W′',e);}
+   try{desenharWprime(rb.reservas&&rb.reservas.wprime,a,d,rb.cp_info);}catch(e){console.error('W′',e);}
   }
  }catch(e){ window.__RESERVAS_ERRO__=String(e); }
  STREAMS_ORIG={};

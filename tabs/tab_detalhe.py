@@ -377,6 +377,11 @@ BODY = r"""<a href="/">&larr; Voltar &agrave; lista</a>
 <div class="sub" id="subtitle"></div>
 <div class="cards prim" id="cards"></div>
 <details class="expl mais"><summary>Mais m&eacute;tricas da sess&atilde;o</summary><div class="expl-corpo"><div class="cards sec" id="cards2"></div></div></details>
+<div class="nav subnav" role="tablist" aria-label="Partes da atividade">
+<a href="#sessao" role="tab" id="tabSessao" class="on" aria-selected="true" aria-controls="painelSessao">Sess&atilde;o</a>
+<a href="#w" role="tab" id="tabW" aria-selected="false" aria-controls="painelW">Reserva W&prime;</a>
+</div>
+<div id="painelSessao" role="tabpanel" aria-labelledby="tabSessao">
 
 <style>
 .chip{display:inline-block;padding:1px 8px;border-radius:10px;font-size:11px;font-weight:600;
@@ -407,6 +412,9 @@ table.dfa-iv th{text-transform:none;letter-spacing:0}
 .wleg{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:12px;color:#c9d1d9;margin:8px 4px 0}
 .wleg i{display:inline-block;width:12px;height:9px;border-radius:2px;margin-right:5px}
 .wtab td,.wtab th{white-space:nowrap}
+.subnav{display:flex;gap:4px;margin:18px 0 4px;border-bottom:1px solid #30363d;overflow-x:auto}
+.subnav a{flex:none;min-height:40px;display:flex;align-items:center}
+#painelW #wSection h2{margin-top:14px}
 .wbar{display:inline-block;height:8px;border-radius:2px;background:#E3B341;vertical-align:0;margin-right:6px}
 .wsrc{display:grid;gap:10px;margin:8px 0}
 .wsrc .t{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:13px}
@@ -490,41 +498,6 @@ details.mais{margin:-8px 0 20px}
   <canvas id="chart" height="360"></canvas>
 </div>
 
-<div id="wSection" style="display:none">
-<h2>Reserva anaer&oacute;bia (W&prime;)</h2>
-<p class="sub" style="margin:-6px 0 10px">Quanto do W&prime; gastaste acima do CP e quanto recuperaste. Modelo diferencial de Skiba (&tau; = W&prime; &divide; dist&acirc;ncia abaixo do CP), com o CP e o W&prime; da tab CP-Model.</p>
-<div class="wk" id="wKpis"></div>
-<div class="chartbox"><svg id="wGraf" height="280" role="img" aria-label="Pot&ecirc;ncia e W&prime; restante ao longo da sess&atilde;o" style="display:block;width:100%"></svg>
-<div class="wleg"><span><i style="background:#3b4450"></i>pot&ecirc;ncia</span><span><i style="background:#F0883E"></i>acima do CP</span><span><i style="background:#E3B341"></i>W&prime; restante</span><span><i style="background:rgba(227,179,65,.25)"></i>CP &plusmn; 5 W</span><span><i style="background:#1f2937"></i>repeti&ccedil;&otilde;es</span></div></div>
-<p class="sub" id="wSens"></p>
-<h3>Repeti&ccedil;&atilde;o a repeti&ccedil;&atilde;o</h3>
-<div class="wrap"><table class="wtab"><thead><tr><th>Rep.</th><th class="num">Dura&ccedil;&atilde;o</th><th class="num">Pot&ecirc;ncia</th><th class="num">vs CP</th><th>W&prime; no fim</th><th class="num">Gasto</th><th class="num">Recupera&ccedil;&atilde;o a seguir</th><th class="num">Recuperou</th></tr></thead><tbody id="wReps"></tbody></table></div>
-<div class="wok" id="wPrev" style="display:none"></div>
-<h3>O CP e o W&prime; est&atilde;o certos?</h3>
-<p class="sub" style="margin:0 0 4px">A mesma sess&atilde;o com o CP e o W&prime; de cada fonte.</p>
-<div class="wsrc" id="wFontes"></div>
-<div class="waviso" id="wAviso" style="display:none"></div>
-<div class="wbox">
-<div><h3>Tamanho do teu W&prime;</h3><div class="wesc"><div style="background:#4A9FD8">&lt; 15 kJ</div><div style="background:#45B8A0">15&ndash;25</div><div style="background:#E3C441">&ge; 25 kJ</div><span class="mk" id="wMk"></span></div><p id="wCls" style="margin:0 0 6px"></p><p class="sub" style="margin:0">Escala do Alex Welburn: baixo, m&eacute;dio, alto. Os triatletas costumam ficar entre 15 e 19 kJ. O W&prime; acompanha o peso e a massa muscular.</p></div>
-<div><h3>Perfil</h3><p id="wPerfil" style="margin:0 0 6px"></p><p class="sub" style="margin:0">Depois de v&aacute;rios esfor&ccedil;os, recuperas mais devagar. O modelo atual ainda n&atilde;o inclui essa fadiga na recupera&ccedil;&atilde;o.</p></div>
-<div><h3>Perto do VO2max</h3><p id="wVo2" style="margin:0 0 6px"></p><p class="sub" style="margin:0">Sem analisador de gases, usa-se a FC at&eacute; 10 bpm abaixo da FC m&aacute;xima como sinal de estar perto do VO2max, junto com o RPE.</p></div>
-</div>
-<h3>Que pot&ecirc;ncia usar no pr&oacute;ximo treino</h3>
-<p class="sub" style="margin:0 0 4px">Em vez de uma percentagem fixa do FTP, a pot&ecirc;ncia sai do teu CP e do teu W&prime;. Escolhe o treino e quanto W&prime; queres ter no fim da &uacute;ltima repeti&ccedil;&atilde;o.</p>
-<form class="wcalc" id="wCalc">
-<label>Repeti&ccedil;&otilde;es<input id="wcN" type="number" min="1" max="20" value="6"></label>
-<label>Dura&ccedil;&atilde;o (min)<input id="wcT" type="number" min="0.5" max="20" step="0.5" value="3"></label>
-<label>Recupera&ccedil;&atilde;o (min)<input id="wcR" type="number" min="0" max="20" step="0.5" value="3"></label>
-<label>Pot&ecirc;ncia na recupera&ccedil;&atilde;o (W)<input id="wcP" type="number" min="0" max="600" value="100"></label>
-<label>W&prime; no fim (%)<input id="wcF" type="number" min="0" max="90" value="15"></label>
-</form>
-<div class="wres" id="wRes"></div>
-<p class="sub" id="wRes2"></p>
-<div class="wrap"><table class="wtab"><thead><tr><th>W&prime;</th><th class="num">Pot&ecirc;ncia</th><th class="num">Acima do CP</th><th class="num">% do CP</th><th class="num">Esgota numa s&oacute;</th></tr></thead><tbody id="wTri"></tbody></table></div>
-<p class="sub">O mesmo treino com tr&ecirc;s tamanhos de W&prime; e o mesmo CP. &laquo;Esgota numa s&oacute;&raquo; &eacute; CP + W&prime; &divide; dura&ccedil;&atilde;o: acima disso nem a primeira repeti&ccedil;&atilde;o se completa.</p>
-</div>
-<div class="sub" id="wMotivo" style="display:none"></div>
-
 <div id="nirsSection" style="display:none">
 <h2>NIRS &middot; SmO<sub>2</sub> / THb</h2>
 <div class="toggles" id="nirsToggles"></div>
@@ -607,7 +580,44 @@ details.mais{margin:-8px 0 20px}
   <a href="/api/activity/__AID__/full" target="_blank">JSON completo</a> &middot;
   <a href="/api/activity/__AID__/debug" target="_blank">Debug de todos os endpoints</a>
 </div>
-</div></details>"""
+</div></details>
+</div>
+<div id="painelW" role="tabpanel" aria-labelledby="tabW" hidden>
+<div id="wSection" style="display:none">
+<h2>Reserva anaer&oacute;bia (W&prime;)</h2>
+<p class="sub" style="margin:-6px 0 10px">Quanto do W&prime; gastaste acima do CP e quanto recuperaste. Modelo diferencial de Skiba (&tau; = W&prime; &divide; dist&acirc;ncia abaixo do CP), com o CP e o W&prime; da tab CP-Model.</p>
+<div class="wk" id="wKpis"></div>
+<div class="chartbox"><svg id="wGraf" height="280" role="img" aria-label="Pot&ecirc;ncia e W&prime; restante ao longo da sess&atilde;o" style="display:block;width:100%"></svg>
+<div class="wleg"><span><i style="background:#3b4450"></i>pot&ecirc;ncia</span><span><i style="background:#F0883E"></i>acima do CP</span><span><i style="background:#E3B341"></i>W&prime; restante</span><span><i style="background:rgba(227,179,65,.25)"></i>CP &plusmn; 5 W</span><span><i style="background:#1f2937"></i>repeti&ccedil;&otilde;es</span></div></div>
+<p class="sub" id="wSens"></p>
+<h3>Repeti&ccedil;&atilde;o a repeti&ccedil;&atilde;o</h3>
+<div class="wrap"><table class="wtab"><thead><tr><th>Rep.</th><th class="num">Dura&ccedil;&atilde;o</th><th class="num">Pot&ecirc;ncia</th><th class="num">vs CP</th><th>W&prime; no fim</th><th class="num">Gasto</th><th class="num">Recupera&ccedil;&atilde;o a seguir</th><th class="num">Recuperou</th></tr></thead><tbody id="wReps"></tbody></table></div>
+<div class="wok" id="wPrev" style="display:none"></div>
+<h3>O CP e o W&prime; est&atilde;o certos?</h3>
+<p class="sub" style="margin:0 0 4px">A mesma sess&atilde;o com o CP e o W&prime; de cada fonte.</p>
+<div class="wsrc" id="wFontes"></div>
+<div class="waviso" id="wAviso" style="display:none"></div>
+<div class="wbox">
+<div><h3>Tamanho do teu W&prime;</h3><div class="wesc"><div style="background:#4A9FD8">&lt; 15 kJ</div><div style="background:#45B8A0">15&ndash;25</div><div style="background:#E3C441">&ge; 25 kJ</div><span class="mk" id="wMk"></span></div><p id="wCls" style="margin:0 0 6px"></p><p class="sub" style="margin:0">Escala do Alex Welburn: baixo, m&eacute;dio, alto. Os triatletas costumam ficar entre 15 e 19 kJ. O W&prime; acompanha o peso e a massa muscular.</p></div>
+<div><h3>Perfil</h3><p id="wPerfil" style="margin:0 0 6px"></p><p class="sub" style="margin:0">Depois de v&aacute;rios esfor&ccedil;os, recuperas mais devagar. O modelo atual ainda n&atilde;o inclui essa fadiga na recupera&ccedil;&atilde;o.</p></div>
+<div><h3>Perto do VO2max</h3><p id="wVo2" style="margin:0 0 6px"></p><p class="sub" style="margin:0">Sem analisador de gases, usa-se a FC at&eacute; 10 bpm abaixo da FC m&aacute;xima como sinal de estar perto do VO2max, junto com o RPE.</p></div>
+</div>
+<h3>Que pot&ecirc;ncia usar no pr&oacute;ximo treino</h3>
+<p class="sub" style="margin:0 0 4px">Em vez de uma percentagem fixa do FTP, a pot&ecirc;ncia sai do teu CP e do teu W&prime;. Escolhe o treino e quanto W&prime; queres ter no fim da &uacute;ltima repeti&ccedil;&atilde;o.</p>
+<form class="wcalc" id="wCalc">
+<label>Repeti&ccedil;&otilde;es<input id="wcN" type="number" min="1" max="20" value="6"></label>
+<label>Dura&ccedil;&atilde;o (min)<input id="wcT" type="number" min="0.5" max="20" step="0.5" value="3"></label>
+<label>Recupera&ccedil;&atilde;o (min)<input id="wcR" type="number" min="0" max="20" step="0.5" value="3"></label>
+<label>Pot&ecirc;ncia na recupera&ccedil;&atilde;o (W)<input id="wcP" type="number" min="0" max="600" value="100"></label>
+<label>W&prime; no fim (%)<input id="wcF" type="number" min="0" max="90" value="15"></label>
+</form>
+<div class="wres" id="wRes"></div>
+<p class="sub" id="wRes2"></p>
+<div class="wrap"><table class="wtab"><thead><tr><th>W&prime;</th><th class="num">Pot&ecirc;ncia</th><th class="num">Acima do CP</th><th class="num">% do CP</th><th class="num">Esgota numa s&oacute;</th></tr></thead><tbody id="wTri"></tbody></table></div>
+<p class="sub">O mesmo treino com tr&ecirc;s tamanhos de W&prime; e o mesmo CP. &laquo;Esgota numa s&oacute;&raquo; &eacute; CP + W&prime; &divide; dura&ccedil;&atilde;o: acima disso nem a primeira repeti&ccedil;&atilde;o se completa.</p>
+</div>
+<div class="sub" id="wMotivo" style="display:none"></div>
+</div>"""
 
 JS = r"""
 const AID="__AID__";
@@ -1369,6 +1379,21 @@ function desenharWprime(r,a,d){
    return '<tr><td>'+wKj(w)+' kJ'+(w===wp?' (o teu)':'')+'</td><td class="num">'+Math.round(p)+' W</td><td class="num">+'+Math.round(p-cp)+' W</td><td class="num">'+Math.round(p/cp*100)+'%</td><td class="num">'+Math.round(cp+w/t)+' W</td></tr>';}).join('');}
  $('wCalc').oninput=calc;$('wCalc').onsubmit=e=>e.preventDefault();calc();
 }
+
+// Abas da atividade: Sessao (tudo o resto) e Reserva W'. O hash guarda a
+// aba, por isso /activity/<id>#w abre logo no W' e o voltar do browser
+// funciona. Ao mostrar uma aba dispara-se resize: os graficos que foram
+// desenhados escondidos (largura 0) voltam a ser desenhados a largura certa.
+function mostrarAba(){
+ const w=location.hash==='#w';
+ document.getElementById('painelSessao').hidden=w;
+ document.getElementById('painelW').hidden=!w;
+ [['tabSessao',!w],['tabW',w]].forEach(function(x){const el=document.getElementById(x[0]);
+  el.className=x[1]?'on':'';el.setAttribute('aria-selected',x[1]?'true':'false');});
+ window.dispatchEvent(new Event('resize'));
+}
+window.addEventListener('hashchange',mostrarAba);
+mostrarAba();
 
 async function load(){
  let d;

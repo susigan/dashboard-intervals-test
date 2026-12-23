@@ -246,7 +246,10 @@ def api_historico_preencher():
             and str(a.get('date') or a.get('start_date_local') or '')[:10] >= desde]
     cn = ddp.get_conn()
     _ht.criar_tabelas(cn)
-    feitas_antes = {r[0] for r in cn.execute('SELECT activity_id FROM wprime_sessao')}
+    # ja' gravadas com a versao atual da analise (as antigas voltam a gravar)
+    feitas_antes = {r[0] for r in cn.execute(
+        'SELECT activity_id FROM wprime_sessao WHERE versao >= ? OR classe_auto IS NULL',
+        (_ht.VERSAO,))}
     cn.close()
     pendentes = [a for a in ativ if str(a.get('id')) not in feitas_antes]
     # das mais antigas para as mais recentes: o resumo de cada uma ve as anteriores
@@ -452,6 +455,10 @@ def _classe_da_sessao(activity_id, act, mod, streams, kw, kh, wres, cp, wp,
             zero_acima_cp_s=wres.get('zero_acima_cp_s') or 0,
             historico_aquecimento=_historico_aquecimento(mod, activity_id, data))
         res['gravada'] = _classe_gravada(activity_id)
+        # escolheste outro tipo: o RPE passa a ser lido contra esse tipo
+        esc = (res.get('gravada') or {}).get('classe')
+        if res.get('ok') and esc and esc != res.get('classe'):
+            _ct.rpe_para_classe(res, esc, act.get('athlete_max_hr'))
         res['classes'] = list(_ct.CLASSES)
         res['modalidade'] = mod
         res['data'] = data
@@ -1608,7 +1615,9 @@ function desenharClasse(c,a){
   const el=document.getElementById('wcInt'),it=(c.intencao||{})[k];
   if(!it){el.innerHTML='';return;}
   const rp=it.rpe;
+  const rpeFora=rp&&rp.estado!=='ok';
   el.innerHTML='<span class="wver '+it.veredito+'">'+(k===c.classe&&it.veredito==='bate'?'O identificado bate com '+esc(k):VER[it.veredito]+' ('+esc(k)+')')+'</span>'
+   +(rpeFora?' <span class="wver '+rp.estado+'">'+(rp.estado==='acima'?'▲ o RPE foi mais duro do que o esperado':'▼ o RPE foi mais leve do que o esperado')+'</span>':'')
    +((it.linhas||[]).length||rp?'<table class="wint"><tbody>'
    +(it.linhas||[]).map(l=>'<tr><td>'+esc(l.medida)+'</td><td class="num">'+esc(l.valor)+'</td><td class="num sub">alvo '+esc(l.alvo)+'</td><td class="e '+l.estado+'">'+EST[l.estado]+'</td></tr>').join('')
    +(rp?'<tr><td>RPE que marcaste</td><td class="num">'+rp.rpe+'</td><td class="num sub">alvo '+rp.alvo+'</td><td class="e '+rp.estado+'">'

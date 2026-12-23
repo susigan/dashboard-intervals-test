@@ -692,6 +692,11 @@ def api_activity_classe(activity_id):
 
 # ── Debug e servico ───────────────────────────────────────────────────────
 
+@app.route('/api/wprime/historico/preencher')
+def api_wprime_historico_preencher():
+    return tab_detalhe.api_historico_preencher()
+
+
 @app.route('/api/activity/<activity_id>/debug')
 def api_activity_debug(activity_id):
     return tab_detalhe.api_debug(activity_id)

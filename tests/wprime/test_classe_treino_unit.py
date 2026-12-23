@@ -52,7 +52,7 @@ class TestClasse(unittest.TestCase):
 
     def test_blocos_pouco_acima_do_cp(self):
         out = analisar(AQ_BIKE + [(300, 215, 180, 60)] * 5)
-        self.assertEqual(out['classe'], 'À volta do CP')
+        self.assertEqual(out['classe'], 'Limiar alto')
         self.assertEqual([r['n'] for r in out['reps']], [1, 2, 3, 4, 5])
 
     def test_vo2max_com_descanso_longo(self):
@@ -63,6 +63,15 @@ class TestClasse(unittest.TestCase):
     def test_intermitente(self):
         out = analisar([(30, 320, 15, 80)] * 12)
         self.assertEqual(out['classe'], 'VO2max intermitente')
+
+    def test_30_15_forte_nao_e_sprint(self):
+        # 30 s a 150% do CP com 15 s de descanso: intermitente, nao sprint
+        out = analisar([(30, 300, 15, 100)] * 8)
+        self.assertEqual(out['classe'], 'VO2max intermitente')
+
+    def test_sit_com_descanso_longo_e_sprint(self):
+        out = analisar([(20, 600, 240, 80)] * 6)
+        self.assertEqual(out['classe'], 'Sprints / anaeróbio')
 
     def test_limiar(self):
         out = analisar([(720, 190, 180, 80)] * 3)

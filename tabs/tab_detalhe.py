@@ -353,6 +353,11 @@ def _tabela_classe(cn):
         classe        TEXT NOT NULL,
         classe_auto   TEXT,
         data_registo  TEXT)""")
+    # 'À volta do CP' passou a chamar-se 'Limiar alto'
+    cn.execute("UPDATE classe_treino SET classe = 'Limiar alto' "
+               "WHERE classe = 'À volta do CP'")
+    cn.execute("UPDATE classe_treino SET classe_auto = 'Limiar alto' "
+               "WHERE classe_auto = 'À volta do CP'")
 
 
 def _classe_da_sessao(activity_id, act, mod, streams, kw, kh, wres, cp, wp):

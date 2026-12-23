@@ -29,7 +29,7 @@ CLASSES = (
     'Resistência',
     'Resistência com picos',
     'Limiar',
-    'À volta do CP',
+    'Limiar alto',
     'VO2max',
     'VO2max intermitente',
     'Sprints / anaeróbio',
@@ -247,18 +247,22 @@ def _classificar(reps, cp, wp, minimo_pct, kj, kj_rel, fc_max, perto_max_s):
         if dur <= 75 and nf >= 6:
             return 'VO2max intermitente', 'Máximo / teste', motivos
         return 'Máximo / teste', ('VO2max' if 120 <= dur <= 480 else None), motivos
-    if dur <= 30 and pct >= 150:
+    # sprints so' com descanso longo: 30/15 a 150% do CP e' trabalho
+    # intermitente de VO2max, nao sprint
+    recs = [r['rec_s'] for r in fortes if r.get('rec_s')]
+    rec_med = median(recs) if recs else None
+    if dur <= 30 and pct >= 150 and (rec_med is None or rec_med >= max(60, 3 * dur)):
         return 'Sprints / anaeróbio', None, motivos
     if dur <= 75 and nf >= 4 and pct > 100:
         return 'VO2max intermitente', ('VO2max' if perto else None), motivos
     if pct <= 100:
         if dur >= 480 or nf >= 2:
-            return 'Limiar', ('À volta do CP' if pct >= 97 else None), motivos
+            return 'Limiar', ('Limiar alto' if pct >= 97 else None), motivos
     # acima do CP, blocos de 2-15 min
     vo2 = minimo_pct < 50 or (len(perto) >= max(1, nf // 2) and minimo_pct < 80)
     if vo2:
-        return 'VO2max', ('À volta do CP' if minimo_pct >= 40 else None), motivos
-    return 'À volta do CP', ('VO2max' if perto else ('Limiar' if pct < 103 else None)), motivos
+        return 'VO2max', ('Limiar alto' if minimo_pct >= 40 else None), motivos
+    return 'Limiar alto', ('VO2max' if perto else ('Limiar' if pct < 103 else None)), motivos
 
 
 def _ler_rpe(rpe, sensacao, minimo_pct, kj_rel, perto_max_s, classe, fc_max, fc_top):

@@ -623,7 +623,7 @@ MMP_COLS = {'MMP1': 60, 'MMP3': 180, 'MMP5': 300,
 # O de 60 min (3600 s) nunca entra em ajuste nenhum -- fica sempre de fora
 # para validacao.
 DURACOES_CLASSICAS = {
-    'Bike': [300, 720, 1200],
+    'Bike': [180, 300, 720, 1200],   # 3-5-12-20 min, escolha do atleta
     'Row':  [60, 300, 720],
     'Ski':  [60, 300, 720],
     'Run':  [300, 720, 1200],

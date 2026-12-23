@@ -708,6 +708,10 @@ function metaOf(k){for(var i=0;i<META.length;i++)if(META[i].key===k)return META[
 // posição do rato em índice de amostra. Sem isto não há tooltip possível.
 const ESCALAS={};
 
+function wpTotal(k){
+ const r=k==='wprime'&&window.__RESERVAS__&&window.__RESERVAS__.wprime;
+ return r&&r.ok&&r.w_prime?r.w_prime:null;
+}
 function drawSeries(canvasId,height,keys){
  const o=ctx(canvasId,height),g=o.g,W=o.W,H=o.H;
  const PL=46,PR=46,PT=10,PB=26,w=W-PL-PR,h=H-PT-PB;
@@ -717,12 +721,31 @@ function drawSeries(canvasId,height,keys){
  const n=Math.max.apply(null,keys.map(k=>STREAMS[k].length));
  ESCALAS[canvasId]={PL:PL,PT:PT,w:w,h:h,n:n,keys:keys.slice()};
  ligarHover(canvasId);
+ // repeticoes de trabalho por tras das linhas, com o numero da tabela, como
+ // na aba W': o W' a descer e a subir le-se contra os intervalos
+ const elS=window.__ELAPSED__||0;
+ if(canvasId==='chart'&&elS){
+  const ivs=((DATA&&DATA.intervals&&(DATA.intervals.icu_intervals||DATA.intervals))||[])
+   .filter(v=>v&&v.type==='WORK'&&v.average_watts!=null&&v.start_index!=null&&v.end_index!=null);
+  g.font='10px sans-serif';g.textAlign='center';
+  ivs.forEach(function(v,i){
+   const x0=PL+w*Math.min(1,v.start_index/elS),x1=PL+w*Math.min(1,v.end_index/elS);
+   g.fillStyle='rgba(56,68,86,.35)';g.fillRect(x0,PT,Math.max(0,x1-x0),h);
+   if(x1-x0>=14){g.fillStyle='#8b949e';g.fillText(String(i+1),(x0+x1)/2,PT+10);}
+  });
+  g.textAlign='left';
+ }
  g.strokeStyle='#21262d';g.lineWidth=1;
  for(let i=0;i<=4;i++){const y=PT+h*i/4;g.beginPath();g.moveTo(PL,y);g.lineTo(PL+w,y);g.stroke();}
  keys.forEach(function(k,idx){
   const s=STREAMS[k],vals=s.filter(v=>typeof v==='number');
   if(!vals.length)return;
   let mn=Math.min.apply(null,vals),mx=Math.max.apply(null,vals);
+  // O W' fica sempre de 0 ao W' inteiro. Com a escala do minimo ao
+  // maximo da sessao, descer de 100% para 73% enchia a altura toda e
+  // parecia que o W' tinha esgotado.
+  const wpTot=wpTotal(k);
+  if(wpTot){mn=0;mx=wpTot;}
   if(mx===mn)mx=mn+1;
   g.strokeStyle=color(k);g.lineWidth=1.3;g.beginPath();let st=false;
   for(let i=0;i<s.length;i++){const v=s[i];if(typeof v!=='number'){st=false;continue;}
@@ -732,12 +755,14 @@ function drawSeries(canvasId,height,keys){
   if(idx<2){const right=idx===1;g.fillStyle=color(k);g.font='10px sans-serif';
    g.textAlign=right?'left':'right';
    for(let i=0;i<=4;i++){const val=mx-(mx-mn)*i/4,y=PT+h*i/4;
-    g.fillText(Math.round(val*10)/10,right?PL+w+6:PL-6,y+3);}
+    g.fillText(wpTot?Math.round(val/wpTot*100)+'%':Math.round(val*10)/10,right?PL+w+6:PL-6,y+3);}
    g.textAlign='left';}
  });
  g.fillStyle='#8b949e';g.font='10px sans-serif';g.textAlign='center';
- const el=window.__ELAPSED__||0;
- for(let i=0;i<=6;i++){const x=PL+w*i/6;g.fillText(Math.round(i/6*el/60)+'m',x,H-8);}
+ // minutos redondos, com o mesmo passo da aba W' (0, 5, 10 ... em vez de 0, 10, 19, 29)
+ const durMin=elS/60,passos=[1,2,5,10,15,20,30,60];
+ const pm=passos.find(p=>durMin&&w*p/durMin>=70)||60;
+ for(let tm=0;durMin&&tm<=durMin;tm+=pm){const x=PL+w*tm*60/elS;if(x<=PL+w-14)g.fillText(tm+' min',x,H-8);}
  g.textAlign='left';
 }
 function ligarHover(canvasId){
@@ -770,8 +795,10 @@ function ligarHover(canvasId){
    const v=STREAMS[k] && STREAMS[k][i];
    if(typeof v!=='number') return;
    const m=metaOf(k);
+   const wpT=wpTotal(k);
    h+='<br><span style="color:'+color(k)+';">'+(m.sensor_name||k)+'</span> '
-    +(Math.abs(v)>=100?Math.round(v):Math.round(v*10)/10);
+    +(wpT?Math.round(v/wpT*100)+'% ('+(v/1000).toFixed(1).replace('.',',')+' kJ)'
+     :Math.abs(v)>=100?Math.round(v):Math.round(v*10)/10);
   });
   tip.innerHTML=h; tip.style.display='block';
   tip.style.left=Math.min(ev.clientX-r.left+14, r.width-250)+'px';
@@ -1521,7 +1548,7 @@ async function load(){
     if(r && r.ok && (r.serie||[]).length){
      STREAMS[k]=ajustar(r.serie, nRef);
      META.push({key:k, label:k, type:k, plotted:true,
-                sensor_name:(k==='wprime'?"W' restante (J)":"M' restante"),
+                sensor_name:(k==='wprime'?"W′ restante":"M' restante"),
                 points:r.serie.length});
     }
    });

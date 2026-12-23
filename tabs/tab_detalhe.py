@@ -253,6 +253,16 @@ def api_reservas(activity_id):
 
     if kw and cp and wp:
         reservas['wprime'] = _bal.wprime_balance(tempo, streams[kw], cp, wp)
+        if reservas['wprime'].get('ok'):
+            # a mesma sessao com o CP/W' do Intervals.icu: mostra quanto a
+            # leitura depende da fonte destes dois numeros
+            reservas['wprime']['fontes'] = _bal.comparar_fontes(
+                tempo, streams[kw], [
+                    ('Modelo CP do dashboard (tab CP-Model)', cp, wp),
+                    ('Intervals.icu: eFTP e W′ das definições',
+                     act.get('icu_ftp'), act.get('icu_w_prime')),
+                    ('Intervals.icu: modelo de potência da atividade',
+                     act.get('icu_pm_cp'), act.get('icu_pm_w_prime'))])
     elif kw:
         reservas['wprime'] = {
             'ok': False,
@@ -392,6 +402,27 @@ table.dfa-iv th{text-transform:none;letter-spacing:0}
 .zhead{display:grid;grid-template-columns:minmax(0,9.5em) minmax(0,10.5em) minmax(0,1fr) minmax(0,6.5em);gap:10px;font-size:11px;color:#8b949e;padding-bottom:4px;border-bottom:1px solid #21262d;margin-bottom:2px}
 .zhead span:last-child{text-align:right}
 .znota{font-size:13px;color:#8b949e;margin:10px 0 16px}.znota b{color:#E3C441;font-weight:600}
+.wk{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,160px),1fr));gap:10px;margin:6px 0 10px}
+.wk .card .value{color:#e6edf3}.wk .card.w .value{color:#E3B341}.wk .card small{display:block;color:#8b949e;font-size:12px;margin-top:2px}
+.wleg{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:12px;color:#c9d1d9;margin:8px 4px 0}
+.wleg i{display:inline-block;width:12px;height:9px;border-radius:2px;margin-right:5px}
+.wtab td,.wtab th{white-space:nowrap}
+.wbar{display:inline-block;height:8px;border-radius:2px;background:#E3B341;vertical-align:0;margin-right:6px}
+.wsrc{display:grid;gap:10px;margin:8px 0}
+.wsrc .t{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:13px}
+.wsrc .tr{height:10px;background:#21262d;border-radius:3px;overflow:hidden;margin-top:3px}.wsrc .tr i{display:block;height:100%}
+.wbox{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:12px;margin:12px 0}
+.wbox>div{background:#161b22;border:1px solid #30363d;border-radius:8px;padding:12px 14px;font-size:13px;color:#c9d1d9}
+.wbox h3{margin:0 0 8px;color:#c9d1d9;font-size:13px;text-transform:none;letter-spacing:0}
+.wesc{position:relative;display:grid;grid-template-columns:15fr 10fr 15fr;border-radius:4px;overflow:hidden;font-size:12px;margin:6px 0 10px}
+.wesc div{padding:5px 6px;color:#0e1117;font-weight:600;white-space:nowrap}
+.wesc .mk{position:absolute;top:0;bottom:0;width:3px;background:#e6edf3}
+.waviso{border-left:3px solid #F0883E;padding:8px 12px;background:#1d1a15;border-radius:0 6px 6px 0;margin:10px 0;font-size:13px;color:#e6d8c3}
+.wok{border-left:3px solid #4A9FD8;padding:8px 12px;background:#141b24;border-radius:0 6px 6px 0;margin:10px 0;font-size:13px;color:#c9d6e3}
+.wcalc{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,130px),1fr));gap:10px;margin:8px 0}
+.wcalc label{display:grid;gap:4px;font-size:12px;color:#8b949e;min-width:0}
+.wcalc input{width:100%;min-width:0;box-sizing:border-box;min-height:40px;font-size:16px}
+.wres{font-size:24px;font-weight:600;color:#E3B341;font-variant-numeric:tabular-nums;margin:6px 0 2px}
 .zdot{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:6px;vertical-align:0}
 @media(max-width:600px){.zrow,.zhead{grid-template-columns:minmax(0,6.2em) minmax(0,8.6em) minmax(0,1fr) minmax(0,5.6em);gap:6px;font-size:12px}}
 .card .label .q{display:inline-block;width:13px;height:13px;border:1px solid #484f58;border-radius:50%;font-size:9px;line-height:11px;text-align:center;color:#8b949e;margin-left:3px;vertical-align:1px}
@@ -458,6 +489,41 @@ details.mais{margin:-8px 0 20px}
   <div class="legend" id="legend"></div>
   <canvas id="chart" height="360"></canvas>
 </div>
+
+<div id="wSection" style="display:none">
+<h2>Reserva anaer&oacute;bia (W&prime;)</h2>
+<p class="sub" style="margin:-6px 0 10px">Quanto do W&prime; gastaste acima do CP e quanto recuperaste. Modelo diferencial de Skiba (&tau; = W&prime; &divide; dist&acirc;ncia abaixo do CP), com o CP e o W&prime; da tab CP-Model.</p>
+<div class="wk" id="wKpis"></div>
+<div class="chartbox"><svg id="wGraf" height="280" role="img" aria-label="Pot&ecirc;ncia e W&prime; restante ao longo da sess&atilde;o" style="display:block;width:100%"></svg>
+<div class="wleg"><span><i style="background:#3b4450"></i>pot&ecirc;ncia</span><span><i style="background:#F0883E"></i>acima do CP</span><span><i style="background:#E3B341"></i>W&prime; restante</span><span><i style="background:rgba(227,179,65,.25)"></i>CP &plusmn; 5 W</span><span><i style="background:#1f2937"></i>repeti&ccedil;&otilde;es</span></div></div>
+<p class="sub" id="wSens"></p>
+<h3>Repeti&ccedil;&atilde;o a repeti&ccedil;&atilde;o</h3>
+<div class="wrap"><table class="wtab"><thead><tr><th>Rep.</th><th class="num">Dura&ccedil;&atilde;o</th><th class="num">Pot&ecirc;ncia</th><th class="num">vs CP</th><th>W&prime; no fim</th><th class="num">Gasto</th><th class="num">Recupera&ccedil;&atilde;o a seguir</th><th class="num">Recuperou</th></tr></thead><tbody id="wReps"></tbody></table></div>
+<div class="wok" id="wPrev" style="display:none"></div>
+<h3>O CP e o W&prime; est&atilde;o certos?</h3>
+<p class="sub" style="margin:0 0 4px">A mesma sess&atilde;o com o CP e o W&prime; de cada fonte.</p>
+<div class="wsrc" id="wFontes"></div>
+<div class="waviso" id="wAviso" style="display:none"></div>
+<div class="wbox">
+<div><h3>Tamanho do teu W&prime;</h3><div class="wesc"><div style="background:#4A9FD8">&lt; 15 kJ</div><div style="background:#45B8A0">15&ndash;25</div><div style="background:#E3C441">&ge; 25 kJ</div><span class="mk" id="wMk"></span></div><p id="wCls" style="margin:0 0 6px"></p><p class="sub" style="margin:0">Escala do Alex Welburn: baixo, m&eacute;dio, alto. Os triatletas costumam ficar entre 15 e 19 kJ. O W&prime; acompanha o peso e a massa muscular.</p></div>
+<div><h3>Perfil</h3><p id="wPerfil" style="margin:0 0 6px"></p><p class="sub" style="margin:0">Depois de v&aacute;rios esfor&ccedil;os, recuperas mais devagar. O modelo atual ainda n&atilde;o inclui essa fadiga na recupera&ccedil;&atilde;o.</p></div>
+<div><h3>Perto do VO2max</h3><p id="wVo2" style="margin:0 0 6px"></p><p class="sub" style="margin:0">Sem analisador de gases, usa-se a FC at&eacute; 10 bpm abaixo da FC m&aacute;xima como sinal de estar perto do VO2max, junto com o RPE.</p></div>
+</div>
+<h3>Que pot&ecirc;ncia usar no pr&oacute;ximo treino</h3>
+<p class="sub" style="margin:0 0 4px">Em vez de uma percentagem fixa do FTP, a pot&ecirc;ncia sai do teu CP e do teu W&prime;. Escolhe o treino e quanto W&prime; queres ter no fim da &uacute;ltima repeti&ccedil;&atilde;o.</p>
+<form class="wcalc" id="wCalc">
+<label>Repeti&ccedil;&otilde;es<input id="wcN" type="number" min="1" max="20" value="6"></label>
+<label>Dura&ccedil;&atilde;o (min)<input id="wcT" type="number" min="0.5" max="20" step="0.5" value="3"></label>
+<label>Recupera&ccedil;&atilde;o (min)<input id="wcR" type="number" min="0" max="20" step="0.5" value="3"></label>
+<label>Pot&ecirc;ncia na recupera&ccedil;&atilde;o (W)<input id="wcP" type="number" min="0" max="600" value="100"></label>
+<label>W&prime; no fim (%)<input id="wcF" type="number" min="0" max="90" value="15"></label>
+</form>
+<div class="wres" id="wRes"></div>
+<p class="sub" id="wRes2"></p>
+<div class="wrap"><table class="wtab"><thead><tr><th>W&prime;</th><th class="num">Pot&ecirc;ncia</th><th class="num">Acima do CP</th><th class="num">% do CP</th><th class="num">Esgota numa s&oacute;</th></tr></thead><tbody id="wTri"></tbody></table></div>
+<p class="sub">O mesmo treino com tr&ecirc;s tamanhos de W&prime; e o mesmo CP. &laquo;Esgota numa s&oacute;&raquo; &eacute; CP + W&prime; &divide; dura&ccedil;&atilde;o: acima disso nem a primeira repeti&ccedil;&atilde;o se completa.</p>
+</div>
+<div class="sub" id="wMotivo" style="display:none"></div>
 
 <div id="nirsSection" style="display:none">
 <h2>NIRS &middot; SmO<sub>2</sub> / THb</h2>
@@ -1170,6 +1236,140 @@ function dataLegivel(s){
  return d.toLocaleString('pt-PT',{weekday:'short',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'});
 }
 
+// ── Reserva anaerobia (W′) ─────────────────────────────────────────────
+// Leituras do W′ balance que o Alex Welburn usa: gasto acima do CP,
+// gasto e recuperacao por repeticao, sensibilidade ao CP (± 5 W),
+// comparacao de fontes de CP/W′, tamanho do W′ e potencia para o
+// proximo treino. A serie vem de /api/activity/<id>/reservas, com o
+// mesmo indice (1 amostra por segundo) dos icu_intervals.
+const W_ESC=[15000,25000];
+function wKj(v){return (v/1000).toFixed(1).replace('.',',');}
+function wMmss(s){s=Math.round(s);return Math.floor(s/60)+':'+String(s%60).padStart(2,'0');}
+function wSim(P,n,t,r,pr,cp,w){let b=w,lo=w;
+ for(let i=0;i<n;i++){
+  for(let s=0;s<t;s++){b+=P>cp?-(P-cp):(w-b)*(cp-P)/w;if(b<=0)return -1;}
+  lo=Math.min(lo,b);
+  if(i<n-1)for(let s=0;s<r;s++){b+=pr>cp?-(pr-cp):(w-b)*(cp-pr)/w;b=Math.min(w,b);if(b<=0)return -1;}}
+ return lo;}
+function wAlvo(n,t,r,pr,f,cp,w){let lo=cp,hi=cp+w/t+1;
+ for(let j=0;j<40;j++){const m=(lo+hi)/2;if(wSim(m,n,t,r,pr,cp,w)>=f*w)lo=m;else hi=m;}
+ return lo;}
+function desenharWprime(r,a,d){
+ const sec=document.getElementById('wSection'),mot=document.getElementById('wMotivo');
+ if(!r||!r.ok||!(r.serie||[]).length){
+  if(r&&r.motivo){mot.style.display='';mot.textContent='Reserva anaeróbia (W′): '+r.motivo+'.';}
+  return;}
+ sec.style.display='';
+ const cp=r.cp,wp=r.w_prime,ser=r.serie,n=ser.length;
+ const watts=STREAMS.watts||[],hr=STREAMS.heartrate||[];
+ const hrMax=a.athlete_max_hr||null,kg=a.icu_weight||null,rpe=a.icu_rpe||a.perceived_exertion||null;
+ const hrTop=hr.reduce((m,v)=>(v!=null&&v>m)?v:m,0);
+ const cls=wp<W_ESC[0]?'baixo':wp<W_ESC[1]?'médio':'alto';
+ const jkg=kg?Math.round(wp/kg):null;
+ const iMin=r.instante_do_minimo_s;
+ const pctMax=(hrMax&&hrTop)?Math.round(hrTop/hrMax*100):null;
+ const K=[
+  ['CP',Math.round(cp)+' W','tab CP-Model'],
+  ['W′',wKj(wp)+' kJ',(jkg?jkg+' J/kg · ':'')+cls,1],
+  ['Mínimo do W′',Math.round(r.minimo_pct)+'%',(iMin!=null?'aos '+wMmss(iMin)+' · ':'')+wKj(r.minimo_j)+' kJ'],
+  ['Gasto acima do CP',String(r.kj_acima_cp.toFixed(1)).replace('.',',')+' kJ','= '+(r.kj_acima_cp*1000/wp).toFixed(1).replace('.',',')+'× o teu W′'],
+  ['Abaixo de 50%',r.tempo_abaixo_50_s?wMmss(r.tempo_abaixo_50_s):'0 s','abaixo de 25%: '+(r.tempo_abaixo_25_s?wMmss(r.tempo_abaixo_25_s):'0 s')],
+  ['FC máxima',hrTop?hrTop+' bpm':'—',pctMax?pctMax+'% da tua máxima':'']];
+ document.getElementById('wKpis').innerHTML=K.map(k=>'<div class="card'+(k[3]?' w':'')+'"><div class="label">'+k[0]+'</div><div class="value">'+k[1]+'</div><small>'+k[2]+'</small></div>').join('');
+
+ const sm=(r.sensibilidade||{}).cp_menos,sp=(r.sensibilidade||{}).cp_mais;
+ document.getElementById('wSens').textContent=(sm&&sp)
+  ?'Um erro de 5 W no CP muda o gasto desta sessão de '+sp.kj_acima_cp.toFixed(1).replace('.',',')+' kJ (CP '+Math.round(sp.cp)+' W) para '+sm.kj_acima_cp.toFixed(1).replace('.',',')+' kJ (CP '+Math.round(sm.cp)+' W), e o mínimo de '+Math.round(sp.minimo_pct)+'% para '+Math.round(sm.minimo_pct)+'%.':'';
+
+ const ivs=((d.intervals&&(d.intervals.icu_intervals||d.intervals))||[]).filter(x=>x&&x.start_index!=null&&x.end_index!=null);
+ const svg=document.getElementById('wGraf');
+ function graf(){
+  const W=svg.clientWidth||800,H=280,L=46,R=10,T1=8,H1=110,T2=140,H2=116;
+  const x=i=>L+(W-L-R)*i/Math.max(1,n-1);
+  const pv=watts.filter(v=>v!=null),pmax=Math.max(cp*1.4,...pv.slice(0,20000));
+  const yp=v=>T1+H1-H1*Math.min(v,pmax)/pmax,yb=v=>T2+H2-H2*v/wp;
+  let s='';
+  ivs.forEach(v=>{if(v.type==='WORK')s+='<rect x="'+x(v.start_index).toFixed(1)+'" y="'+T1+'" width="'+Math.max(0,x(v.end_index)-x(v.start_index)).toFixed(1)+'" height="'+(T2+H2-T1)+'" fill="#1f2937" opacity=".6"/>';});
+  const m=watts.length,bw=(W-L-R)/Math.max(1,m)+.4;
+  watts.forEach((v,i)=>{if(v==null)return;const xi=L+(W-L-R)*i/Math.max(1,m-1);
+   s+='<rect x="'+xi.toFixed(1)+'" y="'+yp(v).toFixed(1)+'" width="'+bw.toFixed(2)+'" height="'+(T1+H1-yp(v)).toFixed(1)+'" fill="'+(v>cp?'#F0883E':'#3b4450')+'"/>';});
+  s+='<line x1="'+L+'" x2="'+(W-R)+'" y1="'+yp(cp)+'" y2="'+yp(cp)+'" stroke="#e6edf3" stroke-dasharray="5 4"/>'
+   +'<text x="'+(L-6)+'" y="'+(yp(cp)+4)+'" text-anchor="end" fill="#e6edf3" font-size="11">CP</text>'
+   +'<text x="'+(L-6)+'" y="'+(T1+9)+'" text-anchor="end" fill="#8b949e" font-size="11">'+Math.round(pmax)+'W</text>';
+  const st=Math.max(1,Math.ceil(n/1500));
+  const pts=a=>{const o=[];for(let i=0;i<a.length;i+=st)o.push(x(i).toFixed(1)+','+yb(a[i]).toFixed(1));return o;};
+  if(sm&&sp)s+='<polygon points="'+pts(sp.serie).concat(pts(sm.serie).reverse()).join(' ')+'" fill="rgba(227,179,65,.25)"/>';
+  [0,50,100].forEach(p=>{const y=yb(wp*p/100);s+='<line x1="'+L+'" x2="'+(W-R)+'" y1="'+y+'" y2="'+y+'" stroke="#30363d"/><text x="'+(L-6)+'" y="'+(y+4)+'" text-anchor="end" fill="#8b949e" font-size="11">'+p+'%</text>';});
+  s+='<polyline points="'+pts(ser).join(' ')+'" fill="none" stroke="#E3B341" stroke-width="2"/>';
+  const im=ser.indexOf(Math.min(...ser));
+  s+='<circle cx="'+x(im)+'" cy="'+yb(ser[im])+'" r="4" fill="#E3B341"/><text x="'+(x(im)-8)+'" y="'+(yb(ser[im])+16)+'" text-anchor="end" fill="#E3B341" font-size="11">mín. '+Math.round(r.minimo_pct)+'%</text>';
+  const passo=W<500?20:10;
+  for(let t=0;t<=n/60;t+=passo)if(x(t*60)<W-R-18)s+='<text x="'+x(t*60)+'" y="'+(H-2)+'" text-anchor="middle" fill="#8b949e" font-size="11">'+t+' min</text>';
+  svg.setAttribute('viewBox','0 0 '+W+' '+H);svg.innerHTML=s;}
+ if(window.__wRO)window.__wRO.disconnect();
+ window.__wRO=new ResizeObserver(graf);window.__wRO.observe(svg);
+
+ const rows=[];let k=0;
+ ivs.forEach((v,i)=>{if(v.type!=='WORK'||v.average_watts==null)return;k++;
+  const s0=Math.min(n-1,v.start_index),e0=Math.min(n-1,v.end_index);
+  const b0=ser[s0],b1=ser[e0],mn=Math.min(...ser.slice(s0,e0+1));
+  const rec=ivs[i+1]&&ivs[i+1].type==='RECOVERY'?ivs[i+1]:null;
+  const got=rec?ser[Math.min(n-1,rec.end_index)]-ser[Math.min(n-1,rec.start_index)]:null;
+  rows.push({k,v,b1,gasto:Math.max(0,b0-mn),rec,got});});
+ document.getElementById('wReps').innerHTML=rows.map(o=>{const v=o.v,dd=v.average_watts-cp,fim=o.b1/wp*100;
+  return '<tr><td>'+o.k+'</td><td class="num">'+wMmss(v.elapsed_time||v.moving_time||0)+'</td><td class="num">'+v.average_watts+' W</td>'
+  +'<td class="num" style="color:'+(dd>0?'#F0883E':'#8b949e')+'">'+(dd>0?'+':'')+Math.round(dd)+' W</td>'
+  +'<td><span class="wbar" style="width:'+(fim*0.8).toFixed(0)+'px"></span>'+Math.round(fim)+'%</td>'
+  +'<td class="num">'+(o.gasto>50?wKj(o.gasto)+' kJ':'—')+'</td>'
+  +'<td class="num">'+(o.rec?wMmss(o.rec.elapsed_time||0)+(o.rec.average_watts!=null?' a '+o.rec.average_watts+' W':''):'—')+'</td>'
+  +'<td class="num">'+(o.gasto>50&&o.got!=null?Math.round(o.got/o.gasto*100)+'% do gasto':'—')+'</td></tr>';}).join('')
+  ||'<tr><td colspan="8" class="sub">Sem intervalos de trabalho nesta atividade.</td></tr>';
+ const hot=rows.filter(o=>o.gasto>50&&o.got!=null),pv=document.getElementById('wPrev');
+ if(hot.length){const g=hot.reduce((s,o)=>s+o.gasto,0)/hot.length,rc=hot.reduce((s,o)=>s+o.got,0)/hot.length,net=g-rc,left=ser[n-1];
+  const mais=net>0?Math.floor(left/net):null;
+  pv.style.display='';
+  pv.innerHTML='Nas '+hot.length+' repetições acima do CP gastaste em média <b>'+wKj(g)+' kJ</b> e recuperaste <b>'+wKj(rc)+' kJ</b> antes da seguinte.'
+   +(mais!=null?' Ao mesmo ritmo, aguentarias mais <b>~'+mais+' repetições</b> antes de esgotar o W′.':'')
+   +(r.minimo_pct>=50?' Este treino ficou longe do limite: para trabalho perto do VO2max, a potência pode subir (ver a calculadora em baixo).':'');}
+
+ const F=r.fontes||[];
+ document.getElementById('wFontes').innerHTML=F.map(f=>{const g=100-f.minimo_pct,esg=f.esgotou,cor=esg?'#E0524C':'#E3B341';
+  return '<div><div class="t"><span>'+f.nome+' · <b>'+Math.round(f.cp)+' W</b>, '+wKj(f.w_prime)+' kJ</span><span style="color:'+(esg?'#E0524C':'#c9d1d9')+'">'
+  +(esg?'esgota o W′':'gasta '+Math.round(g)+'%')+' · '+f.kj_acima_cp.toFixed(1).replace('.',',')+' kJ acima</span></div><div class="tr"><i style="width:'+Math.max(1,g).toFixed(1)+'%;background:'+cor+'"></i></div></div>';}).join('')
+  ||'<p class="sub">Sem outras fontes de CP e W′ nesta atividade.</p>';
+ const av=[];
+ if(r.aviso_subestimado)av.push('O modelo chegou a 0 e continuaste acima do CP durante <b>'+wMmss(r.zero_acima_cp_s)+'</b>: o CP ou o W′ estão subestimados.');
+ if(F.length>1){const cps=F.map(f=>f.cp),dif=Math.max(...cps)-Math.min(...cps);
+  if(dif>=10)av.push('Há <b>'+Math.round(dif)+' W</b> entre o CP mais baixo e o mais alto destas fontes.');
+  const esg=F.filter(f=>f.esgotou);
+  if(esg.length&&pctMax&&pctMax<90)av.push('Com FC máxima de '+hrTop+' bpm ('+pctMax+'% da tua máxima)'+(rpe?' e RPE '+rpe+'/10':'')+', a sessão não foi exaustiva: '+esg.map(f=>'o CP de '+Math.round(f.cp)+' W').join(' e ')+' não é plausível, porque o W′ teria esgotado.');}
+ if(wp>=W_ESC[1])av.push('Um W′ de '+wKj(wp)+' kJ é alto. Um teste de 3 e 12 minutos, feito sempre da mesma forma, confirma o CP e o W′.');
+ const ae=document.getElementById('wAviso');
+ if(av.length){ae.style.display='';ae.innerHTML=av.join(' ');}
+
+ document.getElementById('wMk').style.left='calc('+(Math.min(40000,wp)/40000*100).toFixed(1)+'% - 2px)';
+ document.getElementById('wCls').innerHTML='O teu W′ é <b>'+cls+'</b>: '+wKj(wp)+' kJ'+(jkg?', '+jkg+' J/kg com '+String(kg).replace('.',',')+' kg':'')+'.';
+ document.getElementById('wPerfil').innerHTML=wp>=W_ESC[1]
+  ?'Com um W′ alto para um CP de '+Math.round(cp)+' W, o teu perfil é de <b>fósforos grandes</b>: aguentas esforços fortes acima do CP, mas cada um custa mais a recuperar e, depois de 3 a 5 esforços máximos, a recuperação fica muito mais lenta.'
+  :wp<W_ESC[0]?'Com um W′ pequeno, o teu perfil é de <b>muitos fósforos pequenos</b>: recarregas depressa e repetes muitas vezes, mas cada esforço acima do CP tem pouca margem.'
+  :'O teu W′ é <b>intermédio</b>: nem os fósforos grandes de um sprinter, nem os fósforos pequenos de um perfil muito aeróbio.';
+ const vo=document.getElementById('wVo2');
+ if(hrMax&&hr.length){const dt=n/hr.length,perto=hr.filter(v=>v!=null&&v>=hrMax-10).length*dt;
+  vo.innerHTML='<b>'+(perto?wMmss(perto):'0 s')+'</b> com FC acima de '+(hrMax-10)+' bpm. A FC máxima foi '+hrTop+' bpm ('+pctMax+'% da tua máxima)'+(rpe?' e o RPE foi '+rpe+'/10':'')+'.';}
+ else vo.textContent='Sem FC ou sem FC máxima nas definições do Intervals.icu.';
+
+ const $=id=>document.getElementById(id);
+ function calc(){
+  const nn=Math.max(1,Math.min(20,+$('wcN').value||1)),t=Math.max(30,(+$('wcT').value||1)*60),rr=Math.max(0,(+$('wcR').value||0)*60),
+   pr=Math.max(0,+$('wcP').value||0),f=Math.max(0,Math.min(.9,(+$('wcF').value||0)/100));
+  const P=wAlvo(nn,t,rr,pr,f,cp,wp);
+  $('wRes').textContent=Math.round(P)+' W';
+  $('wRes2').textContent='+'+Math.round(P-cp)+' W acima do CP ('+Math.round(P/cp*100)+'% do CP). Uma só repetição de '+wMmss(t)+' esgota o W′ a '+Math.round(cp+wp/t)+' W.';
+  $('wTri').innerHTML=[W_ESC[0],W_ESC[1],wp].map(w=>{const p=wAlvo(nn,t,rr,pr,f,cp,w);
+   return '<tr><td>'+wKj(w)+' kJ'+(w===wp?' (o teu)':'')+'</td><td class="num">'+Math.round(p)+' W</td><td class="num">+'+Math.round(p-cp)+' W</td><td class="num">'+Math.round(p/cp*100)+'%</td><td class="num">'+Math.round(cp+w/t)+' W</td></tr>';}).join('');}
+ $('wCalc').oninput=calc;$('wCalc').onsubmit=e=>e.preventDefault();calc();
+}
+
 async function load(){
  let d;
  try{d=await fetch('/api/activity/'+AID+'/full').then(r=>r.ok?r.json():Promise.reject(new Error('erro '+r.status)));}
@@ -1243,6 +1443,7 @@ async function load(){
     }
    });
    window.__RESERVAS__=rb.reservas||{};
+   try{desenharWprime(rb.reservas&&rb.reservas.wprime,a,d);}catch(e){console.error('W′',e);}
   }
  }catch(e){ window.__RESERVAS_ERRO__=String(e); }
  STREAMS_ORIG={};

@@ -62,16 +62,16 @@ class TestClasse(unittest.TestCase):
 
     def test_intermitente(self):
         out = analisar([(30, 320, 15, 80)] * 12)
-        self.assertEqual(out['classe'], 'VO2max intermitente')
+        self.assertEqual(out['classe'], 'Intermitente')
 
     def test_30_15_forte_nao_e_sprint(self):
         # 30 s a 150% do CP com 15 s de descanso: intermitente, nao sprint
         out = analisar([(30, 300, 15, 100)] * 8)
-        self.assertEqual(out['classe'], 'VO2max intermitente')
+        self.assertEqual(out['classe'], 'Intermitente')
 
     def test_sit_com_descanso_longo_e_sprint(self):
         out = analisar([(20, 600, 240, 80)] * 6)
-        self.assertEqual(out['classe'], 'Sprints / anaeróbio')
+        self.assertEqual(out['classe'], 'SIT')
 
     def test_tempo(self):
         out = analisar([(1200, 165, 180, 80)] * 2)
@@ -79,7 +79,7 @@ class TestClasse(unittest.TestCase):
 
     def test_sit_de_30s_com_descanso_longo(self):
         out = analisar([(31, 520, 240, 80)] * 4)
-        self.assertEqual(out['classe'], 'Sprints / anaeróbio')
+        self.assertEqual(out['classe'], 'SIT')
 
     def test_voltas_paradas_passam_a_descanso(self):
         # erg Concept2: no descanso a potencia fica parada no ultimo valor

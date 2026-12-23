@@ -32,12 +32,18 @@ CLASSES = (
     'Limiar',
     'Limiar alto',
     'VO2max',
-    'VO2max intermitente',
-    'Sprints / anaeróbio',
+    'HIIT longo',
+    'HIIT',
+    'Intermitente',
+    'SIT',
     'Máximo / teste',
     'Técnica / cadência',
     'Recuperação',
 )
+
+# nomes antigos gravados na base de dados
+RENOMEAR = {'À volta do CP': 'Limiar alto', 'Sprints / anaeróbio': 'SIT',
+            'VO2max intermitente': 'Intermitente'}
 
 # FC "perto da maxima" (Welburn: 5-10 bpm)
 FC_PERTO_DA_MAX_BPM = 10
@@ -264,6 +270,26 @@ def analisar(watts, hr, intervalos, serie_wprime, cp, wp, modalidade,
             'rec_s': int(rec['_dur']) if rec else None,
             'rec_w': rec.get('average_watts') if rec else None,
         }
+        # quao depressa o bloco gastou o W': % do W' por minuto acima do CP
+        d['taxa_pct_min'] = (round(max(0, v['average_watts'] - cp) * 60 / wp * 100, 1))
+        d['gasto_pct'] = max(0, d['wp_ini_pct'] - d['wp_min_pct'])
+        # FC no fim do bloco e 60 s depois (recuperacao da FC)
+        if rec and rec['_dur'] >= 55 and hr:
+            # a FC continua a subir uns segundos depois de blocos curtos
+            f0 = _fc(max(s, e - 5), e + 21)
+            f1 = _fc(e + 55, e + 66)
+            if f0 and f1:
+                d['fc_fim'] = max(f0)
+                d['fcr60'] = round(max(f0) - _media(f1))
+        if rec:
+            rs, re_ = min(n - 1, rec['start_index']), min(n - 1, rec['end_index'])
+            d['rec_pct_cp'] = (round(rec['average_watts'] / cp * 100)
+                               if rec.get('average_watts') is not None else None)
+            fim, depois = ser[e], ser[re_]
+            d['wp_pos_rec_pct'] = round(depois / wp * 100)
+            # parte do que faltava no W' que voltou durante o descanso
+            d['rec_pct'] = (max(0, round((depois - fim) / (wp - fim) * 100))
+                            if wp - fim > wp * 0.03 else None)
         if i in aq_set:
             d['aquecimento'] = True
             d['alvo'] = alvos_aq[idx_aq.index(i)]
@@ -283,6 +309,10 @@ def analisar(watts, hr, intervalos, serie_wprime, cp, wp, modalidade,
 
     classe, segunda, motivos = _classificar(reps, cp, wp, minimo_pct, kj,
                                             kj_rel, fc_max, perto_max_s)
+    janelas = gasto_em_janelas(ser, wp)
+    recup = _recuperacao(reps, cp, minimo_pct, zero_acima_cp_s)
+    medidas = _medidas(reps, cp, minimo_pct, kj_rel, fc_max, janelas)
+    intencao = {c: avaliar_intencao(c, medidas, rpe) for c in CLASSES}
     rpe_txt = _ler_rpe(rpe, sensacao, minimo_pct, kj_rel, perto_max_s,
                        classe, fc_max, fc_top)
     sinais = _sinais(reps, aquec, cp, wp, minimo_pct, zero_acima_cp_s,
@@ -296,6 +326,8 @@ def analisar(watts, hr, intervalos, serie_wprime, cp, wp, modalidade,
         'kj_relativo': round(kj_rel, 2),
         'fc_perto_max_s': perto_max_s, 'fc_max_sessao': fc_top,
         'rpe': rpe_txt, 'sinais': sinais, 'notas_intervalos': notas_iv,
+        'gasto_janelas': janelas, 'recuperacao': recup, 'medidas': medidas,
+        'intencao': intencao,
         # os intervalos ja' corrigidos, para o grafico e a tabela usarem os
         # mesmos blocos que a classe (so' quando houve correcao)
         'intervalos': ([{k: v.get(k) for k in ('type', 'start_index', 'end_index',
@@ -357,26 +389,254 @@ def _classificar(reps, cp, wp, minimo_pct, kj, kj_rel, fc_max, perto_max_s):
                        f'no{"s" if len(perto) > 1 else ""} bloco{"s" if len(perto) > 1 else ""} '
                        + ', '.join(str(x) for x in perto))
 
-    if minimo_pct <= 5:
-        if dur <= 75 and nf >= 6:
-            return 'VO2max intermitente', 'Máximo / teste', motivos
-        return 'Máximo / teste', ('VO2max' if 120 <= dur <= 480 else None), motivos
-    # sprints so' com descanso longo: 30/15 a 150% do CP e' trabalho
-    # intermitente de VO2max, nao sprint
     recs = [r['rec_s'] for r in fortes if r.get('rec_s')]
     rec_med = median(recs) if recs else None
+    curto_desc = rec_med is not None and rec_med <= 1.5 * dur
+    if minimo_pct <= 5:
+        if dur <= 60 and nf >= 6 and curto_desc:
+            return 'Intermitente', 'Máximo / teste', motivos
+        return 'Máximo / teste', (_por_duracao(dur) if dur <= 480 else None), motivos
+    # SIT: sprints curtos e muito acima do CP, com descanso longo para
+    # recuperar o W' antes do seguinte. 30/15 a 150% e' Intermitente.
     if dur <= 40 and pct >= 150 and (rec_med is None or rec_med >= max(60, 3 * dur)):
-        return 'Sprints / anaeróbio', None, motivos
-    if dur <= 75 and nf >= 4 and pct > 100:
-        return 'VO2max intermitente', ('VO2max' if perto else None), motivos
+        return 'SIT', None, motivos
+    if dur <= 60 and nf >= 4 and pct > 100 and curto_desc:
+        return 'Intermitente', ('VO2max' if perto else None), motivos
     if pct <= 100:
         if dur >= 480 or nf >= 2:
             return 'Limiar', ('Limiar alto' if pct >= 97 else None), motivos
-    # acima do CP, blocos de 2-15 min
+    # um so' bloco longo acima do CP que leva o W' a menos de metade:
+    # teste ou contra-relogio (ex.: 20 min a 104% do CP)
+    if nf <= 2 and dur >= 480 and pct > 100 and minimo_pct < 50:
+        return 'Máximo / teste', 'Limiar alto', motivos
+    if pct >= 110 and dur <= 120:
+        return 'HIIT', ('SIT' if dur <= 45 and pct >= 150 else None), motivos
+    if pct >= 110 and dur <= 210:
+        return 'HIIT longo', ('VO2max' if perto else 'HIIT'), motivos
+    # acima do CP, blocos de mais de 3:30
     vo2 = minimo_pct < 50 or (len(perto) >= max(1, nf // 2) and minimo_pct < 80)
     if vo2:
         return 'VO2max', ('Limiar alto' if minimo_pct >= 40 else None), motivos
     return 'Limiar alto', ('VO2max' if perto else ('Limiar' if pct < 103 else None)), motivos
+
+
+def _por_duracao(dur):
+    if dur <= 40:
+        return 'SIT'
+    if dur <= 120:
+        return 'HIIT'
+    if dur <= 210:
+        return 'HIIT longo'
+    return 'VO2max'
+
+
+def gasto_em_janelas(ser, wp, janelas=(10, 30, 60, 180)):
+    """O maximo de W' (em %) gasto em 10 s, 30 s, 1 min e 3 min.
+
+    Mostra quao depressa consegues esvaziar o W' (Welburn: perfil do W').
+    """
+    out = {}
+    n = len(ser)
+    for w in janelas:
+        if n <= w:
+            out[str(w)] = None
+            continue
+        m = max(ser[t] - ser[t + w] for t in range(n - w))
+        out[str(w)] = round(max(0, m) / wp * 100)
+    return out
+
+
+def _recuperacao(reps, cp, minimo_pct, zero_acima_cp_s):
+    """Esta' o W' a recuperar? O modelo, a FC e o que fizeste a seguir."""
+    fortes = [r for r in reps if r['pct_cp'] > 100]
+    com_rec = [r for r in fortes[:-1] if r.get('rec_pct') is not None]
+    out = {'n': len(com_rec), 'linhas': []}
+    if not com_rec:
+        return out
+    out['rec_pct_med'] = round(median(r['rec_pct'] for r in com_rec))
+    out['rec_s_med'] = round(median(r['rec_s'] for r in com_rec))
+    pcts = [r['rec_pct_cp'] for r in com_rec if r.get('rec_pct_cp') is not None]
+    out['rec_pct_cp_med'] = round(median(pcts)) if pcts else None
+    fcr = [r['fcr60'] for r in fortes if r.get('fcr60') is not None]
+    out['fcr60_med'] = round(median(fcr)) if fcr else None
+    L = out['linhas']
+    if out['rec_s_med'] < 30:
+        L.append({'nivel': 'info', 'texto': (
+            f'Descansos curtos (~{_mmss(out["rec_s_med"])}): o W′ quase não '
+            f'recupera entre blocos (~{out["rec_pct_med"]}% do que gastaste). '
+            'No intermitente é isso que se quer: o W′ desce aos poucos.')})
+    else:
+        L.append({'nivel': 'info', 'texto': (
+            f'Pelo modelo, cada descanso (~{_mmss(out["rec_s_med"])}'
+            + (f' a {out["rec_pct_cp_med"]}% do CP' if out['rec_pct_cp_med'] is not None else '')
+            + f') devolveu ~{out["rec_pct_med"]}% do W′ que tinhas gasto.')})
+    # FC: recupera menos nas ultimas repeticoes?
+    if len(fcr) >= 4:
+        a, b = _media(fcr[:2]), _media(fcr[-2:])
+        if a and b < a * 0.8:
+            L.append({'nivel': 'atencao', 'texto': (
+                f'A FC desceu {round(a)} bpm no 1.º minuto de descanso nas '
+                f'primeiras repetições e só {round(b)} bpm nas últimas: estás a '
+                'recuperar menos ao longo da sessão.')})
+        else:
+            L.append({'nivel': 'ok', 'texto': (
+                f'A FC desceu ~{out["fcr60_med"]} bpm no 1.º minuto de cada descanso '
+                'e manteve-se do início ao fim.')})
+    # o que fizeste a seguir confirma o modelo?
+    semelhantes = [r for r in fortes
+                   if abs(r['dur_s'] - median(x['dur_s'] for x in fortes)) <= 0.2 * median(x['dur_s'] for x in fortes) + 5]
+    lento = None
+    for i in range(1, len(semelhantes)):
+        r, ref = semelhantes[i], semelhantes[0]
+        if r['wp_ini_pct'] >= 90 and r['watts'] < ref['watts'] * 0.95:
+            lento = r
+            break
+    if zero_acima_cp_s and zero_acima_cp_s >= 30:
+        L.append({'nivel': 'atencao', 'texto': (
+            'O W′ chegou a 0 e continuaste acima do CP: recuperaste mais depressa '
+            'do que o modelo diz, ou o W′/CP estão baixos.')})
+    elif lento:
+        L.append({'nivel': 'atencao', 'texto': (
+            f'No bloco {lento["n"]} o modelo dizia que tinhas {lento["wp_ini_pct"]}% '
+            f'do W′, mas a potência caiu para {round(lento["watts"])} W '
+            f'({round((1 - lento["watts"] / semelhantes[0]["watts"]) * 100)}% abaixo do 1.º): '
+            'recuperaste menos do que o modelo prevê. Welburn: a recuperação '
+            'abranda depois de várias repetições.')})
+    elif len(semelhantes) >= 3:
+        L.append({'nivel': 'ok', 'texto': (
+            'Repetiste a mesma potência depois de cada descanso: a recuperação '
+            'real bate com a do modelo.')})
+    return out
+
+
+def _medidas(reps, cp, minimo_pct, kj_rel, fc_max, janelas):
+    """Numeros da sessao usados para comparar com o objetivo e gravar."""
+    fortes = [r for r in reps if r['pct_cp'] >= 88] or reps
+    m = {'minimo': minimo_pct, 'kj_rel': round(kj_rel, 2), 'n': len(fortes),
+         'gasto_30s': janelas.get('30'), 'gasto_10s': janelas.get('10')}
+    if not fortes:
+        return m
+    m['dur'] = median(r['dur_s'] for r in fortes)
+    m['pct'] = median(r['pct_cp'] for r in fortes)
+    m['pct_max'] = max(r['pct_cp'] for r in reps) if reps else None
+    m['taxa'] = median(r['taxa_pct_min'] for r in fortes)
+    m['gasto_rep'] = median(r['gasto_pct'] for r in fortes)
+    recs = [r['rec_s'] for r in fortes if r.get('rec_s')]
+    m['rec_rel'] = round(median(recs) / m['dur'], 1) if recs and m['dur'] else None
+    m['ini_min'] = min(r['wp_ini_pct'] for r in fortes)
+    if fc_max:
+        perto = [r for r in fortes if r['fc_max'] and r['fc_max'] >= fc_max - FC_PERTO_DA_MAX_BPM]
+        m['perto_frac'] = round(len(perto) / len(fortes), 2)
+    return m
+
+
+# O que cada tipo de treino pede. Para cada medida: (rotulo, min, max,
+# sentido). sentido +1: mais alto = mais forte; -1: mais alto = mais leve;
+# 0: formato da sessao (nem mais forte nem mais leve, so' diferente).
+ALVOS = {
+    'Recuperação': [('pct_max', 'potência máxima (% CP)', None, 75, 1),
+                    ('minimo', 'W′ mínimo (%)', 95, None, -1)],
+    'Resistência': [('kj_rel', 'acima do CP (× W′)', None, 0.3, 1),
+                    ('minimo', 'W′ mínimo (%)', 85, None, -1)],
+    'Resistência com picos': [('kj_rel', 'acima do CP (× W′)', 0.3, None, 1),
+                              ('minimo', 'W′ mínimo (%)', 30, None, -1)],
+    'Tempo': [('pct', 'potência dos blocos (% CP)', 75, 88, 1),
+              ('dur', 'duração dos blocos', 480, None, 0),
+              ('minimo', 'W′ mínimo (%)', 85, None, -1)],
+    'Limiar': [('pct', 'potência dos blocos (% CP)', 88, 100, 1),
+               ('dur', 'duração dos blocos', 240, None, 0),
+               ('minimo', 'W′ mínimo (%)', 60, None, -1)],
+    'Limiar alto': [('pct', 'potência dos blocos (% CP)', 100, 112, 1),
+                    ('minimo', 'W′ mínimo (%)', 40, 85, -1)],
+    'VO2max': [('dur', 'duração dos blocos', 210, 480, 0),
+               ('pct', 'potência dos blocos (% CP)', 103, 125, 1),
+               ('minimo', 'W′ mínimo (%)', None, 50, -1),
+               ('perto_frac', 'blocos com FC perto da máxima', 0.5, None, 1)],
+    'HIIT longo': [('dur', 'duração dos blocos', 120, 210, 0),
+                   ('pct', 'potência dos blocos (% CP)', 110, 150, 1),
+                   ('gasto_rep', 'W′ gasto por bloco (%)', 25, None, 1),
+                   ('minimo', 'W′ mínimo (%)', None, 40, -1)],
+    'HIIT': [('dur', 'duração dos blocos', 40, 120, 0),
+             ('pct', 'potência dos blocos (% CP)', 115, 170, 1),
+             ('gasto_rep', 'W′ gasto por bloco (%)', 15, None, 1),
+             ('minimo', 'W′ mínimo (%)', None, 50, -1)],
+    'Intermitente': [('dur', 'duração dos blocos', None, 60, 0),
+                     ('rec_rel', 'descanso / bloco', None, 1.5, 0),
+                     ('minimo', 'W′ mínimo (%)', None, 50, -1)],
+    'SIT': [('dur', 'duração dos blocos', None, 40, 0),
+            ('taxa', 'velocidade de gasto (% W′/min)', 30, None, 1),
+            ('ini_min', 'W′ no início de cada sprint (%)', 85, None, 0)],
+    'Máximo / teste': [('minimo', 'W′ mínimo (%)', None, 5, -1)],
+    'Técnica / cadência': [],
+}
+
+# RPE esperado (0-10) por tipo de treino
+RPE_ESPERADO = {
+    'Recuperação': (0, 2), 'Resistência': (1, 4), 'Resistência com picos': (3, 6),
+    'Tempo': (4, 6), 'Limiar': (5, 7), 'Limiar alto': (6, 8), 'VO2max': (7, 9),
+    'HIIT longo': (7, 9), 'HIIT': (7, 9), 'Intermitente': (7, 9), 'SIT': (7, 10),
+    'Máximo / teste': (9, 10),
+}
+
+
+def _fmt(chave, v):
+    if v is None:
+        return '—'
+    if chave == 'dur':
+        return _mmss(v)
+    if chave in ('kj_rel', 'rec_rel'):
+        return f'{v:.1f}'.replace('.', ',')
+    if chave == 'perto_frac':
+        return f'{round(v * 100)}%'
+    return str(round(v))
+
+
+def avaliar_intencao(classe, medidas, rpe=None):
+    """O que fizeste contra o que esse tipo de treino pede.
+
+    veredito: bate | acima (mais forte do que o objetivo) | abaixo (mais leve)
+    | diferente (o formato nao e' o desse treino).
+    """
+    linhas = []
+    forte = leve = formato = 0
+    for chave, rot, lo, hi, sentido in ALVOS.get(classe, []):
+        v = medidas.get(chave)
+        if v is None:
+            continue
+        if lo is not None and v < lo:
+            pos = 'baixo'
+        elif hi is not None and v > hi:
+            pos = 'alto'
+        else:
+            pos = 'ok'
+        alvo = (f'{_fmt(chave, lo)}–{_fmt(chave, hi)}' if lo is not None and hi is not None
+                else (f'≥ {_fmt(chave, lo)}' if lo is not None else f'≤ {_fmt(chave, hi)}'))
+        if pos == 'ok':
+            estado = 'ok'
+        elif sentido == 0:
+            estado, formato = 'diferente', formato + 1
+        elif (pos == 'alto') == (sentido > 0):
+            estado, forte = 'acima', forte + 1
+        else:
+            estado, leve = 'abaixo', leve + 1
+        linhas.append({'medida': rot, 'valor': _fmt(chave, v), 'alvo': alvo,
+                       'estado': estado})
+    if formato:
+        veredito = 'diferente'
+    elif forte and not leve:
+        veredito = 'acima'
+    elif leve and not forte:
+        veredito = 'abaixo'
+    elif forte and leve:
+        veredito = 'diferente'
+    else:
+        veredito = 'bate'
+    rpe_out = None
+    if rpe is not None and classe in RPE_ESPERADO:
+        lo, hi = RPE_ESPERADO[classe]
+        rpe_out = {'rpe': rpe, 'alvo': f'{lo}–{hi}',
+                   'estado': 'abaixo' if rpe < lo else ('acima' if rpe > hi else 'ok')}
+    return {'veredito': veredito, 'linhas': linhas, 'rpe': rpe_out}
 
 
 def _ler_rpe(rpe, sensacao, minimo_pct, kj_rel, perto_max_s, classe, fc_max, fc_top):

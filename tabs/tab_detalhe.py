@@ -193,6 +193,100 @@ def api_debug_athlete():
     return jsonify(out)
 
 
+def _atividade_e_streams(activity_id):
+    """(act, modalidade, streams {tipo: dados}, achar(nomes), erro)."""
+    act, err = icu_get(f"/activity/{activity_id}")
+    if err:
+        return None, None, {}, None, err
+    mod = norm_tipo(act.get('type'))
+    raw, err2 = icu_get(f"/activity/{activity_id}/streams")
+    if err2:
+        return act, mod, {}, None, err2
+    lista = raw
+    if isinstance(lista, dict):
+        lista = lista.get('streams') or lista.get('content') or []
+    streams = {}
+    for st in (lista or []):
+        if isinstance(st, dict) and (st.get('type') or st.get('name')):
+            streams[st.get('type') or st.get('name')] = st.get('data') or []
+
+    def _achar(nomes):
+        norm = lambda x: ''.join(c for c in str(x).lower() if c.isalnum())
+        alvos = [norm(a) for a in nomes]
+        for k in streams:
+            if norm(k) in alvos:
+                return k
+        for k in streams:
+            if any(a and a in norm(k) for a in alvos):
+                return k
+        return None
+    return act, mod, streams, _achar, None
+
+
+MODALIDADES_W = ('Bike', 'Row', 'Ski', 'Run')
+
+
+def api_historico_preencher():
+    """Grava no historico do W' as sessoes dos ultimos `dias` que ainda la'
+    nao estao, `n` de cada vez (o cliente repete ate' faltam = 0).
+
+    Usa o CP e o W' de hoje: por isso so' vai ate' 90 dias atras por defeito.
+    """
+    import os as _o, sys as _s
+    from datetime import date as _d, timedelta as _td
+    _s.path.insert(0, _o.path.join(_o.path.dirname(_o.path.abspath(__file__)), '..', 'utils'))
+    import balance as _bal
+    import historico_treino as _ht
+    import drive_db_perfil as ddp
+    n = max(1, min(5, int(request.args.get('n', 3))))
+    dias = max(7, min(365, int(request.args.get('dias', 90))))
+    desde = (_d.today() - _td(days=dias)).isoformat()
+    ativ = [a for a in (db.load_activities(desde) or [])
+            if norm_tipo(a.get('type')) in MODALIDADES_W
+            and str(a.get('date') or a.get('start_date_local') or '')[:10] >= desde]
+    cn = ddp.get_conn()
+    _ht.criar_tabelas(cn)
+    feitas_antes = {r[0] for r in cn.execute('SELECT activity_id FROM wprime_sessao')}
+    cn.close()
+    pendentes = [a for a in ativ if str(a.get('id')) not in feitas_antes]
+    # das mais antigas para as mais recentes: o resumo de cada uma ve as anteriores
+    pendentes.sort(key=lambda a: str(a.get('date') or a.get('start_date_local') or ''))
+    feitas, falhas = [], []
+    for a in pendentes[:n]:
+        aid = str(a.get('id'))
+        try:
+            act, mod, streams, achar, err = _atividade_e_streams(aid)
+            kw = achar(['watts', 'power']) if achar else None
+            cp, wp = _cp_wp_da_modalidade(mod)
+            if err or not kw or not cp or not wp:
+                # sem potencia: grava so' a marca para nao tentar outra vez
+                cn = ddp.get_conn()
+                _ht.criar_tabelas(cn)
+                cn.execute('INSERT OR IGNORE INTO wprime_sessao (activity_id, data, '
+                           'modalidade, classe_auto) VALUES (?, ?, ?, ?)',
+                           (aid, str(a.get('date') or '')[:19], mod, None))
+                cn.commit()
+                cn.close()
+                falhas.append({'id': aid, 'motivo': err or 'sem potência ou CP'})
+                continue
+            tempo = streams.get('time') or list(range(len(streams[kw])))
+            wres = _bal.wprime_balance(tempo, streams[kw], cp, wp)
+            if not wres.get('ok'):
+                falhas.append({'id': aid, 'motivo': wres.get('motivo') or 'W′ falhou'})
+                continue
+            res = _classe_da_sessao(aid, act, mod, streams, kw, achar(['heartrate']),
+                                    wres, cp, wp, upload=False)
+            feitas.append({'id': aid, 'data': act.get('start_date_local'),
+                           'modalidade': mod, 'classe': res.get('classe')})
+        except Exception as e:
+            falhas.append({'id': aid, 'motivo': f'{type(e).__name__}: {e}'})
+    if feitas or falhas:
+        ddp.upload()
+    return jsonify({'status': 'ok', 'feitas': feitas, 'falhas': falhas,
+                    'faltam': max(0, len(pendentes) - len(feitas) - len(falhas)),
+                    'total': len(ativ)})
+
+
 def api_reservas(activity_id):
     """W' e M' balance de uma actividade.
 
@@ -216,32 +310,9 @@ def api_reservas(activity_id):
         return jsonify({'status': 'erro',
                         'mensagem': 'utils/balance.py não encontrado'}), 200
 
-    act, err = icu_get(f"/activity/{activity_id}")
+    act, mod, streams, _achar, err = _atividade_e_streams(activity_id)
     if err:
         return jsonify({'status': 'erro', 'mensagem': err}), 200
-    mod = norm_tipo(act.get('type'))
-
-    raw, err2 = icu_get(f"/activity/{activity_id}/streams")
-    if err2:
-        return jsonify({'status': 'erro', 'mensagem': err2}), 200
-    lista = raw
-    if isinstance(lista, dict):
-        lista = lista.get('streams') or lista.get('content') or []
-    streams = {}
-    for st in (lista or []):
-        if isinstance(st, dict) and (st.get('type') or st.get('name')):
-            streams[st.get('type') or st.get('name')] = st.get('data') or []
-
-    def _achar(nomes):
-        norm = lambda x: ''.join(c for c in str(x).lower() if c.isalnum())
-        alvos = [norm(a) for a in nomes]
-        for k in streams:
-            if norm(k) in alvos:
-                return k
-        for k in streams:
-            if any(a and a in norm(k) for a in alvos):
-                return k
-        return None
 
     kw = _achar(['watts', 'power'])
     ks = _achar(['smo2'])
@@ -353,14 +424,18 @@ def _tabela_classe(cn):
         classe        TEXT NOT NULL,
         classe_auto   TEXT,
         data_registo  TEXT)""")
-    # 'À volta do CP' passou a chamar-se 'Limiar alto'
-    cn.execute("UPDATE classe_treino SET classe = 'Limiar alto' "
-               "WHERE classe = 'À volta do CP'")
-    cn.execute("UPDATE classe_treino SET classe_auto = 'Limiar alto' "
-               "WHERE classe_auto = 'À volta do CP'")
+    # nomes antigos -> novos ('À volta do CP' -> 'Limiar alto',
+    # 'Sprints / anaeróbio' -> 'SIT', 'VO2max intermitente' -> 'Intermitente')
+    for velho, novo in (('À volta do CP', 'Limiar alto'),
+                        ('Sprints / anaeróbio', 'SIT'),
+                        ('VO2max intermitente', 'Intermitente')):
+        for col in ('classe', 'classe_auto'):
+            cn.execute(f'UPDATE classe_treino SET {col} = ? WHERE {col} = ?',
+                       (novo, velho))
 
 
-def _classe_da_sessao(activity_id, act, mod, streams, kw, kh, wres, cp, wp):
+def _classe_da_sessao(activity_id, act, mod, streams, kw, kh, wres, cp, wp,
+                      upload=True):
     """Tipo de treino pelo W', sem o aquecimento padrao, com o RPE."""
     try:
         import classe_treino as _ct
@@ -380,9 +455,38 @@ def _classe_da_sessao(activity_id, act, mod, streams, kw, kh, wres, cp, wp):
         res['classes'] = list(_ct.CLASSES)
         res['modalidade'] = mod
         res['data'] = data
+        if res.get('ok'):
+            res['historico'] = _gravar_historico(activity_id, act, mod, data, cp, wp,
+                                                 res, upload=upload)
         return res
     except Exception as e:
         return {'ok': False, 'motivo': f'{type(e).__name__}: {e}'}
+
+
+def _gravar_historico(activity_id, act, mod, data, cp, wp, res, upload=True):
+    """Grava a sessao no historico do W' e devolve o resumo das anteriores.
+
+    Sem classe escolhida = a automatica estava certa. So' envia a base de
+    dados para o Drive quando alguma coisa mudou.
+    """
+    try:
+        import historico_treino as _ht
+        import drive_db_perfil as ddp
+        info = _CACHE_CP.get(mod + '__info') or {}
+        esc = (res.get('gravada') or {}).get('classe')
+        sessao, reps = _ht.linha_sessao(
+            activity_id, data, mod, cp, wp, info.get('modelo'), res,
+            fc_max_atleta=act.get('athlete_max_hr'), classe_escolhida=esc)
+        cn = ddp.get_conn()
+        mudou = _ht.gravar(cn, sessao, reps)
+        resumo = _ht.resumo(cn, mod, esc or res.get('classe'), data or '', sessao)
+        cn.close()
+        if mudou and upload:
+            ddp.upload()
+        resumo['gravado'] = True
+        return resumo
+    except Exception as e:
+        return {'gravado': False, 'motivo': f'{type(e).__name__}: {e}', 'linhas': []}
 
 
 def api_classe_gravar(activity_id):
@@ -417,6 +521,12 @@ def api_classe_gravar(activity_id):
             cn.execute('DELETE FROM classe_treino WHERE activity_id = ?',
                        (str(activity_id),))
         cn.commit()
+        try:
+            import historico_treino as _ht
+            _ht.marcar_escolha(cn, activity_id, classe or None,
+                               corpo.get('veredito'))
+        except Exception:
+            pass
         cn.close()
         ok_up, det = ddp.upload()
         return jsonify({'status': 'ok' if ok_up else 'gravado_sem_upload',
@@ -554,6 +664,17 @@ table.dfa-iv th{text-transform:none;letter-spacing:0}
 .wcls-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:10px 24px;border-top:1px solid #30363d;padding-top:10px}
 .wcls-grid h3{margin:0 0 6px;font-size:14px}.wcls-grid p{font-size:14px;color:#c9d1d9}
 .wcls-grid p.abaixo,.wcls-grid p.acima{color:#F0B37E}
+.wcls-duo{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:12px 28px}
+.wcls-obj{border-left:1px solid #30363d;padding-left:20px}@media (max-width:720px){.wcls-obj{border-left:0;padding-left:0;border-top:1px solid #30363d;padding-top:10px}}
+.wcls-obj .wcls-esc{border-top:0;padding-top:0;margin-top:6px}
+.wassin{margin:8px 0 0;font-size:13px;color:#8b949e}.wassin b{color:#c9d1d9;font-weight:600}
+.wver{display:inline-block;margin:10px 0 6px;font-size:14px;font-weight:600;border-radius:6px;padding:3px 10px;border:1px solid #30363d}
+.wver.bate{color:#3fb950;border-color:#23432c}.wver.acima{color:#F0883E;border-color:#5a3a1f}.wver.abaixo{color:#5DADE2;border-color:#2b4a63}.wver.diferente{color:#E3B341;border-color:#5a4b1f}
+.wint{width:100%;border-collapse:collapse;font-size:13px}.wint td{padding:3px 6px 3px 0;border-top:1px solid #21262d;color:#c9d1d9}.wint td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.wint td.e{white-space:nowrap}.wint .ok{color:#3fb950}.wint .acima{color:#F0883E}.wint .abaixo{color:#5DADE2}.wint .diferente{color:#E3B341}
+.wjan{display:grid;gap:6px}.wjan div{display:grid;grid-template-columns:44px 1fr 40px;gap:8px;align-items:center;font-size:13px;color:#8b949e}
+.wjan i{display:block;height:10px;border-radius:3px;background:#F0883E}.wjan span.b{background:#21262d;border-radius:3px;display:block}.wjan em{font-style:normal;color:#c9d1d9;text-align:right;font-variant-numeric:tabular-nums}
+.wcls-hist{border-top:1px solid #30363d;padding-top:10px;margin-top:10px}.wcls-hist h3{margin:0 0 6px;font-size:14px}
 .wcls-esc{display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center;border-top:1px solid #30363d;padding-top:12px;margin-top:10px}
 .wcls-esc label{font-size:14px;color:#8b949e}
 .wcls-esc select,.wcls-esc button{font:inherit;font-size:16px;min-height:40px;border-radius:6px;border:1px solid #30363d;background:#161b22;color:#e6edf3;padding:0 10px;max-width:100%}
@@ -737,23 +858,36 @@ details.mais{margin:-8px 0 20px}
 <p class="sub" style="margin:-6px 0 6px">Quanto do W&prime; gastaste acima do CP e quanto recuperaste. Modelo diferencial de Skiba (&tau; = W&prime; &divide; dist&acirc;ncia abaixo do CP).</p>
 <p class="wfonte" id="wFonte"></p>
 <div class="wcls" id="wClasse" style="display:none">
- <div class="wcls-top"><div><div class="wcls-lab">Tipo de treino <span class="sub">(sem o aquecimento padrão)</span></div>
-  <div class="wcls-nome"><span id="wcNome"></span><span class="wtag" id="wcTag"></span></div>
-  <p class="sub" id="wcSeg" style="margin:2px 0 0"></p></div></div>
- <ul class="wporque" id="wcPorque"></ul>
+ <div class="wcls-duo">
+  <div class="wcls-id"><div class="wcls-lab">Identificado pelo W′ <span class="sub">(sem o aquecimento padrão)</span></div>
+   <div class="wcls-nome"><span id="wcNome"></span><span class="wtag" id="wcTag"></span></div>
+   <p class="sub" id="wcSeg" style="margin:2px 0 0"></p>
+   <p class="wassin" id="wcAssin"></p>
+   <ul class="wporque" id="wcPorque"></ul></div>
+  <div class="wcls-obj"><div class="wcls-lab"><label for="wcSel">O teu objetivo</label></div>
+   <div class="wcls-esc"><select id="wcSel"></select><button type="button" id="wcGrav">Gravar</button><span class="sub" id="wcOk" role="status"></span></div>
+   <p class="sub" style="margin:4px 0 0">Em branco = o identificado está certo. Escolhe outro se querias fazer outro tipo de treino.</p>
+   <div id="wcInt"></div></div>
+ </div>
  <div class="wcls-grid">
   <div><h3>O que sentiste vs. o que fizeste</h3><p id="wcRpe" style="margin:0"></p></div>
   <div><h3>Correu tudo bem?</h3><ul class="wsinais" id="wcSinais"></ul></div>
+  <div><h3>O W′ está a recuperar?</h3><ul class="wsinais" id="wcRec"></ul></div>
+  <div><h3>Quão depressa gastaste o W′</h3><div class="wjan" id="wcJan"></div>
+   <p class="sub" style="margin:6px 0 0">O máximo de W′ gasto em cada janela. SIT esvazia-o em segundos; VO2max gasta-o devagar e aguenta.</p></div>
  </div>
- <div class="wcls-esc"><label for="wcSel">Não é este o tipo?</label>
-  <select id="wcSel"></select><button type="button" id="wcGrav">Gravar</button><span class="sub" id="wcOk" role="status"></span></div>
+ <div class="wcls-hist"><h3>Ao longo do tempo <span class="sub" id="wcHistN"></span></h3>
+  <ul class="wsinais" id="wcHist"></ul>
+  <div class="wrap" id="wcHistTabW" style="display:none"><table class="wtab"><thead><tr><th>Data</th><th class="num">Blocos</th><th class="num">W′ mín.</th><th class="num">Gasto 30 s</th><th class="num">Recuperou</th><th class="num">FC −60 s</th><th class="num">RPE</th></tr></thead><tbody id="wcHistTab"></tbody></table></div>
+  <div class="wcls-esc"><button type="button" id="wcPre">Gravar sessões antigas (90 dias)</button><span class="sub" id="wcPreOk" role="status"></span></div>
+ </div>
 </div>
 <div class="wk" id="wKpis"></div>
 <div class="chartbox wgraf"><div class="wtip" id="wTip"></div><svg id="wGraf" height="300" role="img" aria-label="Pot&ecirc;ncia e W&prime; restante ao longo da sess&atilde;o" style="display:block;width:100%"></svg>
 <div class="wleg"><span><i style="background:#3b4450"></i>pot&ecirc;ncia</span><span><i style="background:#F0883E"></i>acima do CP</span><span><i style="background:#E3B341"></i>W&prime; restante</span><span><i style="background:rgba(227,179,65,.25)"></i>CP &plusmn; 5 W</span><span><i style="background:#1f2937"></i>repeti&ccedil;&otilde;es</span></div></div>
 <p class="sub" id="wSens"></p>
 <h3>Repeti&ccedil;&atilde;o a repeti&ccedil;&atilde;o</h3>
-<div class="wrap"><table class="wtab"><thead><tr><th>Rep.</th><th class="num">Dura&ccedil;&atilde;o</th><th class="num">Pot&ecirc;ncia</th><th class="num">vs CP</th><th>W&prime; no fim</th><th class="num">Gasto</th><th class="num">Recupera&ccedil;&atilde;o a seguir</th><th class="num">Recuperou</th></tr></thead><tbody id="wReps"></tbody></table></div>
+<div class="wrap"><table class="wtab"><thead><tr><th>Rep.</th><th class="num">Dura&ccedil;&atilde;o</th><th class="num">Pot&ecirc;ncia</th><th class="num">vs CP</th><th>W&prime; no fim</th><th class="num">Gasto</th><th class="num">Velocidade</th><th class="num">Recupera&ccedil;&atilde;o a seguir</th><th class="num">Recuperou</th><th class="num">FC &minus;60 s</th></tr></thead><tbody id="wReps"></tbody></table></div>
 <div class="wok" id="wPrev" style="display:none"></div>
 <h3>O CP e o W&prime; est&atilde;o certos?</h3>
 <p class="sub" style="margin:0 0 4px">A mesma sess&atilde;o com o CP e o W&prime; de cada fonte.</p>
@@ -1463,29 +1597,71 @@ function desenharClasse(c,a){
  if(!c||!c.ok){box.style.display='none';return;}
  box.style.display='';
  const esc=s=>String(s).replace(/[&<>"]/g,x=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[x]));
+ const VER={bate:'Bate certo com o objetivo',acima:'Mais forte do que o objetivo',abaixo:'Mais leve do que o objetivo',diferente:'Formato diferente do objetivo'};
+ const EST={ok:'✓ dentro',acima:'▲ mais forte',abaixo:'▼ mais leve',diferente:'◆ diferente'};
+ const m=c.medidas||{};
+ const nf=x=>String(x).replace('.',',');
+ document.getElementById('wcAssin').innerHTML=m.dur?('Blocos de <b>~'+wMmss(m.dur)+'</b> a <b>'+Math.round(m.pct)+'% do CP</b>'
+  +(m.taxa?' · gastam <b>'+nf(Math.round(m.taxa))+'% do W′ por minuto</b>':'')
+  +(m.gasto_rep?' · <b>'+Math.round(m.gasto_rep)+'%</b> do W′ por bloco':'')):'';
+ function intencao(k){
+  const el=document.getElementById('wcInt'),it=(c.intencao||{})[k];
+  if(!it){el.innerHTML='';return;}
+  const rp=it.rpe;
+  el.innerHTML='<span class="wver '+it.veredito+'">'+(k===c.classe&&it.veredito==='bate'?'O identificado bate com '+esc(k):VER[it.veredito]+' ('+esc(k)+')')+'</span>'
+   +((it.linhas||[]).length||rp?'<table class="wint"><tbody>'
+   +(it.linhas||[]).map(l=>'<tr><td>'+esc(l.medida)+'</td><td class="num">'+esc(l.valor)+'</td><td class="num sub">alvo '+esc(l.alvo)+'</td><td class="e '+l.estado+'">'+EST[l.estado]+'</td></tr>').join('')
+   +(rp?'<tr><td>RPE que marcaste</td><td class="num">'+rp.rpe+'</td><td class="num sub">alvo '+rp.alvo+'</td><td class="e '+rp.estado+'">'
+     +({ok:'✓ dentro',abaixo:'▼ sentiste mais leve',acima:'▲ sentiste mais duro'})[rp.estado]+'</td></tr>':'')
+   +'</tbody></table>':'<p class="sub">Sem critério de W′ para este tipo.</p>');
+ }
  function mostra(grav){
-  const nome=grav&&grav.classe?grav.classe:c.classe;
+  const nome=c.classe;
   document.getElementById('wcNome').textContent=nome;
   const tag=document.getElementById('wcTag');
-  tag.textContent=grav&&grav.classe?'a tua escolha · automático era '+c.classe:'automático, pelo W′';
-  tag.className='wtag'+(grav&&grav.classe?' tua':'');
-  document.getElementById('wcSeg').textContent=(!(grav&&grav.classe)&&c.segunda)?'Também podia ser: '+c.segunda:'';
+  tag.textContent='automático';tag.className='wtag';
+  document.getElementById('wcSeg').textContent=c.segunda?'Também podia ser: '+c.segunda:'';
   const sel=document.getElementById('wcSel');
-  sel.innerHTML='<option value="">Automático ('+esc(c.classe)+')</option>'+(c.classes||[]).map(k=>'<option'+(grav&&grav.classe===k?' selected':'')+'>'+esc(k)+'</option>').join('');
+  sel.innerHTML='<option value="">= '+esc(c.classe)+' (o identificado)</option>'+(c.classes||[]).filter(k=>k!==c.classe).map(k=>'<option'+(grav&&grav.classe===k?' selected':'')+'>'+esc(k)+'</option>').join('');
+  intencao((grav&&grav.classe)||c.classe);
  }
  mostra(c.gravada);
+ document.getElementById('wcSel').onchange=function(){intencao(this.value||c.classe);document.getElementById('wcOk').textContent=this.value?'Ainda não gravado.':'';};
  document.getElementById('wcPorque').innerHTML=(c.motivos||[]).map(m=>'<li>'+esc(m)+'</li>').join('')
   +((c.aquecimento||[]).length?'<li style="color:#8b949e">Aquecimento padrão fora da classe: '+c.aquecimento.map(x=>x.alvo+' W').join(' · ')+'</li>':'')
   +(c.notas_intervalos||[]).map(m=>'<li style="color:#8b949e">'+esc(m)+'</li>').join('');
  const rp=document.getElementById('wcRpe');rp.textContent=(c.rpe||{}).texto||'';rp.className=(c.rpe||{}).estado||'';
- document.getElementById('wcSinais').innerHTML=(c.sinais||[]).map(s=>'<li class="'+s.nivel+'">'+esc(s.texto)+'</li>').join('');
+ const li=xs=>(xs||[]).map(s=>'<li class="'+s.nivel+'">'+esc(s.texto)+'</li>').join('');
+ document.getElementById('wcSinais').innerHTML=li(c.sinais);
+ const rc=c.recuperacao||{};
+ document.getElementById('wcRec').innerHTML=(rc.linhas||[]).length?li(rc.linhas):'<li class="info">Sem descansos entre blocos acima do CP nesta sessão.</li>';
+ const J=c.gasto_janelas||{};
+ document.getElementById('wcJan').innerHTML=[['10','10 s'],['30','30 s'],['60','1 min'],['180','3 min']].map(([k,t])=>{const v=J[k];
+  return '<div><span>'+t+'</span><span class="b"><i style="width:'+Math.min(100,v||0)+'%"></i></span><em>'+(v==null?'—':v+'%')+'</em></div>';}).join('');
+ const H=c.historico||{};
+ document.getElementById('wcHistN').textContent=H.n_total!=null?'('+H.n_total+' sessões de '+(c.modalidade||'')+' gravadas nos últimos 120 dias)':'';
+ document.getElementById('wcHist').innerHTML=(H.linhas||[]).length?li(H.linhas):'<li class="info">'+(H.gravado===false?'O histórico não gravou: '+esc(H.motivo||''):'Ainda sem sessões anteriores gravadas. Cada sessão que abres fica gravada; usa o botão para gravar as dos últimos 90 dias.')+'</li>';
+ const T=H.mesma_classe||[];
+ document.getElementById('wcHistTabW').style.display=T.length?'':'none';
+ document.getElementById('wcHistTab').innerHTML=T.slice().reverse().map(s=>'<tr><td>'+String(s.data||'').slice(0,10)+'</td><td class="num">'+(s.dur_med_s?'~'+wMmss(s.dur_med_s)+' a '+Math.round(s.pct_cp_med)+'%':'—')+'</td><td class="num">'+(s.minimo_pct!=null?Math.round(s.minimo_pct)+'%':'—')+'</td><td class="num">'+(s.gasto_30s!=null?s.gasto_30s+'%':'—')+'</td><td class="num">'+(s.rec_pct_med!=null?s.rec_pct_med+'%':'—')+'</td><td class="num">'+(s.fcr60_med!=null?s.fcr60_med+' bpm':'—')+'</td><td class="num">'+(s.rpe!=null?s.rpe:'—')+'</td></tr>').join('');
+ document.getElementById('wcPre').onclick=async function(){
+  const ok=document.getElementById('wcPreOk'),bt=this;bt.disabled=true;let tot=0;
+  try{for(let i=0;i<80;i++){ok.textContent='A gravar… '+tot+' feitas';
+    const j=await (await fetch('/api/wprime/historico/preencher?n=3&dias=90')).json();
+    if(j.status!=='ok'){ok.textContent='Parou: '+(j.mensagem||'erro');break;}
+    tot+=(j.feitas||[]).length;
+    if(!j.faltam){ok.textContent='Feito: '+tot+' sessões gravadas. Recarrega a página para ver o histórico.';break;}}}
+  catch(e){ok.textContent='Parou: '+e;}
+  bt.disabled=false;
+ };
  document.getElementById('wcGrav').onclick=async function(){
   const ok=document.getElementById('wcOk'),v=document.getElementById('wcSel').value;ok.textContent='A gravar…';
+  const ver=((c.intencao||{})[v||c.classe]||{}).veredito||null;
   try{const rr=await fetch('/api/activity/'+AID+'/classe',{method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({classe:v,classe_auto:c.classe,modalidade:c.modalidade||(a&&a.type),data:c.data||(a&&a.start_date_local)})});
+    body:JSON.stringify({classe:v,classe_auto:c.classe,veredito:ver,modalidade:c.modalidade||(a&&a.type),data:c.data||(a&&a.start_date_local)})});
    const j=await rr.json();
    if(j.status==='ok'||j.status==='gravado_sem_upload'){c.gravada=v?{classe:v}:null;mostra(c.gravada);
-    ok.textContent=v?'Gravado.':'Voltou à automática.';}
+    ok.textContent=v?'Gravado: o objetivo era '+v+'.':'Gravado: o identificado está certo.';}
    else ok.textContent='Não gravou: '+(j.mensagem||rr.status);}
   catch(e){ok.textContent='Não gravou: '+e;}
  };
@@ -1594,14 +1770,17 @@ function desenharWprime(r,a,d,ci){
   const rec=ivs[i+1]&&ivs[i+1].type==='RECOVERY'?ivs[i+1]:null;
   const got=rec?ser[Math.min(n-1,rec.end_index)]-ser[Math.min(n-1,rec.start_index)]:null;
   rows.push({k:aq?'aquec.':k,aq,v,b1,gasto:Math.max(0,b0-mn),rec,got});});
+ const fcr={};((r.classe&&r.classe.reps)||[]).forEach(x=>{if(x.fcr60!=null)fcr[x.ini_s]=x.fcr60;});
  document.getElementById('wReps').innerHTML=rows.map(o=>{const v=o.v,dd=v.average_watts-cp,fim=o.b1/wp*100;
   return '<tr'+(o.aq?' style="color:#8b949e"':'')+'><td>'+o.k+'</td><td class="num">'+wMmss(v.elapsed_time||v.moving_time||0)+'</td><td class="num">'+v.average_watts+' W</td>'
   +'<td class="num" style="color:'+(dd>0?'#F0883E':'#8b949e')+'">'+(dd>0?'+':'')+Math.round(dd)+' W</td>'
   +'<td><span class="wbar" style="width:'+(fim*0.8).toFixed(0)+'px"></span>'+Math.round(fim)+'%</td>'
   +'<td class="num">'+(o.gasto>50?wKj(o.gasto)+' kJ':'—')+'</td>'
+  +'<td class="num">'+(dd>0?Math.round(dd*60/wp*100)+'%/min':'—')+'</td>'
   +'<td class="num">'+(o.rec?wMmss(o.rec.elapsed_time||0)+(o.rec.average_watts!=null?' a '+o.rec.average_watts+' W':''):'—')+'</td>'
-  +'<td class="num">'+(o.gasto>50&&o.got!=null?Math.round(o.got/o.gasto*100)+'% do gasto':'—')+'</td></tr>';}).join('')
-  ||'<tr><td colspan="8" class="sub">Sem intervalos de trabalho nesta atividade.</td></tr>';
+  +'<td class="num">'+(o.gasto>50&&o.got!=null?Math.round(o.got/o.gasto*100)+'% do gasto':'—')+'</td>'
+  +'<td class="num">'+(fcr[v.start_index]!=null?fcr[v.start_index]+' bpm':'—')+'</td></tr>';}).join('')
+  ||'<tr><td colspan="10" class="sub">Sem intervalos de trabalho nesta atividade.</td></tr>';
  const hot=rows.filter(o=>!o.aq&&o.gasto>50&&o.got!=null),pv=document.getElementById('wPrev');
  if(hot.length){const g=hot.reduce((s,o)=>s+o.gasto,0)/hot.length,rc=hot.reduce((s,o)=>s+o.got,0)/hot.length,net=g-rc,left=ser[n-1];
   const mais=net>0?Math.floor(left/net):null;

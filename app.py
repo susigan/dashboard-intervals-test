@@ -685,6 +685,11 @@ def api_activity_reservas(activity_id):
     return tab_detalhe.api_reservas(activity_id)
 
 
+@app.route('/api/activity/<activity_id>/classe', methods=['POST'])
+def api_activity_classe(activity_id):
+    return tab_detalhe.api_classe_gravar(activity_id)
+
+
 # ── Debug e servico ───────────────────────────────────────────────────────
 
 @app.route('/api/activity/<activity_id>/debug')

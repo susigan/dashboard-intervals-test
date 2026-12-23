@@ -1,6 +1,6 @@
 """Pagina de detalhe de uma atividade — streams, NIRS, curvas e custom fields."""
 
-from flask import jsonify
+from flask import jsonify, request
 import db
 from api_client import (icu_get, norm_tipo, num, kj_da_atividade,
                         kj_do_stream, parse_streams)
@@ -263,6 +263,9 @@ def api_reservas(activity_id):
                      act.get('icu_ftp'), act.get('icu_w_prime')),
                     ('Intervals.icu: modelo de potência da atividade',
                      act.get('icu_pm_cp'), act.get('icu_pm_w_prime'))])
+            reservas['wprime']['classe'] = _classe_da_sessao(
+                activity_id, act, mod, streams, kw, _achar(['heartrate']),
+                reservas['wprime'], cp, wp)
     elif kw:
         reservas['wprime'] = {
             'ok': False,
@@ -308,6 +311,114 @@ def api_reservas(activity_id):
 _CACHE_CP = {}
 _CACHE_CP_VALIDADE_S = 300
 _CACHE_CER = {}
+
+
+def _historico_aquecimento(mod, activity_id, data):
+    """{watts_alvo: [FC media do degrau, ...]} das sessoes anteriores."""
+    try:
+        import aquecimento_db as aq_db
+        hist = {}
+        for b in aq_db.listar_blocos(mod) or []:
+            b = dict(b)
+            if b.get('activity_id') == activity_id:
+                continue
+            if data and str(b.get('data') or '') >= str(data)[:10]:
+                continue
+            if b.get('hr_avg'):
+                hist.setdefault(b.get('watts_alvo'), []).append(b['hr_avg'])
+        return hist
+    except Exception:
+        return {}
+
+
+def _classe_gravada(activity_id):
+    """Classe que o atleta escolheu para esta atividade, ou None."""
+    try:
+        import drive_db_perfil as ddp
+        cn = ddp.get_conn()
+        _tabela_classe(cn)
+        r = cn.execute('SELECT classe, data_registo FROM classe_treino '
+                       'WHERE activity_id = ?', (str(activity_id),)).fetchone()
+        cn.close()
+        return {'classe': r[0], 'data_registo': r[1]} if r else None
+    except Exception:
+        return None
+
+
+def _tabela_classe(cn):
+    cn.execute("""CREATE TABLE IF NOT EXISTS classe_treino (
+        activity_id   TEXT PRIMARY KEY,
+        modalidade    TEXT,
+        data          TEXT,
+        classe        TEXT NOT NULL,
+        classe_auto   TEXT,
+        data_registo  TEXT)""")
+
+
+def _classe_da_sessao(activity_id, act, mod, streams, kw, kh, wres, cp, wp):
+    """Tipo de treino pelo W', sem o aquecimento padrao, com o RPE."""
+    try:
+        import classe_treino as _ct
+        raw, _e = icu_get(f"/activity/{activity_id}/intervals")
+        ivs = (raw or {}).get('icu_intervals', []) if isinstance(raw, dict) else (raw or [])
+        data = act.get('start_date_local')
+        res = _ct.analisar(
+            streams.get(kw) or [], streams.get(kh) or [] if kh else [], ivs,
+            wres.get('serie') or [], cp, wp, mod,
+            fc_max=act.get('athlete_max_hr'),
+            rpe=act.get('icu_rpe') or act.get('perceived_exertion'),
+            sensacao=act.get('feel'),
+            kj_acima_cp=wres.get('kj_acima_cp'),
+            zero_acima_cp_s=wres.get('zero_acima_cp_s') or 0,
+            historico_aquecimento=_historico_aquecimento(mod, activity_id, data))
+        res['gravada'] = _classe_gravada(activity_id)
+        res['classes'] = list(_ct.CLASSES)
+        res['modalidade'] = mod
+        res['data'] = data
+        return res
+    except Exception as e:
+        return {'ok': False, 'motivo': f'{type(e).__name__}: {e}'}
+
+
+def api_classe_gravar(activity_id):
+    """POST {classe, classe_auto}: grava a classe escolhida pelo atleta.
+    classe vazia apaga a escolha e volta a' automatica."""
+    from datetime import datetime as _dt
+    try:
+        import classe_treino as _ct
+    except ImportError:
+        import os as _o, sys as _s
+        _s.path.insert(0, _o.path.join(_o.path.dirname(_o.path.abspath(__file__)), '..', 'utils'))
+        import classe_treino as _ct
+    corpo = request.get_json(force=True, silent=True) or {}
+    classe = (corpo.get('classe') or '').strip()
+    if classe and classe not in _ct.CLASSES:
+        return jsonify({'status': 'erro', 'mensagem': 'classe desconhecida'}), 400
+    try:
+        import drive_db_perfil as ddp
+        cn = ddp.get_conn()
+        _tabela_classe(cn)
+        if classe:
+            cn.execute("""INSERT INTO classe_treino
+                (activity_id, modalidade, data, classe, classe_auto, data_registo)
+                VALUES (?, ?, ?, ?, ?, ?)
+                ON CONFLICT(activity_id) DO UPDATE SET classe = excluded.classe,
+                  classe_auto = excluded.classe_auto,
+                  data_registo = excluded.data_registo""",
+                (str(activity_id), corpo.get('modalidade'), corpo.get('data'),
+                 classe, corpo.get('classe_auto'),
+                 _dt.now().isoformat(timespec='seconds')))
+        else:
+            cn.execute('DELETE FROM classe_treino WHERE activity_id = ?',
+                       (str(activity_id),))
+        cn.commit()
+        cn.close()
+        ok_up, det = ddp.upload()
+        return jsonify({'status': 'ok' if ok_up else 'gravado_sem_upload',
+                        'classe': classe or None,
+                        'upload_detalhe': None if ok_up else det})
+    except Exception as e:
+        return jsonify({'status': 'erro', 'mensagem': f'{type(e).__name__}: {e}'}), 500
 
 
 def _cer_da_modalidade(mod):
@@ -426,6 +537,22 @@ table.dfa-iv th{text-transform:none;letter-spacing:0}
 .wleg{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:12px;color:#c9d1d9;margin:8px 4px 0}
 .wleg i{display:inline-block;width:12px;height:9px;border-radius:2px;margin-right:5px}
 .wtab td,.wtab th{white-space:nowrap}
+.wcls{border:1px solid #30363d;border-radius:10px;padding:14px 16px;margin:0 0 16px;background:#11161d}
+.wcls-lab{font-size:12px;color:#8b949e;text-transform:uppercase;letter-spacing:.04em}.wcls-lab .sub{text-transform:none;letter-spacing:0}
+.wcls-nome{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:baseline;margin-top:2px}
+#wcNome{font-size:24px;font-weight:650;color:#E3B341}
+.wtag{font-size:12px;color:#8b949e;border:1px solid #30363d;border-radius:999px;padding:1px 9px}.wtag.tua{color:#5DADE2;border-color:#2b4a63}
+.wporque,.wsinais{list-style:none;margin:10px 0;padding:0;display:grid;gap:5px;font-size:14px;color:#c9d1d9}
+.wporque li,.wsinais li{padding-left:16px;position:relative}
+.wporque li:before,.wsinais li:before{content:"";position:absolute;left:1px;top:.55em;width:7px;height:7px;border-radius:2px;background:#E3B341}
+.wsinais li.ok:before{background:#3fb950}.wsinais li.atencao:before{background:#F0883E}.wsinais li.info:before{background:#5DADE2}
+.wcls-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:10px 24px;border-top:1px solid #30363d;padding-top:10px}
+.wcls-grid h3{margin:0 0 6px;font-size:14px}.wcls-grid p{font-size:14px;color:#c9d1d9}
+.wcls-grid p.abaixo,.wcls-grid p.acima{color:#F0B37E}
+.wcls-esc{display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center;border-top:1px solid #30363d;padding-top:12px;margin-top:10px}
+.wcls-esc label{font-size:14px;color:#8b949e}
+.wcls-esc select,.wcls-esc button{font:inherit;font-size:16px;min-height:40px;border-radius:6px;border:1px solid #30363d;background:#161b22;color:#e6edf3;padding:0 10px;max-width:100%}
+.wcls-esc button{cursor:pointer}
 .wfonte{font-size:13px;color:#c9d1d9;margin:0 0 12px}.wfonte b{color:#e6edf3}.wfonte .nao{color:#F0883E}
 .wgraf{position:relative}.wtip{position:absolute;top:6px;pointer-events:none;background:#0d1117;border:1px solid #30363d;border-radius:6px;padding:6px 9px;font-size:12px;color:#c9d1d9;white-space:nowrap;display:none;font-variant-numeric:tabular-nums}
 .wtip b{color:#e6edf3}
@@ -604,6 +731,18 @@ details.mais{margin:-8px 0 20px}
 <h2>Reserva anaer&oacute;bia (W&prime;)</h2>
 <p class="sub" style="margin:-6px 0 6px">Quanto do W&prime; gastaste acima do CP e quanto recuperaste. Modelo diferencial de Skiba (&tau; = W&prime; &divide; dist&acirc;ncia abaixo do CP).</p>
 <p class="wfonte" id="wFonte"></p>
+<div class="wcls" id="wClasse" style="display:none">
+ <div class="wcls-top"><div><div class="wcls-lab">Tipo de treino <span class="sub">(sem o aquecimento padrão)</span></div>
+  <div class="wcls-nome"><span id="wcNome"></span><span class="wtag" id="wcTag"></span></div>
+  <p class="sub" id="wcSeg" style="margin:2px 0 0"></p></div></div>
+ <ul class="wporque" id="wcPorque"></ul>
+ <div class="wcls-grid">
+  <div><h3>O que sentiste vs. o que fizeste</h3><p id="wcRpe" style="margin:0"></p></div>
+  <div><h3>Correu tudo bem?</h3><ul class="wsinais" id="wcSinais"></ul></div>
+ </div>
+ <div class="wcls-esc"><label for="wcSel">Não é este o tipo?</label>
+  <select id="wcSel"></select><button type="button" id="wcGrav">Gravar</button><span class="sub" id="wcOk" role="status"></span></div>
+</div>
 <div class="wk" id="wKpis"></div>
 <div class="chartbox wgraf"><div class="wtip" id="wTip"></div><svg id="wGraf" height="300" role="img" aria-label="Pot&ecirc;ncia e W&prime; restante ao longo da sess&atilde;o" style="display:block;width:100%"></svg>
 <div class="wleg"><span><i style="background:#3b4450"></i>pot&ecirc;ncia</span><span><i style="background:#F0883E"></i>acima do CP</span><span><i style="background:#E3B341"></i>W&prime; restante</span><span><i style="background:rgba(227,179,65,.25)"></i>CP &plusmn; 5 W</span><span><i style="background:#1f2937"></i>repeti&ccedil;&otilde;es</span></div></div>
@@ -728,10 +867,14 @@ function drawSeries(canvasId,height,keys){
   const ivs=((DATA&&DATA.intervals&&(DATA.intervals.icu_intervals||DATA.intervals))||[])
    .filter(v=>v&&v.type==='WORK'&&v.average_watts!=null&&v.start_index!=null&&v.end_index!=null);
   g.font='10px sans-serif';g.textAlign='center';
-  ivs.forEach(function(v,i){
+  // o aquecimento padrao fica mais apagado e sem numero, como na aba W'
+  const cl=window.__RESERVAS__&&window.__RESERVAS__.wprime&&window.__RESERVAS__.wprime.classe;
+  const aqIni=new Set(((cl&&cl.aquecimento)||[]).map(x=>x.ini_s));let nr=0;
+  ivs.forEach(function(v){
+   const aq=aqIni.has(v.start_index);if(!aq)nr++;
    const x0=PL+w*Math.min(1,v.start_index/elS),x1=PL+w*Math.min(1,v.end_index/elS);
-   g.fillStyle='rgba(56,68,86,.35)';g.fillRect(x0,PT,Math.max(0,x1-x0),h);
-   if(x1-x0>=14){g.fillStyle='#8b949e';g.fillText(String(i+1),(x0+x1)/2,PT+10);}
+   g.fillStyle=aq?'rgba(56,68,86,.18)':'rgba(56,68,86,.35)';g.fillRect(x0,PT,Math.max(0,x1-x0),h);
+   if(x1-x0>=14){g.fillStyle='#8b949e';g.fillText(aq?'aq':String(nr),(x0+x1)/2,PT+10);}
   });
   g.textAlign='left';
  }
@@ -1309,6 +1452,38 @@ function wSim(P,n,t,r,pr,cp,w){let b=w,lo=w;
 function wAlvo(n,t,r,pr,f,cp,w){let lo=cp,hi=cp+w/t+1;
  for(let j=0;j<40;j++){const m=(lo+hi)/2;if(wSim(m,n,t,r,pr,cp,w)>=f*w)lo=m;else hi=m;}
  return lo;}
+function desenharClasse(c,a){
+ const box=document.getElementById('wClasse');
+ if(!c||!c.ok){box.style.display='none';return;}
+ box.style.display='';
+ const esc=s=>String(s).replace(/[&<>"]/g,x=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[x]));
+ function mostra(grav){
+  const nome=grav&&grav.classe?grav.classe:c.classe;
+  document.getElementById('wcNome').textContent=nome;
+  const tag=document.getElementById('wcTag');
+  tag.textContent=grav&&grav.classe?'a tua escolha · automático era '+c.classe:'automático, pelo W′';
+  tag.className='wtag'+(grav&&grav.classe?' tua':'');
+  document.getElementById('wcSeg').textContent=(!(grav&&grav.classe)&&c.segunda)?'Também podia ser: '+c.segunda:'';
+  const sel=document.getElementById('wcSel');
+  sel.innerHTML='<option value="">Automático ('+esc(c.classe)+')</option>'+(c.classes||[]).map(k=>'<option'+(grav&&grav.classe===k?' selected':'')+'>'+esc(k)+'</option>').join('');
+ }
+ mostra(c.gravada);
+ document.getElementById('wcPorque').innerHTML=(c.motivos||[]).map(m=>'<li>'+esc(m)+'</li>').join('')
+  +((c.aquecimento||[]).length?'<li style="color:#8b949e">Aquecimento padrão fora da classe: '+c.aquecimento.map(x=>x.alvo+' W').join(' · ')+'</li>':'');
+ const rp=document.getElementById('wcRpe');rp.textContent=(c.rpe||{}).texto||'';rp.className=(c.rpe||{}).estado||'';
+ document.getElementById('wcSinais').innerHTML=(c.sinais||[]).map(s=>'<li class="'+s.nivel+'">'+esc(s.texto)+'</li>').join('');
+ document.getElementById('wcGrav').onclick=async function(){
+  const ok=document.getElementById('wcOk'),v=document.getElementById('wcSel').value;ok.textContent='A gravar…';
+  try{const rr=await fetch('/api/activity/'+AID+'/classe',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({classe:v,classe_auto:c.classe,modalidade:c.modalidade||(a&&a.type),data:c.data||(a&&a.start_date_local)})});
+   const j=await rr.json();
+   if(j.status==='ok'||j.status==='gravado_sem_upload'){c.gravada=v?{classe:v}:null;mostra(c.gravada);
+    ok.textContent=v?'Gravado.':'Voltou à automática.';}
+   else ok.textContent='Não gravou: '+(j.mensagem||rr.status);}
+  catch(e){ok.textContent='Não gravou: '+e;}
+ };
+}
+
 function desenharWprime(r,a,d,ci){
  const sec=document.getElementById('wSection'),mot=document.getElementById('wMotivo');
  if(!r||!r.ok||!(r.serie||[]).length){
@@ -1347,8 +1522,9 @@ function desenharWprime(r,a,d,ci){
  // o W' restante com a faixa CP +- 5 W. As repeticoes de trabalho levam o
  // numero da tabela. Passar o dedo/rato mostra tempo, potencia e W'.
  const svg=document.getElementById('wGraf'),tip=document.getElementById('wTip');
+ const aqIni=new Set(((r.classe&&r.classe.aquecimento)||[]).map(x=>x.ini_s));
  const repNum=[];let kr=0;
- ivs.forEach(v=>{if(v.type==='WORK'&&v.average_watts!=null){kr++;repNum.push({s:v.start_index,e:v.end_index,k:kr});}});
+ ivs.forEach(v=>{if(v.type==='WORK'&&v.average_watts!=null){const aq=aqIni.has(v.start_index);if(!aq)kr++;repNum.push({s:v.start_index,e:v.end_index,k:aq?'aq':kr,aq});}});
  const m=watts.length,sm=new Array(m);
  for(let i=0;i<m;i++){let s=0,c=0;for(let j=Math.max(0,i-2);j<=Math.min(m-1,i+2);j++){if(watts[j]!=null){s+=watts[j];c++;}}sm[i]=c?s/c:0;}
  const pVals=sm.filter(v=>v>0),pmax=Math.max(cp*1.3,pVals.reduce((a,v)=>v>a?v:a,0));
@@ -1359,7 +1535,7 @@ function desenharWprime(r,a,d,ci){
   const yp=v=>T1+H1-H1*Math.min(v,pmax)/pmax,yb=v=>T2+H2-H2*v/wp;
   let s='<defs><clipPath id="wAcima"><rect x="'+L+'" y="0" width="'+PW+'" height="'+yp(cp).toFixed(1)+'"/></clipPath></defs>';
   repNum.forEach(o=>{const x0=x(o.s),x1=x(Math.min(n-1,o.e));
-   s+='<rect x="'+x0.toFixed(1)+'" y="'+T1+'" width="'+Math.max(0,x1-x0).toFixed(1)+'" height="'+(B-T1)+'" fill="#1c2430"/>';
+   s+='<rect x="'+x0.toFixed(1)+'" y="'+T1+'" width="'+Math.max(0,x1-x0).toFixed(1)+'" height="'+(B-T1)+'" fill="'+(o.aq?'#151b23':'#1c2430')+'"/>';
    if(x1-x0>=14)s+='<text x="'+((x0+x1)/2).toFixed(1)+'" y="'+(T1-6)+'" text-anchor="middle" fill="#8b949e" font-size="11">'+o.k+'</text>';});
   // area de potencia, um ponto por pixel (media do balde)
   const passo=Math.max(1,Math.floor(m/PW));let d='M'+L+','+(T1+H1);
@@ -1403,21 +1579,21 @@ function desenharWprime(r,a,d,ci){
  window.__wRO=new ResizeObserver(graf);window.__wRO.observe(svg);
 
  const rows=[];let k=0;
- ivs.forEach((v,i)=>{if(v.type!=='WORK'||v.average_watts==null)return;k++;
+ ivs.forEach((v,i)=>{if(v.type!=='WORK'||v.average_watts==null)return;const aq=aqIni.has(v.start_index);if(!aq)k++;
   const s0=Math.min(n-1,v.start_index),e0=Math.min(n-1,v.end_index);
   const b0=ser[s0],b1=ser[e0],mn=Math.min(...ser.slice(s0,e0+1));
   const rec=ivs[i+1]&&ivs[i+1].type==='RECOVERY'?ivs[i+1]:null;
   const got=rec?ser[Math.min(n-1,rec.end_index)]-ser[Math.min(n-1,rec.start_index)]:null;
-  rows.push({k,v,b1,gasto:Math.max(0,b0-mn),rec,got});});
+  rows.push({k:aq?'aquec.':k,aq,v,b1,gasto:Math.max(0,b0-mn),rec,got});});
  document.getElementById('wReps').innerHTML=rows.map(o=>{const v=o.v,dd=v.average_watts-cp,fim=o.b1/wp*100;
-  return '<tr><td>'+o.k+'</td><td class="num">'+wMmss(v.elapsed_time||v.moving_time||0)+'</td><td class="num">'+v.average_watts+' W</td>'
+  return '<tr'+(o.aq?' style="color:#8b949e"':'')+'><td>'+o.k+'</td><td class="num">'+wMmss(v.elapsed_time||v.moving_time||0)+'</td><td class="num">'+v.average_watts+' W</td>'
   +'<td class="num" style="color:'+(dd>0?'#F0883E':'#8b949e')+'">'+(dd>0?'+':'')+Math.round(dd)+' W</td>'
   +'<td><span class="wbar" style="width:'+(fim*0.8).toFixed(0)+'px"></span>'+Math.round(fim)+'%</td>'
   +'<td class="num">'+(o.gasto>50?wKj(o.gasto)+' kJ':'—')+'</td>'
   +'<td class="num">'+(o.rec?wMmss(o.rec.elapsed_time||0)+(o.rec.average_watts!=null?' a '+o.rec.average_watts+' W':''):'—')+'</td>'
   +'<td class="num">'+(o.gasto>50&&o.got!=null?Math.round(o.got/o.gasto*100)+'% do gasto':'—')+'</td></tr>';}).join('')
   ||'<tr><td colspan="8" class="sub">Sem intervalos de trabalho nesta atividade.</td></tr>';
- const hot=rows.filter(o=>o.gasto>50&&o.got!=null),pv=document.getElementById('wPrev');
+ const hot=rows.filter(o=>!o.aq&&o.gasto>50&&o.got!=null),pv=document.getElementById('wPrev');
  if(hot.length){const g=hot.reduce((s,o)=>s+o.gasto,0)/hot.length,rc=hot.reduce((s,o)=>s+o.got,0)/hot.length,net=g-rc,left=ser[n-1];
   const mais=net>0?Math.floor(left/net):null;
   pv.style.display='';
@@ -1554,6 +1730,7 @@ async function load(){
    });
    window.__RESERVAS__=rb.reservas||{};
    try{desenharWprime(rb.reservas&&rb.reservas.wprime,a,d,rb.cp_info);}catch(e){console.error('W′',e);}
+   try{desenharClasse(rb.reservas&&rb.reservas.wprime&&rb.reservas.wprime.classe,a);}catch(e){console.error('classe',e);}
   }
  }catch(e){ window.__RESERVAS_ERRO__=String(e); }
  STREAMS_ORIG={};

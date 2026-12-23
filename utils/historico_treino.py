@@ -18,6 +18,11 @@ import json
 from datetime import datetime, timedelta
 from statistics import median
 
+# sobe quando a analise muda: o botao "gravar sessoes antigas" volta a
+# gravar as que ficaram com uma versao anterior
+# 2: RPE lido contra o RPE esperado do tipo de treino
+VERSAO = 2
+
 COLS_SESSAO = (
     'activity_id', 'data', 'modalidade', 'cp', 'wp', 'cp_modelo',
     'classe_auto', 'classe_escolhida', 'veredito', 'rpe', 'estado_rpe',
@@ -25,7 +30,7 @@ COLS_SESSAO = (
     'dur_med_s', 'pct_cp_med', 'taxa_med', 'gasto_rep_med',
     'gasto_10s', 'gasto_30s', 'gasto_60s', 'gasto_180s',
     'rec_pct_med', 'rec_s_med', 'rec_pct_cp_med', 'fcr60_med',
-    'fc_max_sessao', 'fc_max_atleta', 'assinatura', 'atualizado')
+    'fc_max_sessao', 'fc_max_atleta', 'assinatura', 'atualizado', 'versao')
 
 COLS_REP = (
     'activity_id', 'n', 'ini_s', 'dur_s', 'watts', 'pct_cp', 'taxa_pct_min',
@@ -43,7 +48,11 @@ def criar_tabelas(cn):
         dur_med_s REAL, pct_cp_med REAL, taxa_med REAL, gasto_rep_med REAL,
         gasto_10s REAL, gasto_30s REAL, gasto_60s REAL, gasto_180s REAL,
         rec_pct_med REAL, rec_s_med REAL, rec_pct_cp_med REAL, fcr60_med REAL,
-        fc_max_sessao REAL, fc_max_atleta REAL, assinatura TEXT, atualizado TEXT)""")
+        fc_max_sessao REAL, fc_max_atleta REAL, assinatura TEXT, atualizado TEXT,
+        versao INTEGER)""")
+    cols = {r[1] for r in cn.execute('PRAGMA table_info(wprime_sessao)')}
+    if 'versao' not in cols:
+        cn.execute('ALTER TABLE wprime_sessao ADD COLUMN versao INTEGER')
     cn.execute("""CREATE TABLE IF NOT EXISTS wprime_rep (
         activity_id TEXT, n INTEGER, ini_s INTEGER, dur_s INTEGER,
         watts REAL, pct_cp REAL, taxa_pct_min REAL, gasto_pct REAL,
@@ -77,6 +86,7 @@ def linha_sessao(activity_id, data, modalidade, cp, wp, cp_modelo, res,
         'rec_pct_med': rc.get('rec_pct_med'), 'rec_s_med': rc.get('rec_s_med'),
         'rec_pct_cp_med': rc.get('rec_pct_cp_med'), 'fcr60_med': rc.get('fcr60_med'),
         'fc_max_sessao': res.get('fc_max_sessao'), 'fc_max_atleta': fc_max_atleta,
+        'versao': VERSAO,
     }
     reps = [{k: r.get(k) for k in COLS_REP if k != 'activity_id'}
             | {'activity_id': str(activity_id)} for r in res.get('reps') or []]
@@ -150,17 +160,17 @@ def resumo(cn, modalidade, classe, data, atual, dias=120):
         n = len(com_rpe)
         if ab >= max(3, n * 0.3):
             L.append({'nivel': 'atencao', 'texto': (
-                f'Em {ab} de {n} sessões o RPE ficou abaixo do que o W′ mediu: '
+                f'Em {ab} de {n} sessões o RPE ficou abaixo do esperado para o tipo de treino: '
                 'tendes a achar os treinos mais leves do que são. Vê se o CP '
                 'não está baixo demais, ou se os dias "leves" estão a sair fortes.')})
         elif ac >= max(3, n * 0.3):
             L.append({'nivel': 'atencao', 'texto': (
-                f'Em {ac} de {n} sessões o RPE ficou acima do que o W′ mediu: '
+                f'Em {ac} de {n} sessões o RPE ficou acima do esperado para o tipo de treino: '
                 'sentes os treinos mais duros do que o modelo diz. Pode ser '
                 'fadiga acumulada, ou o CP está alto demais.')})
         else:
             L.append({'nivel': 'ok', 'texto': (
-                f'Em {n - ab - ac} de {n} sessões o RPE bateu com o W′.')})
+                f'Em {n - ab - ac} de {n} sessões o RPE bateu com o tipo de treino.')})
 
     # o que fizeste contra o que querias (so' quando escolheste outra classe)
     esc = [s for s in ant + [atual] if s.get('classe_escolhida')]

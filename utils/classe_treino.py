@@ -536,7 +536,8 @@ def _medidas(reps, cp, minimo_pct, kj_rel, fc_max, janelas):
 ALVOS = {
     'Recuperação': [('pct_max', 'potência máxima (% CP)', None, 75, 1),
                     ('minimo', 'W′ mínimo (%)', 95, None, -1)],
-    'Resistência': [('kj_rel', 'acima do CP (× W′)', None, 0.3, 1),
+    'Resistência': [('pct', 'potência dos blocos (% CP)', None, 85, 1),
+                    ('kj_rel', 'acima do CP (× W′)', None, 0.3, 1),
                     ('minimo', 'W′ mínimo (%)', 85, None, -1)],
     'Resistência com picos': [('kj_rel', 'acima do CP (× W′)', 0.3, None, 1),
                               ('minimo', 'W′ mínimo (%)', 30, None, -1)],
@@ -639,8 +640,16 @@ def avaliar_intencao(classe, medidas, rpe=None):
     return {'veredito': veredito, 'linhas': linhas, 'rpe': rpe_out}
 
 
+SINAL_RPE = 'O RPE não bate com o tipo de treino (ver em cima).'
+
+
 def _ler_rpe(rpe, sensacao, minimo_pct, kj_rel, perto_max_s, classe, fc_max, fc_top):
-    """O RPE marcado contra o que o W' e a FC dizem."""
+    """O RPE marcado contra o RPE esperado para este tipo de treino.
+
+    O W' sozinho nao chega: no Limiar (blocos longos perto do CP) o W' quase
+    nao desce e o esforco e' duro. Por isso a referencia e' o tipo de treino,
+    a mesma da comparacao com o objetivo.
+    """
     nw = _nivel_wprime(minimo_pct, kj_rel, perto_max_s)
     if rpe is None:
         return {'tem': False, 'nivel_w': NOMES_NIVEL[nw] if nw is not None else None,
@@ -648,33 +657,49 @@ def _ler_rpe(rpe, sensacao, minimo_pct, kj_rel, perto_max_s, classe, fc_max, fc_
                 'texto': ('Sem RPE marcado nesta atividade. Marca-o na Intervals.icu '
                           '(0–10) para comparar o que sentiste com o que fizeste.')}
     nr = _nivel_rpe(rpe)
-    base = {'tem': True, 'rpe': rpe, 'sensacao': sensacao,
+    base = {'tem': True, 'rpe': rpe, 'sensacao': sensacao, 'classe': classe,
             'nivel_rpe': NOMES_NIVEL[nr], 'nivel_w': NOMES_NIVEL[nw]}
-    dif = nr - nw
     fc = (f' A FC chegou a {round(fc_top)} bpm' + (f' ({round(fc_top / fc_max * 100)}% da máxima).'
           if fc_max else '.')) if fc_top else ''
-    if dif <= -2 or (nr == 0 and nw >= 2):
+    w = f' O W′ desceu até {round(minimo_pct)}%.'
+    if classe not in RPE_ESPERADO:
+        base.update(estado='sem_ref', texto=(
+            f'Marcaste RPE {rpe} ({NOMES_NIVEL[nr]}). Para {classe} não há um RPE '
+            'esperado.' + w + fc))
+        return base
+    lo, hi = RPE_ESPERADO[classe]
+    base['alvo'] = f'{lo}–{hi}'
+    if rpe < lo:
         base.update(estado='abaixo', texto=(
-            f'Marcaste RPE {rpe} ({NOMES_NIVEL[nr]}), mas pelo W′ o esforço foi '
-            f'{NOMES_NIVEL[nw]}: o W′ desceu até {round(minimo_pct)}% e gastaste '
-            f'{str(round(kj_rel, 1)).replace(".", ",")}× o W′ acima do CP.{fc} '
-            'Se isto se repete, podes estar a fazer os treinos "leves" mais fortes '
-            'do que pensas, ou o CP está baixo demais no modelo.'))
-    elif dif >= 2:
+            f'Marcaste RPE {rpe} ({NOMES_NIVEL[nr]}), mas um treino de {classe} '
+            f'costuma ser RPE {lo}–{hi}: sentiste-o mais leve do que é.' + w + fc
+            + ' Se isto se repete, podes estar a fazer os treinos mais fortes do que '
+            'pensas, ou o CP está baixo demais no modelo.'))
+    elif rpe > hi:
         base.update(estado='acima', texto=(
-            f'Marcaste RPE {rpe} ({NOMES_NIVEL[nr]}), mas pelo W′ o esforço foi '
-            f'{NOMES_NIVEL[nw]}: o W′ só desceu até {round(minimo_pct)}%.{fc} '
-            'Pode ser fadiga acumulada, sono, calor ou um mau dia, ou o CP está '
-            'alto demais para ti hoje. Numa sessão longa, o RPE também sobe '
-            'pela duração.'))
+            f'Marcaste RPE {rpe} ({NOMES_NIVEL[nr]}), mas um treino de {classe} '
+            f'costuma ser RPE {lo}–{hi}: sentiste-o mais duro do que é.' + w + fc
+            + ' Pode ser fadiga acumulada, sono, calor ou um mau dia, ou o CP está '
+            'alto demais para ti hoje.'))
     else:
-        pelo_w = (NOMES_NIVEL[nw] if nw == nr else
-                  f'entre {NOMES_NIVEL[min(nr, nw)]} e {NOMES_NIVEL[max(nr, nw)]}')
         base.update(estado='coerente', texto=(
-            f'Marcaste RPE {rpe} ({NOMES_NIVEL[nr]}) e pelo W′ o esforço foi '
-            f'{NOMES_NIVEL[nw]} (o W′ desceu até {round(minimo_pct)}%). Os dois '
-            f'batem certo: esforço {pelo_w}. O modelo descreve bem o que sentiste.'))
+            f'Marcaste RPE {rpe} ({NOMES_NIVEL[nr]}) e um treino de {classe} '
+            f'costuma ser RPE {lo}–{hi}: bate certo.' + w + fc))
     return base
+
+
+def rpe_para_classe(res, classe, fc_max=None):
+    """Volta a ler o RPE contra outra classe (a que o atleta escolheu)."""
+    r = res.get('rpe') or {}
+    novo = _ler_rpe(r.get('rpe'), r.get('sensacao'), res.get('minimo_pct') or 0,
+                    res.get('kj_relativo') or 0, res.get('fc_perto_max_s') or 0,
+                    classe, fc_max, res.get('fc_max_sessao'))
+    res['rpe'] = novo
+    sinais = [x for x in res.get('sinais') or [] if x.get('texto') != SINAL_RPE]
+    if novo.get('estado') in ('abaixo', 'acima'):
+        sinais.append({'nivel': 'atencao', 'texto': SINAL_RPE})
+    res['sinais'] = sinais
+    return res
 
 
 def _sinais(reps, aquec, cp, wp, minimo_pct, zero_acima_cp_s,
@@ -770,7 +795,7 @@ def _sinais(reps, aquec, cp, wp, minimo_pct, zero_acima_cp_s,
                     f'{topo["fc_media"]} bpm, perto do habitual ({round(ref)} bpm).')})
 
     if rpe_txt.get('estado') in ('abaixo', 'acima'):
-        out.append({'nivel': 'atencao', 'texto': 'O RPE não bate com o W′ (ver em cima).'})
+        out.append({'nivel': 'atencao', 'texto': SINAL_RPE})
 
     if not any(s['nivel'] == 'atencao' for s in out):
         partes = []

@@ -40,23 +40,14 @@ def _serie_limpa(vs):
     return [float(v) if v is not None else None for v in (vs or [])]
 
 
-def wprime_balance(tempo, watts, cp, w_prime):
-    """W′ restante a cada instante, pelo modelo diferencial.
-
-    Devolve a série, o mínimo atingido e quantas vezes chegou a zero.
-    """
-    if not cp or not w_prime or w_prime <= 0:
-        return {'ok': False, 'motivo': 'sem CP ou W′'}
-    ws = _serie_limpa(watts)
-    ts = _serie_limpa(tempo) or list(range(len(ws)))
-    if len(ws) < 30:
-        return {'ok': False, 'motivo': f'só {len(ws)} pontos de potência'}
-
+def _simular_wprime(ws, ts, cp, w_prime):
+    """Corre o modelo diferencial uma vez. Devolve a serie e os totais."""
     bal = float(w_prime)
     serie, minimo, i_min = [], float(w_prime), 0
     esgotou = 0
     estava_a_zero = False
     ultimo_t = ts[0] if ts else 0
+    kj = abaixo50 = abaixo25 = zero_acima = 0.0
 
     for i, p in enumerate(ws):
         dt = (ts[i] - ultimo_t) if i and ts[i] is not None else 1.0
@@ -67,11 +58,20 @@ def wprime_balance(tempo, watts, cp, w_prime):
             continue
         if p > cp:
             bal -= (p - cp) * dt
+            kj += (p - cp) * dt
+            # o modelo ja' estava a zero e o atleta continuou acima do CP:
+            # o CP ou o W' estao subestimados
+            if bal <= 0:
+                zero_acima += dt
         else:
             # recuperacao proporcional ao que falta encher
             bal += (w_prime - bal) * (cp - p) / w_prime * dt
         bal = max(0.0, min(float(w_prime), bal))
         serie.append(round(bal))
+        if bal < w_prime * 0.5:
+            abaixo50 += dt
+        if bal < w_prime * 0.25:
+            abaixo25 += dt
         if bal < minimo:
             minimo, i_min = bal, i
         if bal <= 0 and not estava_a_zero:
@@ -80,17 +80,63 @@ def wprime_balance(tempo, watts, cp, w_prime):
         elif bal > w_prime * 0.05:
             estava_a_zero = False
 
+    return {'serie': serie, 'minimo': minimo, 'i_min': i_min,
+            'esgotou': esgotou, 'kj': kj, 'abaixo50': abaixo50,
+            'abaixo25': abaixo25, 'zero_acima': zero_acima}
+
+
+# Um erro de 5 W no CP muda muito o gasto de W' (Alex Welburn,
+# podcast That Triathlon Show 728). A faixa
+# CP +- 5 W mostra quanto a leitura da sessao depende desse numero.
+SENSIBILIDADE_CP_W = 5.0
+# Segundos acima do CP com o W' ja' a zero a partir dos quais se avisa
+ZERO_ACIMA_AVISO_S = 30
+
+
+def wprime_balance(tempo, watts, cp, w_prime):
+    """W′ restante a cada instante, pelo modelo diferencial.
+
+    Devolve a série, o mínimo atingido, quantas vezes chegou a zero, o
+    trabalho feito acima do CP, o tempo com pouca reserva e a mesma
+    leitura com o CP 5 W abaixo e acima.
+    """
+    if not cp or not w_prime or w_prime <= 0:
+        return {'ok': False, 'motivo': 'sem CP ou W′'}
+    ws = _serie_limpa(watts)
+    ts = _serie_limpa(tempo) or list(range(len(ws)))
+    if len(ws) < 30:
+        return {'ok': False, 'motivo': f'só {len(ws)} pontos de potência'}
+
+    cp, w_prime = float(cp), float(w_prime)
+    r = _simular_wprime(ws, ts, cp, w_prime)
+    minimo, i_min, esgotou = r['minimo'], r['i_min'], r['esgotou']
+
+    sens = {}
+    for nome, c in (('cp_menos', cp - SENSIBILIDADE_CP_W),
+                    ('cp_mais', cp + SENSIBILIDADE_CP_W)):
+        s = _simular_wprime(ws, ts, c, w_prime)
+        sens[nome] = {'cp': round(c, 1), 'serie': s['serie'],
+                      'minimo_pct': round(s['minimo'] / w_prime * 100, 1),
+                      'kj_acima_cp': round(s['kj'] / 1000, 2)}
+
+    zero_acima = round(r['zero_acima'])
     return {
         'ok': True,
-        'serie': serie,
-        'w_prime': round(float(w_prime)),
-        'cp': round(float(cp), 1),
+        'serie': r['serie'],
+        'w_prime': round(w_prime),
+        'cp': round(cp, 1),
         'minimo_j': round(minimo),
         'minimo_pct': round(minimo / w_prime * 100, 1),
         'instante_do_minimo_s': (round(ts[i_min])
                                  if i_min < len(ts) and ts[i_min] is not None
                                  else None),
         'vezes_esgotado': esgotou,
+        'kj_acima_cp': round(r['kj'] / 1000, 2),
+        'tempo_abaixo_50_s': round(r['abaixo50']),
+        'tempo_abaixo_25_s': round(r['abaixo25']),
+        'zero_acima_cp_s': zero_acima,
+        'aviso_subestimado': zero_acima > ZERO_ACIMA_AVISO_S,
+        'sensibilidade': sens,
         'modelo': 'diferencial (Froncioni–Clarke–Skiba), sem τ calibrado',
         'leitura': _ler_balance(minimo / w_prime, esgotou, 'W′'),
         'nota': ('recuperação proporcional ao que falta encher, sem '
@@ -99,6 +145,29 @@ def wprime_balance(tempo, watts, cp, w_prime):
                  'existem — usar o da publicação seria importar a '
                  'fisiologia de outra pessoa'),
     }
+
+
+def comparar_fontes(tempo, watts, fontes):
+    """A mesma sessao com o CP e o W' de varias fontes.
+
+    fontes: lista de (nome, cp, w_prime). As que nao tem os dois valores
+    ficam de fora. Devolve o minimo e o trabalho acima do CP de cada uma.
+    """
+    ws = _serie_limpa(watts)
+    ts = _serie_limpa(tempo) or list(range(len(ws)))
+    out = []
+    if len(ws) < 30:
+        return out
+    for nome, cp, wp in fontes:
+        if not cp or not wp or wp <= 0:
+            continue
+        r = _simular_wprime(ws, ts, float(cp), float(wp))
+        out.append({'nome': nome, 'cp': round(float(cp), 1),
+                    'w_prime': round(float(wp)),
+                    'minimo_pct': round(r['minimo'] / wp * 100, 1),
+                    'kj_acima_cp': round(r['kj'] / 1000, 2),
+                    'esgotou': r['esgotou'] > 0})
+    return out
 
 
 def mprime_balance(tempo, smo2, cer, m_prime, suavizar=15):

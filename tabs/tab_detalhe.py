@@ -227,67 +227,27 @@ MODALIDADES_W = ('Bike', 'Row', 'Ski', 'Run')
 
 
 def api_historico_preencher():
-    """Grava no historico do W' as sessoes dos ultimos `dias` que ainda la'
-    nao estao, `n` de cada vez (o cliente repete ate' faltam = 0).
+    """Grava no historico do W' as sessoes do ultimo ano que faltam (ou que
+    mudaram), `n` de cada vez. O cliente repete ate' faltam = 0."""
+    import wprime_auto
+    n = max(1, min(10, int(request.args.get('n', 3))))
+    dias = max(7, min(730, int(request.args.get('dias', 365))))
+    return jsonify(wprime_auto.preencher(n=n, dias=dias))
 
-    Usa o CP e o W' de hoje: por isso so' vai ate' 90 dias atras por defeito.
-    """
-    import os as _o, sys as _s
-    from datetime import date as _d, timedelta as _td
-    _s.path.insert(0, _o.path.join(_o.path.dirname(_o.path.abspath(__file__)), '..', 'utils'))
-    import balance as _bal
-    import historico_treino as _ht
-    import drive_db_perfil as ddp
-    n = max(1, min(5, int(request.args.get('n', 3))))
-    dias = max(7, min(365, int(request.args.get('dias', 90))))
-    desde = (_d.today() - _td(days=dias)).isoformat()
-    ativ = [a for a in (db.load_activities(desde) or [])
-            if norm_tipo(a.get('type')) in MODALIDADES_W
-            and str(a.get('date') or a.get('start_date_local') or '')[:10] >= desde]
-    cn = ddp.get_conn()
-    _ht.criar_tabelas(cn)
-    # ja' gravadas com a versao atual da analise (as antigas voltam a gravar)
-    feitas_antes = {r[0] for r in cn.execute(
-        'SELECT activity_id FROM wprime_sessao WHERE versao >= ? OR classe_auto IS NULL',
-        (_ht.VERSAO,))}
-    cn.close()
-    pendentes = [a for a in ativ if str(a.get('id')) not in feitas_antes]
-    # das mais antigas para as mais recentes: o resumo de cada uma ve as anteriores
-    pendentes.sort(key=lambda a: str(a.get('date') or a.get('start_date_local') or ''))
-    feitas, falhas = [], []
-    for a in pendentes[:n]:
-        aid = str(a.get('id'))
-        try:
-            act, mod, streams, achar, err = _atividade_e_streams(aid)
-            kw = achar(['watts', 'power']) if achar else None
-            cp, wp = _cp_wp_da_modalidade(mod)
-            if err or not kw or not cp or not wp:
-                # sem potencia: grava so' a marca para nao tentar outra vez
-                cn = ddp.get_conn()
-                _ht.criar_tabelas(cn)
-                cn.execute('INSERT OR IGNORE INTO wprime_sessao (activity_id, data, '
-                           'modalidade, classe_auto) VALUES (?, ?, ?, ?)',
-                           (aid, str(a.get('date') or '')[:19], mod, None))
-                cn.commit()
-                cn.close()
-                falhas.append({'id': aid, 'motivo': err or 'sem potência ou CP'})
-                continue
-            tempo = streams.get('time') or list(range(len(streams[kw])))
-            wres = _bal.wprime_balance(tempo, streams[kw], cp, wp)
-            if not wres.get('ok'):
-                falhas.append({'id': aid, 'motivo': wres.get('motivo') or 'W′ falhou'})
-                continue
-            res = _classe_da_sessao(aid, act, mod, streams, kw, achar(['heartrate']),
-                                    wres, cp, wp, upload=False)
-            feitas.append({'id': aid, 'data': act.get('start_date_local'),
-                           'modalidade': mod, 'classe': res.get('classe')})
-        except Exception as e:
-            falhas.append({'id': aid, 'motivo': f'{type(e).__name__}: {e}'})
-    if feitas or falhas:
-        ddp.upload()
-    return jsonify({'status': 'ok', 'feitas': feitas, 'falhas': falhas,
-                    'faltam': max(0, len(pendentes) - len(feitas) - len(falhas)),
-                    'total': len(ativ)})
+
+def api_historico_diagnostico():
+    """Debug do historico do W': o que esta' gravado, o que falta, o que
+    parece errado."""
+    import wprime_auto
+    dias = max(7, min(730, int(request.args.get('dias', 365))))
+    return jsonify(wprime_auto.diagnostico(dias=dias))
+
+
+def api_historico_reconciliar():
+    """Procura sessoes apagadas ou substituidas na Intervals.icu."""
+    import wprime_auto
+    dias = max(7, min(730, int(request.args.get('dias', 365))))
+    return jsonify(wprime_auto.reconciliar(dias=dias))
 
 
 def api_reservas(activity_id):
@@ -322,7 +282,7 @@ def api_reservas(activity_id):
     n = len(streams.get(kw) or streams.get(ks) or [])
     tempo = streams.get('time') or list(range(n))
 
-    cp, wp = _cp_wp_da_modalidade(mod)
+    cp, wp, cp_info = _cp_da_sessao(mod, act.get('start_date_local'))
     reservas = {}
 
     if kw and cp and wp:
@@ -332,14 +292,14 @@ def api_reservas(activity_id):
             # leitura depende da fonte destes dois numeros
             reservas['wprime']['fontes'] = _bal.comparar_fontes(
                 tempo, streams[kw], [
-                    ('Modelo CP do dashboard (tab CP-Model)', cp, wp),
+                    ('Modelo CP do dashboard (tab CP-Model, à data da sessão)', cp, wp),
                     ('Intervals.icu: eFTP e W′ das definições',
                      act.get('icu_ftp'), act.get('icu_w_prime')),
                     ('Intervals.icu: modelo de potência da atividade',
                      act.get('icu_pm_cp'), act.get('icu_pm_w_prime'))])
             reservas['wprime']['classe'] = _classe_da_sessao(
                 activity_id, act, mod, streams, kw, _achar(['heartrate']),
-                reservas['wprime'], cp, wp)
+                reservas['wprime'], cp, wp, cp_info=cp_info)
     elif kw:
         reservas['wprime'] = {
             'ok': False,
@@ -371,8 +331,8 @@ def api_reservas(activity_id):
 
     return jsonify({'status': 'ok', 'modalidade': mod,
                     'cp': cp, 'w_prime': wp,
-                    'origem_do_cp': _CACHE_CP.get(mod + '__origem'),
-                    'cp_info': _CACHE_CP.get(mod + '__info') or {},
+                    'origem_do_cp': cp_info.get('origem'),
+                    'cp_info': cp_info,
                     'reservas': reservas,
                     'nota': ("o W′ funciona em qualquer sessão com potência; "
                              "o M′ só onde houve Moxy E o CER for válido")})
@@ -438,7 +398,7 @@ def _tabela_classe(cn):
 
 
 def _classe_da_sessao(activity_id, act, mod, streams, kw, kh, wres, cp, wp,
-                      upload=True):
+                      upload=True, cp_info=None):
     """Tipo de treino pelo W', sem o aquecimento padrao, com o RPE."""
     try:
         import classe_treino as _ct
@@ -464,13 +424,14 @@ def _classe_da_sessao(activity_id, act, mod, streams, kw, kh, wres, cp, wp,
         res['data'] = data
         if res.get('ok'):
             res['historico'] = _gravar_historico(activity_id, act, mod, data, cp, wp,
-                                                 res, upload=upload)
+                                                 res, upload=upload, cp_info=cp_info)
         return res
     except Exception as e:
         return {'ok': False, 'motivo': f'{type(e).__name__}: {e}'}
 
 
-def _gravar_historico(activity_id, act, mod, data, cp, wp, res, upload=True):
+def _gravar_historico(activity_id, act, mod, data, cp, wp, res, upload=True,
+                      cp_info=None):
     """Grava a sessao no historico do W' e devolve o resumo das anteriores.
 
     Sem classe escolhida = a automatica estava certa. So' envia a base de
@@ -479,11 +440,12 @@ def _gravar_historico(activity_id, act, mod, data, cp, wp, res, upload=True):
     try:
         import historico_treino as _ht
         import drive_db_perfil as ddp
-        info = _CACHE_CP.get(mod + '__info') or {}
+        info = cp_info or _CACHE_CP.get(mod + '__info') or {}
         esc = (res.get('gravada') or {}).get('classe')
         sessao, reps = _ht.linha_sessao(
             activity_id, data, mod, cp, wp, info.get('modelo'), res,
-            fc_max_atleta=act.get('athlete_max_hr'), classe_escolhida=esc)
+            fc_max_atleta=act.get('athlete_max_hr'), classe_escolhida=esc,
+            fonte=_fonte_db(activity_id), cp_origem=info.get('origem'))
         cn = ddp.get_conn()
         mudou = _ht.gravar(cn, sessao, reps)
         resumo = _ht.resumo(cn, mod, esc or res.get('classe'), data or '', sessao)
@@ -617,6 +579,44 @@ def _cp_wp_da_modalidade(mod):
     _CACHE_CP[mod + '__info'] = info
     _CACHE_CP[mod + '__t'] = _t.time()
     return cp, wp
+
+
+def _cp_da_sessao(mod, data):
+    """CP e W' que valiam na data da sessao: (cp, wp, info).
+
+    Para uma sessao de hoje e' o mesmo da tab CP-Model. Para uma antiga
+    so' conta com os esforcos feitos ate' esse dia e com a season dessa
+    data -- um ano atras o CP de hoje dava um W' errado.
+    """
+    try:
+        import api_cp as _acp
+        d = _acp.cp_na_data(mod, data)
+        if d.get('status') == 'ok' and d.get('cp_w') and d.get('wp_j'):
+            info = {k: d.get(k) for k in ('modelo', 'see_pct', 'n_pts', 'season',
+                                          'data_referencia', 'origem', 'data')}
+            info['gravado'] = d.get('origem') == 'instantaneo gravado'
+            info['a_data'] = True
+            return d['cp_w'], d['wp_j'], info
+    except Exception:
+        pass
+    cp, wp = _cp_wp_da_modalidade(mod)
+    return cp, wp, dict(_CACHE_CP.get(mod + '__info') or {})
+
+
+def _fonte_db(activity_id):
+    """Impressao digital da atividade tal como esta' na base local (a mesma
+    que a gravacao automatica compara)."""
+    try:
+        import json as _j
+        import historico_treino as _ht
+        r = db._exec('SELECT raw FROM activities WHERE id = ?', (str(activity_id),),
+                     fetch='one')
+        if r and r[0]:
+            raw = r[0] if isinstance(r[0], dict) else _j.loads(r[0])
+            return _ht.fonte_da_atividade(raw)
+    except Exception:
+        pass
+    return None
 
 
 BODY = r"""<a href="/">&larr; Voltar &agrave; lista</a>
@@ -886,7 +886,7 @@ details.mais{margin:-8px 0 20px}
  <div class="wcls-hist"><h3>Ao longo do tempo <span class="sub" id="wcHistN"></span></h3>
   <ul class="wsinais" id="wcHist"></ul>
   <div class="wrap" id="wcHistTabW" style="display:none"><table class="wtab"><thead><tr><th>Data</th><th class="num">Blocos</th><th class="num">W′ mín.</th><th class="num">Gasto 30 s</th><th class="num">Recuperou</th><th class="num">FC −60 s</th><th class="num">RPE</th></tr></thead><tbody id="wcHistTab"></tbody></table></div>
-  <div class="wcls-esc"><button type="button" id="wcPre">Gravar sessões antigas (90 dias)</button><span class="sub" id="wcPreOk" role="status"></span></div>
+  <div class="wcls-esc"><button type="button" id="wcPre">Gravar já as sessões do último ano</button><span class="sub" id="wcPreOk" role="status"></span></div>
  </div>
 </div>
 <div class="wk" id="wKpis"></div>
@@ -1649,14 +1649,15 @@ function desenharClasse(c,a){
   return '<div><span>'+t+'</span><span class="b"><i style="width:'+Math.min(100,v||0)+'%"></i></span><em>'+(v==null?'—':v+'%')+'</em></div>';}).join('');
  const H=c.historico||{};
  document.getElementById('wcHistN').textContent=H.n_total!=null?'('+H.n_total+' sessões de '+(c.modalidade||'')+' gravadas nos últimos 120 dias)':'';
- document.getElementById('wcHist').innerHTML=(H.linhas||[]).length?li(H.linhas):'<li class="info">'+(H.gravado===false?'O histórico não gravou: '+esc(H.motivo||''):'Ainda sem sessões anteriores gravadas. Cada sessão que abres fica gravada; usa o botão para gravar as dos últimos 90 dias.')+'</li>';
+ document.getElementById('wcHist').innerHTML=(H.linhas||[]).length?li(H.linhas):'<li class="info">'+(H.gravado===false?'O histórico não gravou: '+esc(H.motivo||''):'Ainda sem sessões anteriores gravadas. As sessões do último ano são gravadas sozinhas em segundo plano; o botão grava-as já.')+'</li>';
  const T=H.mesma_classe||[];
  document.getElementById('wcHistTabW').style.display=T.length?'':'none';
  document.getElementById('wcHistTab').innerHTML=T.slice().reverse().map(s=>'<tr><td>'+String(s.data||'').slice(0,10)+'</td><td class="num">'+(s.dur_med_s?'~'+wMmss(s.dur_med_s)+' a '+Math.round(s.pct_cp_med)+'%':'—')+'</td><td class="num">'+(s.minimo_pct!=null?Math.round(s.minimo_pct)+'%':'—')+'</td><td class="num">'+(s.gasto_30s!=null?s.gasto_30s+'%':'—')+'</td><td class="num">'+(s.rec_pct_med!=null?s.rec_pct_med+'%':'—')+'</td><td class="num">'+(s.fcr60_med!=null?s.fcr60_med+' bpm':'—')+'</td><td class="num">'+(s.rpe!=null?s.rpe:'—')+'</td></tr>').join('');
  document.getElementById('wcPre').onclick=async function(){
   const ok=document.getElementById('wcPreOk'),bt=this;bt.disabled=true;let tot=0;
   try{for(let i=0;i<80;i++){ok.textContent='A gravar… '+tot+' feitas';
-    const j=await (await fetch('/api/wprime/historico/preencher?n=3&dias=90')).json();
+    const j=await (await fetch('/api/wprime/historico/preencher?n=3&dias=365')).json();
+    if(j.status==='ocupado'){ok.textContent='Já está a gravar em segundo plano'+(j.faltam!=null?' (faltam '+j.faltam+')':'')+'. Volta daqui a uns minutos.';break;}
     if(j.status!=='ok'){ok.textContent='Parou: '+(j.mensagem||'erro');break;}
     tot+=(j.feitas||[]).length;
     if(!j.faltam){ok.textContent='Feito: '+tot+' sessões gravadas. Recarrega a página para ver o histórico.';break;}}}
@@ -1686,7 +1687,9 @@ function desenharWprime(r,a,d,ci){
  const watts=STREAMS.watts||[],hr=STREAMS.heartrate||[];
  const fo=document.getElementById('wFonte');ci=ci||{};
  const det=[ci.see_pct!=null?'SEE '+String(ci.see_pct).replace('.',',')+'%':'',ci.n_pts?ci.n_pts+' pontos':'',ci.season?'temporada '+ci.season:''].filter(Boolean).join(' · ');
- fo.innerHTML='CP e W′ da <a href="/cp-model">tab CP-Model</a>'+(ci.modelo?': <b>'+ci.modelo+'</b>':'')+(det?' · '+det:'')
+ const hojeIso=new Date().toISOString().slice(0,10);
+ const antigo=ci.a_data&&ci.data&&ci.data<hojeIso;
+ fo.innerHTML=(antigo?'CP e W′ que valiam a '+ci.data.split('-').reverse().join('/')+' (só com os esforços até esse dia), pela regra da <a href="/cp-model">tab CP-Model</a>':'CP e W′ da <a href="/cp-model">tab CP-Model</a>')+(ci.modelo?': <b>'+ci.modelo+'</b>':'')+(det?' · '+det:'')
   +(ci.gravado?' · o modelo que gravaste'+(ci.data_referencia?' em '+String(ci.data_referencia).slice(0,10):'')+'.'
    :'. <span class="nao">Ainda não gravaste um modelo para esta modalidade</span>: este é o de menor SEE dos 3 e pode mudar. Grava o que escolheres na tab CP-Model.');
  const hrMax=a.athlete_max_hr||null,kg=a.icu_weight||null,rpe=a.icu_rpe||a.perceived_exertion||null;

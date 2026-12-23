@@ -66,7 +66,7 @@ def _pmax_icu(modalidade, janela_dias=None):
     return None, None
 
 
-def _registos(modalidade, janela_dias=None):
+def _registos(modalidade, janela_dias=None, ate=None):
     """power_curves da modalidade, com a season de cada uma.
 
     janela_dias filtra por data em vez de por season. As seasons deste
@@ -90,6 +90,10 @@ def _registos(modalidade, janela_dias=None):
         limite = (datetime.now() - timedelta(days=int(janela_dias))).strftime('%Y-%m-%d')
         cond.append("date >= ?")
         args.append(limite)
+    if ate:
+        # so' o que ja' existia nessa data: o CP que se sabia na altura
+        cond.append("date <= ?")
+        args.append(str(ate)[:10])
     linhas = _db._exec(
         f"""SELECT date, secs, watts FROM power_curves
              WHERE {' AND '.join(cond)}
@@ -98,6 +102,73 @@ def _registos(modalidade, janela_dias=None):
                  'season': season_de(str(d)[:10] if d else None, marcos)}
                 for d, s, w in linhas]
     return registos, linhas, marcos
+
+
+_CACHE_CP_DATA = {}
+
+
+def cp_na_data(modalidade, data=None):
+    """O CP e o W' que valiam nesta data, pela mesma regra de /api/cp/actual.
+
+    1. o ultimo instantaneo gravado na tab CP-Model ate' essa data;
+    2. senao, o modelo de menor SEE% com as power_curves ate' essa data, na
+       season dessa data (com recuo para a anterior).
+    Para a data de hoje da' o mesmo que /api/cp/actual. Para uma sessao
+    antiga nao usa esforcos que ainda nao tinham acontecido.
+    """
+    d = str(data or datetime.now().strftime('%Y-%m-%d'))[:10]
+    chave = (modalidade, d)
+    if chave in _CACHE_CP_DATA:
+        return _CACHE_CP_DATA[chave]
+    out = {'status': 'sem_dados', 'modalidade': modalidade, 'data': d}
+    try:
+        try:
+            import drive_db_perfil as ddp
+            conn = ddp.get_conn()
+            r = conn.execute(
+                """SELECT data_referencia, season, modelo_escolhido, cp_w, wp_j,
+                          see_pct, n_pts
+                     FROM cp_resultados
+                    WHERE modalidade = ? AND cp_w IS NOT NULL
+                      AND substr(data_referencia, 1, 10) <= ?
+                    ORDER BY data_referencia DESC LIMIT 1""",
+                (modalidade, d)).fetchone()
+            conn.close()
+        except Exception:
+            r = None
+        if r:
+            out = {'status': 'ok', 'origem': 'instantaneo gravado',
+                   'modalidade': modalidade, 'data': d,
+                   'data_referencia': r[0], 'season': r[1], 'modelo': r[2],
+                   'cp_w': r[3], 'wp_j': r[4], 'see_pct': r[5], 'n_pts': r[6]}
+        else:
+            sys.path.insert(0, _UTILS)
+            import cp_model as cpm
+            from config import season_de
+            registos, _l, marcos = _registos(modalidade, ate=d)
+            if registos:
+                season = season_de(d, marcos)
+                dados = cpm.pontos_de_curvas(registos, modalidade,
+                                             season_activa=season, modo='recuo')
+                melhor = (cpm.calcular_cp_completo(dados, modalidade)
+                          .get('melhor') or {})
+                if melhor.get('cp'):
+                    out = {'status': 'ok', 'origem': 'calculado à data (menor SEE%)',
+                           'modalidade': modalidade, 'data': d, 'season': season,
+                           'modelo': melhor.get('nome'), 'cp_w': melhor.get('cp'),
+                           'wp_j': melhor.get('wp'), 'see_pct': melhor.get('see_pct'),
+                           'n_pts': melhor.get('n_pts')}
+    except Exception as e:
+        out = {'status': 'erro', 'modalidade': modalidade, 'data': d,
+               'mensagem': f'{type(e).__name__}: {e}'}
+    if len(_CACHE_CP_DATA) > 2000:
+        _CACHE_CP_DATA.clear()
+    _CACHE_CP_DATA[chave] = out
+    return out
+
+
+def limpar_cache_cp_data():
+    _CACHE_CP_DATA.clear()
 
 
 def registar(app):

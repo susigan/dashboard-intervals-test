@@ -57,6 +57,12 @@ if db.ENABLED:
             print("Garmin: sincronização de sono e FC de repouso ligada")
     except Exception as _e_g:
         print(f"Garmin: não arrancou ({type(_e_g).__name__}: {_e_g})")
+    try:
+        import wprime_auto
+        if wprime_auto.iniciar():
+            print("W′: gravação automática do histórico ligada")
+    except Exception as _e_w:
+        print(f"W′: gravação automática não arrancou ({type(_e_w).__name__}: {_e_w})")
 else:
     print("Fonte de dados: API Intervals.icu (DATABASE_URL nao definida)")
 
@@ -697,6 +703,16 @@ def api_wprime_historico_preencher():
     return tab_detalhe.api_historico_preencher()
 
 
+@app.route('/api/wprime/historico/diagnostico')
+def api_wprime_historico_diagnostico():
+    return tab_detalhe.api_historico_diagnostico()
+
+
+@app.route('/api/wprime/historico/reconciliar')
+def api_wprime_historico_reconciliar():
+    return tab_detalhe.api_historico_reconciliar()
+
+
 @app.route('/api/activity/<activity_id>/debug')
 def api_activity_debug(activity_id):
     return tab_detalhe.api_debug(activity_id)
@@ -898,6 +914,12 @@ def api_sync():
     """
     res = sync.sync_activities('incremental')
     invalidar_cache()
+    if res.get('ok'):
+        try:
+            import wprime_auto
+            wprime_auto.acordar()     # grava ja' as sessoes novas no historico do W'
+        except Exception:
+            pass
     if res.get('ok') and request.args.get('curvas') != '0':
         try:
             res['curvas'] = sync.sync_power_curves()

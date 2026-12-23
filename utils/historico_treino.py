@@ -21,7 +21,8 @@ from statistics import median
 # sobe quando a analise muda: o botao "gravar sessoes antigas" volta a
 # gravar as que ficaram com uma versao anterior
 # 2: RPE lido contra o RPE esperado do tipo de treino
-VERSAO = 2
+# 3: CP e W' a' data da sessao (nao os de hoje)
+VERSAO = 3
 
 COLS_SESSAO = (
     'activity_id', 'data', 'modalidade', 'cp', 'wp', 'cp_modelo',
@@ -30,7 +31,13 @@ COLS_SESSAO = (
     'dur_med_s', 'pct_cp_med', 'taxa_med', 'gasto_rep_med',
     'gasto_10s', 'gasto_30s', 'gasto_60s', 'gasto_180s',
     'rec_pct_med', 'rec_s_med', 'rec_pct_cp_med', 'fcr60_med',
-    'fc_max_sessao', 'fc_max_atleta', 'assinatura', 'atualizado', 'versao')
+    'fc_max_sessao', 'fc_max_atleta', 'assinatura', 'atualizado', 'versao',
+    'estado', 'fonte', 'cp_origem')
+
+# estado: ok | sem_potencia | sem_cp | erro | apagada
+# fonte: impressao digital da atividade na Intervals.icu (data, duracao,
+# intervalos, potencia ignorada). Se mudar, a sessao volta a ser gravada.
+ESTADOS_FORA = ('apagada',)
 
 COLS_REP = (
     'activity_id', 'n', 'ini_s', 'dur_s', 'watts', 'pct_cp', 'taxa_pct_min',
@@ -51,8 +58,10 @@ def criar_tabelas(cn):
         fc_max_sessao REAL, fc_max_atleta REAL, assinatura TEXT, atualizado TEXT,
         versao INTEGER)""")
     cols = {r[1] for r in cn.execute('PRAGMA table_info(wprime_sessao)')}
-    if 'versao' not in cols:
-        cn.execute('ALTER TABLE wprime_sessao ADD COLUMN versao INTEGER')
+    for col, tipo in (('versao', 'INTEGER'), ('estado', 'TEXT'), ('fonte', 'TEXT'),
+                      ('cp_origem', 'TEXT')):
+        if col not in cols:
+            cn.execute(f'ALTER TABLE wprime_sessao ADD COLUMN {col} {tipo}')
     cn.execute("""CREATE TABLE IF NOT EXISTS wprime_rep (
         activity_id TEXT, n INTEGER, ini_s INTEGER, dur_s INTEGER,
         watts REAL, pct_cp REAL, taxa_pct_min REAL, gasto_pct REAL,
@@ -65,7 +74,8 @@ def criar_tabelas(cn):
 
 
 def linha_sessao(activity_id, data, modalidade, cp, wp, cp_modelo, res,
-                 fc_max_atleta=None, classe_escolhida=None):
+                 fc_max_atleta=None, classe_escolhida=None, fonte=None,
+                 cp_origem=None):
     m = res.get('medidas') or {}
     j = res.get('gasto_janelas') or {}
     rc = res.get('recuperacao') or {}
@@ -86,7 +96,7 @@ def linha_sessao(activity_id, data, modalidade, cp, wp, cp_modelo, res,
         'rec_pct_med': rc.get('rec_pct_med'), 'rec_s_med': rc.get('rec_s_med'),
         'rec_pct_cp_med': rc.get('rec_pct_cp_med'), 'fcr60_med': rc.get('fcr60_med'),
         'fc_max_sessao': res.get('fc_max_sessao'), 'fc_max_atleta': fc_max_atleta,
-        'versao': VERSAO,
+        'versao': VERSAO, 'estado': 'ok', 'fonte': fonte, 'cp_origem': cp_origem,
     }
     reps = [{k: r.get(k) for k in COLS_REP if k != 'activity_id'}
             | {'activity_id': str(activity_id)} for r in res.get('reps') or []]
@@ -126,7 +136,9 @@ def _sessoes(cn, modalidade, antes_de, dias):
     criar_tabelas(cn)
     desde = (datetime.fromisoformat(antes_de[:19]) - timedelta(days=dias)).isoformat()
     cur = cn.execute(f"SELECT {','.join(COLS_SESSAO)} FROM wprime_sessao "
-                     'WHERE modalidade = ? AND data < ? AND data >= ? ORDER BY data',
+                     'WHERE modalidade = ? AND data < ? AND data >= ? '
+                     "AND classe_auto IS NOT NULL AND COALESCE(estado, 'ok') = 'ok' "
+                     'ORDER BY data',
                      (modalidade, antes_de[:19], desde))
     return [dict(zip(COLS_SESSAO, r)) for r in cur.fetchall()]
 
@@ -220,3 +232,43 @@ def resumo(cn, modalidade, classe, data, atual, dias=120):
             f'É a primeira sessão de {classe} em {modalidade} gravada nos últimos '
             f'{dias} dias: a comparação aparece na próxima.')})
     return out
+
+
+def fonte_da_atividade(a):
+    """Impressao digital do que muda a analise: se a atividade for editada
+    na Intervals.icu (cortada, intervalos refeitos, potencia ignorada), a
+    sessao volta a ser gravada."""
+    a = a or {}
+    chave = [str(a.get('start_date_local') or a.get('date') or '')[:19],
+             a.get('type'), a.get('moving_time'), a.get('elapsed_time'),
+             a.get('icu_ignore_power'), a.get('interval_summary'),
+             a.get('icu_rpe') or a.get('perceived_exertion')]
+    return hashlib.md5(json.dumps(chave, sort_keys=True, default=str)
+                       .encode()).hexdigest()
+
+
+def marcar(cn, activity_id, data, modalidade, estado, fonte=None, motivo=None):
+    """Sessao que nao se pode analisar (sem potencia, sem CP, apagada):
+    fica registada para nao se tentar outra vez enquanto nao mudar."""
+    criar_tabelas(cn)
+    cn.execute('DELETE FROM wprime_rep WHERE activity_id = ?', (str(activity_id),))
+    cn.execute("""INSERT INTO wprime_sessao (activity_id, data, modalidade, estado,
+                      fonte, versao, cp_origem, atualizado)
+                  VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                  ON CONFLICT(activity_id) DO UPDATE SET
+                      estado = excluded.estado, fonte = COALESCE(excluded.fonte, fonte),
+                      cp_origem = COALESCE(excluded.cp_origem, cp_origem),
+                      versao = excluded.versao, atualizado = excluded.atualizado,
+                      classe_auto = CASE WHEN excluded.estado = 'apagada'
+                                         THEN classe_auto ELSE NULL END,
+                      assinatura = NULL""",
+               (str(activity_id), str(data or '')[:19], modalidade, estado, fonte,
+                VERSAO, motivo, datetime.now().isoformat(timespec='seconds')))
+    cn.commit()
+
+
+def ja_feitas(cn):
+    """{activity_id: (versao, fonte, estado)} do que ja' esta' gravado."""
+    criar_tabelas(cn)
+    return {r[0]: (r[1], r[2], r[3]) for r in cn.execute(
+        'SELECT activity_id, versao, fonte, estado FROM wprime_sessao')}

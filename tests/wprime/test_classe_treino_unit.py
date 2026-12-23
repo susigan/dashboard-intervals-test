@@ -23,7 +23,7 @@ def sessao(blocos, fc_base=120):
         if rec:
             ivs.append({'type': 'RECOVERY', 'start_index': t, 'end_index': t + rec,
                         'average_watts': wr, 'elapsed_time': rec})
-            watts += [wr] * rec
+            watts += [wr + (j % 2) for j in range(rec)]
             t += rec
     fc = [fc_base + max(0, w - 100) * 0.2 for w in watts]
     tempo = list(range(len(watts)))
@@ -45,7 +45,7 @@ AQ_BIKE = [(300, 80, 60, 50), (300, 100, 60, 50), (300, 120, 60, 50),
 class TestClasse(unittest.TestCase):
 
     def test_aquecimento_fica_fora_da_classe(self):
-        out = analisar(AQ_BIKE + [(1800, 150, 0, 0)])
+        out = analisar(AQ_BIKE + [(1800, 130, 0, 0)])
         self.assertEqual(len(out['aquecimento']), 5)
         self.assertEqual(out['classe'], 'Resistência')
         self.assertTrue(all('n' in r for r in out['reps']))
@@ -72,6 +72,38 @@ class TestClasse(unittest.TestCase):
     def test_sit_com_descanso_longo_e_sprint(self):
         out = analisar([(20, 600, 240, 80)] * 6)
         self.assertEqual(out['classe'], 'Sprints / anaeróbio')
+
+    def test_tempo(self):
+        out = analisar([(1200, 165, 180, 80)] * 2)
+        self.assertEqual(out['classe'], 'Tempo')
+
+    def test_sit_de_30s_com_descanso_longo(self):
+        out = analisar([(31, 520, 240, 80)] * 4)
+        self.assertEqual(out['classe'], 'Sprints / anaeróbio')
+
+    def test_voltas_paradas_passam_a_descanso(self):
+        # erg Concept2: no descanso a potencia fica parada no ultimo valor
+        watts, ivs, t = [], [], 0
+        for k in range(10):
+            ws = [230 + (j % 3) for j in range(45)]
+            ivs.append({'type': 'WORK', 'start_index': t, 'end_index': t + 45,
+                        'average_watts': 231})
+            watts += ws
+            t += 45
+            ivs.append({'type': 'WORK', 'start_index': t, 'end_index': t + 15,
+                        'average_watts': 232})
+            watts += [232] * 15
+            t += 15
+        novos, notas = ct.normalizar_intervalos(watts, ivs, CP, 'Row')
+        self.assertEqual(sum(1 for v in novos if v['type'] == 'RECOVERY'), 10)
+        self.assertTrue(notas)
+
+    def test_bloco_com_30_15_juntas_e_separado(self):
+        watts = ([300] * 30 + [0] * 15) * 8
+        ivs = [{'type': 'WORK', 'start_index': 0, 'end_index': len(watts),
+                'average_watts': 200}]
+        novos, notas = ct.normalizar_intervalos(watts, ivs, CP, 'Bike')
+        self.assertEqual(sum(1 for v in novos if v['type'] == 'WORK'), 8)
 
     def test_limiar(self):
         out = analisar([(720, 190, 180, 80)] * 3)

@@ -28,6 +28,7 @@ from statistics import median, pstdev
 CLASSES = (
     'Resistência',
     'Resistência com picos',
+    'Tempo',
     'Limiar',
     'Limiar alto',
     'VO2max',
@@ -64,6 +65,104 @@ def _escada_do_aquecimento(work, modalidade):
         return [], None
     idx, alvos = achado
     return idx, alvos
+
+
+# Parado: a mesma potencia repetida >= PARADO_S segundos. O PM5 (Row,
+# Ski) mantem o ultimo valor quando se para de puxar; na Bike conta a
+# potencia abaixo de 30% do CP (roda livre).
+PARADO_S = 6
+
+
+def _mascara_parado(watts, cp, segura=True):
+    n = len(watts)
+    par = [False] * n
+    i = 0
+    while i < n:
+        j = i
+        while j + 1 < n and watts[j + 1] == watts[i]:
+            j += 1
+        v = watts[i]
+        if (segura and j - i + 1 >= PARADO_S) or (isinstance(v, (int, float)) and v < 0.3 * cp
+                                     and j - i + 1 >= 3) or v is None:
+            for k in range(i, j + 1):
+                par[k] = True
+        i = j + 1
+    return par
+
+
+def normalizar_intervalos(watts, intervalos, cp, modalidade=None):
+    """Corrige os intervalos da Intervals.icu antes de classificar.
+
+    1. Voltas todas marcadas como WORK (sem RECOVERY): uma volta em que se
+       esteve parado mais de metade do tempo passa a RECOVERY.
+    2. Varias repeticoes curtas juntas num so' bloco (30/15 lido como um
+       bloco de 6 min): parte-se o bloco pelos momentos parado.
+    Devolve (intervalos, [notas]).
+    """
+    ivs = [dict(v) for v in (intervalos or []) if isinstance(v, dict)]
+    if not watts or not ivs or not cp:
+        return ivs, []
+    # so' os ergometros Concept2 seguram o ultimo valor; na Bike em modo
+    # ERG a potencia pode repetir-se a pedalar, por isso la' conta so' a
+    # potencia baixa (roda livre)
+    par = _mascara_parado(watts, cp, segura=modalidade in ('Row', 'Ski'))
+    n = len(watts)
+    notas = []
+
+    def frac(s, e):
+        e = min(n, e)
+        return sum(par[s:e]) / max(1, e - s)
+
+    # uma volta "de trabalho" em que se esteve parado mais de 60% do tempo
+    # e' descanso, haja ou nao outras voltas marcadas como RECOVERY
+    if True:
+        k = 0
+        for v in ivs:
+            s, e = v.get('start_index'), v.get('end_index')
+            if v.get('type') == 'WORK' and s is not None and e is not None \
+                    and frac(s, e) >= 0.6:
+                v['type'] = 'RECOVERY'
+                k += 1
+        if k:
+            notas.append(f'{k} voltas marcadas como trabalho eram descanso '
+                         '(potência parada): contadas como recuperação')
+
+    out = []
+    for v in ivs:
+        s, e = v.get('start_index'), v.get('end_index')
+        if v.get('type') != 'WORK' or s is None or e is None or e - s < 120:
+            out.append(v)
+            continue
+        e = min(n, e)
+        segs, i = [], s
+        while i < e:
+            j = i
+            while j < e and par[j] == par[i]:
+                j += 1
+            segs.append((par[i], i, j))
+            i = j
+        on = [(a, b) for p, a, b in segs if not p and b - a >= 5]
+        off = [(a, b) for p, a, b in segs if p and b - a >= PARADO_S]
+        if len(on) >= 4 and len(off) >= 3:
+            durs = sorted(b - a for a, b in on)
+            med = durs[len(durs) // 2]
+            if med <= 90 and all(0.5 * med <= d <= 1.6 * med for d in durs[1:-1]):
+                for k, (a, b) in enumerate(on):
+                    ws = [x for x in watts[a:b] if isinstance(x, (int, float))]
+                    out.append({'type': 'WORK', 'start_index': a, 'end_index': b,
+                                'average_watts': round(sum(ws) / len(ws)) if ws else None,
+                                'elapsed_time': b - a})
+                    fim = on[k + 1][0] if k + 1 < len(on) else e
+                    if fim > b:
+                        wr = [x for x in watts[b:fim] if isinstance(x, (int, float))]
+                        out.append({'type': 'RECOVERY', 'start_index': b, 'end_index': fim,
+                                    'average_watts': round(sum(wr) / len(wr)) if wr else None,
+                                    'elapsed_time': fim - b})
+                notas.append(f'Um bloco de {_mmss(e - s)} tinha {len(on)} repetições '
+                             f'de ~{_mmss(med)} juntas: separadas pela potência')
+                continue
+        out.append(v)
+    return out, notas
 
 
 def _dur(iv):
@@ -128,6 +227,7 @@ def analisar(watts, hr, intervalos, serie_wprime, cp, wp, modalidade,
         return {'ok': False, 'motivo': 'sem W′'}
     ser = serie_wprime
 
+    intervalos, notas_iv = normalizar_intervalos(watts, intervalos, cp, modalidade)
     ivs = [dict(v) for v in (intervalos or [])
            if isinstance(v, dict) and v.get('start_index') is not None
            and v.get('end_index') is not None]
@@ -195,7 +295,13 @@ def analisar(watts, hr, intervalos, serie_wprime, cp, wp, modalidade,
         'minimo_pct': minimo_pct, 'kj_acima_cp': round(kj, 2),
         'kj_relativo': round(kj_rel, 2),
         'fc_perto_max_s': perto_max_s, 'fc_max_sessao': fc_top,
-        'rpe': rpe_txt, 'sinais': sinais,
+        'rpe': rpe_txt, 'sinais': sinais, 'notas_intervalos': notas_iv,
+        # os intervalos ja' corrigidos, para o grafico e a tabela usarem os
+        # mesmos blocos que a classe (so' quando houve correcao)
+        'intervalos': ([{k: v.get(k) for k in ('type', 'start_index', 'end_index',
+                                              'average_watts')}
+                        | {'elapsed_time': int(_dur(v))} for v in ivs]
+                       if notas_iv else None),
     }
 
 
@@ -213,6 +319,14 @@ def _classificar(reps, cp, wp, minimo_pct, kj, kj_rel, fc_max, perto_max_s):
     fortes = [r for r in reps if r['pct_cp'] >= 88]
     motivos = []
 
+    tempo = [r for r in reps if 75 <= r['pct_cp'] < 88 and r['dur_s'] >= 480]
+    if not fortes and tempo:
+        motivos.append(f'{len(tempo)} bloco{"s" if len(tempo) > 1 else ""} de '
+                       f'~{_mmss(median(r["dur_s"] for r in tempo))} a '
+                       f'{min(r["pct_cp"] for r in tempo)}–{max(r["pct_cp"] for r in tempo)}% '
+                       f'do CP ({round(cp)} W): abaixo do limiar, acima da resistência')
+        motivos.append(f'O W′ ficou em {round(minimo_pct)}%')
+        return 'Tempo', ('Limiar' if max(r['pct_cp'] for r in tempo) >= 85 else None), motivos
     if not fortes:
         if kj_rel >= 1.0:
             motivos.append(f'Sem blocos estruturados, mas gastaste {_kj(kj)} kJ '
@@ -251,7 +365,7 @@ def _classificar(reps, cp, wp, minimo_pct, kj, kj_rel, fc_max, perto_max_s):
     # intermitente de VO2max, nao sprint
     recs = [r['rec_s'] for r in fortes if r.get('rec_s')]
     rec_med = median(recs) if recs else None
-    if dur <= 30 and pct >= 150 and (rec_med is None or rec_med >= max(60, 3 * dur)):
+    if dur <= 40 and pct >= 150 and (rec_med is None or rec_med >= max(60, 3 * dur)):
         return 'Sprints / anaeróbio', None, motivos
     if dur <= 75 and nf >= 4 and pct > 100:
         return 'VO2max intermitente', ('VO2max' if perto else None), motivos
@@ -277,7 +391,7 @@ def _ler_rpe(rpe, sensacao, minimo_pct, kj_rel, perto_max_s, classe, fc_max, fc_
     base = {'tem': True, 'rpe': rpe, 'sensacao': sensacao,
             'nivel_rpe': NOMES_NIVEL[nr], 'nivel_w': NOMES_NIVEL[nw]}
     dif = nr - nw
-    fc = (f' A FC chegou a {fc_top} bpm' + (f' ({round(fc_top / fc_max * 100)}% da máxima).'
+    fc = (f' A FC chegou a {round(fc_top)} bpm' + (f' ({round(fc_top / fc_max * 100)}% da máxima).'
           if fc_max else '.')) if fc_top else ''
     if dif <= -2 or (nr == 0 and nw >= 2):
         base.update(estado='abaixo', texto=(
@@ -340,6 +454,9 @@ def _sinais(reps, aquec, cp, wp, minimo_pct, zero_acima_cp_s,
 
         dmed = median(r['dur_s'] for r in fortes)
         curtos = [r for r in fortes if r['dur_s'] < 0.85 * dmed]
+        # muitos blocos curtos = e' o formato da sessao, nao um bloco cortado
+        if len(curtos) > 2:
+            curtos = []
         for r in curtos:
             out.append({'nivel': 'atencao', 'texto': (
                 f'O bloco {r["n"]} foi mais curto ({_mmss(r["dur_s"])} contra '

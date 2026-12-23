@@ -869,7 +869,8 @@ function drawSeries(canvasId,height,keys){
  // na aba W': o W' a descer e a subir le-se contra os intervalos
  const elS=window.__ELAPSED__||0;
  if(canvasId==='chart'&&elS){
-  const ivs=((DATA&&DATA.intervals&&(DATA.intervals.icu_intervals||DATA.intervals))||[])
+  const clI=window.__RESERVAS__&&window.__RESERVAS__.wprime&&window.__RESERVAS__.wprime.classe;
+  const ivs=(((clI&&clI.intervalos)||(DATA&&DATA.intervals&&(DATA.intervals.icu_intervals||DATA.intervals)))||[])
    .filter(v=>v&&v.type==='WORK'&&v.average_watts!=null&&v.start_index!=null&&v.end_index!=null);
   g.font='10px sans-serif';g.textAlign='center';
   // o aquecimento padrao fica mais apagado e sem numero, como na aba W'
@@ -1474,7 +1475,8 @@ function desenharClasse(c,a){
  }
  mostra(c.gravada);
  document.getElementById('wcPorque').innerHTML=(c.motivos||[]).map(m=>'<li>'+esc(m)+'</li>').join('')
-  +((c.aquecimento||[]).length?'<li style="color:#8b949e">Aquecimento padrão fora da classe: '+c.aquecimento.map(x=>x.alvo+' W').join(' · ')+'</li>':'');
+  +((c.aquecimento||[]).length?'<li style="color:#8b949e">Aquecimento padrão fora da classe: '+c.aquecimento.map(x=>x.alvo+' W').join(' · ')+'</li>':'')
+  +(c.notas_intervalos||[]).map(m=>'<li style="color:#8b949e">'+esc(m)+'</li>').join('');
  const rp=document.getElementById('wcRpe');rp.textContent=(c.rpe||{}).texto||'';rp.className=(c.rpe||{}).estado||'';
  document.getElementById('wcSinais').innerHTML=(c.sinais||[]).map(s=>'<li class="'+s.nivel+'">'+esc(s.texto)+'</li>').join('');
  document.getElementById('wcGrav').onclick=async function(){
@@ -1521,7 +1523,9 @@ function desenharWprime(r,a,d,ci){
  document.getElementById('wSens').textContent=(sm5&&sp5)
   ?'Um erro de 5 W no CP muda o gasto desta sessão de '+sp5.kj_acima_cp.toFixed(1).replace('.',',')+' kJ (CP '+Math.round(sp5.cp)+' W) para '+sm5.kj_acima_cp.toFixed(1).replace('.',',')+' kJ (CP '+Math.round(sm5.cp)+' W), e o mínimo de '+Math.round(sp5.minimo_pct)+'% para '+Math.round(sm5.minimo_pct)+'%.':'';
 
- const ivs=((d.intervals&&(d.intervals.icu_intervals||d.intervals))||[]).filter(x=>x&&x.start_index!=null&&x.end_index!=null);
+ // intervalos corrigidos pela classe (voltas paradas como descanso, 30/15
+ // juntos separados); senao, os da Intervals.icu
+ const ivs=(((r.classe&&r.classe.intervalos)||(d.intervals&&(d.intervals.icu_intervals||d.intervals)))||[]).filter(x=>x&&x.start_index!=null&&x.end_index!=null);
  // Grafico: potencia em area (media de 5 amostras, para tirar o ruido e
  // os zeros de roda livre), com a parte acima do CP a laranja; por baixo
  // o W' restante com a faixa CP +- 5 W. As repeticoes de trabalho levam o

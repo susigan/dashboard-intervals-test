@@ -165,6 +165,17 @@ def marcar_excluido(activity_id, modalidade, data, excluir=True, motivo=None):
     return n
 
 
+def _season_da_data(modalidade, d):
+    """Season a que a data pertence (sem ela, o instantaneo nao se apaga
+    pelo historico, que identifica cada um por modalidade, season e data)."""
+    try:
+        from config import season_de
+        _r, _l, marcos = _registos(modalidade, ate=d)
+        return season_de(d, marcos) if marcos is not None else None
+    except Exception:
+        return None
+
+
 def gravar_cp_da_data(modalidade, data, nota=None):
     """Grava na tab CP-Model o CP desta data (so' com os esforcos ate' ela)."""
     import drive_db_perfil as ddp
@@ -181,7 +192,8 @@ def gravar_cp_da_data(modalidade, data, nota=None):
             cp_w, wp_j, see_pct, n_pts, origem, nota)
            VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
         (d, datetime.now().strftime('%Y-%m-%d %H:%M:%S'), modalidade,
-         r.get('season'), r.get('modelo'), r.get('cp_w'), r.get('wp_j'),
+         r.get('season') or _season_da_data(modalidade, d), r.get('modelo'),
+         r.get('cp_w'), r.get('wp_j'),
          r.get('see_pct'), r.get('n_pts'), 'novo melhor numa sessão', nota))
     cn.commit()
     cn.close()
@@ -773,15 +785,23 @@ def registar(app):
             c = request.get_json(silent=True) or {}
             chave = (c.get('modalidade'), c.get('season'),
                      (c.get('data_referencia') or '')[:10])
-            if not all(chave):
+            if not (chave[0] and chave[2]):
                 return jsonify({'status': 'erro',
-                                'mensagem': 'faltam modalidade, season ou data'}), 400
+                                'mensagem': 'faltam modalidade ou data'}), 400
             conn = ddp.get_conn()
             apagadas = {}
             for t in ('cp_resultados', 'perfil_snapshots', 'limiares_snapshots'):
-                cur = conn.execute(
-                    f"""DELETE FROM {t} WHERE modalidade = ? AND season = ?
-                         AND data_referencia = ?""", chave)
+                if chave[1]:
+                    cur = conn.execute(
+                        f"""DELETE FROM {t} WHERE modalidade = ? AND season = ?
+                             AND data_referencia = ?""", chave)
+                else:
+                    # gravados a partir de uma sessao sem season (antes desta
+                    # correccao): identifica-os a modalidade e a data
+                    cur = conn.execute(
+                        f"""DELETE FROM {t} WHERE modalidade = ?
+                             AND (season IS NULL OR season = '')
+                             AND data_referencia = ?""", (chave[0], chave[2]))
                 apagadas[t] = cur.rowcount
             conn.commit()
             ok, detalhe = ddp.upload()

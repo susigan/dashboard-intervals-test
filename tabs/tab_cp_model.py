@@ -489,7 +489,7 @@ function cpTabela(){
  sel.innerHTML = nomes.map(n=>'<option>'+n+'</option>').join('');
  let h = '<table style="width:100%;border-collapse:collapse;font-size:12px;">'
   +'<tr style="color:#8b949e;text-align:left;border-bottom:1px solid #21262d;">'
-  +'<th style="padding:6px;">Modelo</th><th>CP</th><th>W\\u2032</th>'
+  +'<th style="padding:6px;">Modelo</th><th>CP</th>'+(temPace?'<th>Pace do CP</th>':'')+'<th>W\\u2032</th>'
   +'<th>SEE%</th><th>df</th><th>Pontos</th><th>Durações usadas</th></tr>';
  nomes.forEach(function(n,i){
   const m = ms[n];
@@ -1069,6 +1069,9 @@ function histTabela(){
    + 'isso queira dizer que o limiar mudou.</p>';
  }
  document.getElementById('cpHistTabela').innerHTML = h;
+ document.querySelectorAll('#cpHistTabela .cpDel').forEach(function(b){
+  b.onclick = function(){ cpApagar(b.dataset.dt, b.dataset.sea); };
+ });
 }
 
 function cpApagar(data, season){
@@ -1078,7 +1081,11 @@ function cpApagar(data, season){
    body: JSON.stringify({
      modalidade: document.getElementById('cpModalidade').value,
      season: season, data_referencia: data})})
- .then(r=>r.json()).then(function(){ cpHistorico(); });
+ .then(r=>r.json()).then(function(d){
+   if(d.status==='erro') alert('Não apagou: ' + (d.mensagem||''));
+   else if(d.apagadas && !Object.values(d.apagadas).some(n=>n>0)) alert('Nada encontrado para apagar em ' + data + '.');
+   cpHistorico(); cpCarregar();
+ }).catch(e=>alert('Erro: ' + e.message));
 }
 
 document.addEventListener('DOMContentLoaded', function(){

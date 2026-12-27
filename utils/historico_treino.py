@@ -269,7 +269,7 @@ def marcar(cn, activity_id, data, modalidade, estado, fonte=None, motivo=None):
 
 
 def ja_feitas(cn):
-    """{activity_id: (versao, fonte, estado)} do que ja' esta' gravado."""
+    """{activity_id: (versao, fonte, estado, cp_origem)} do que ja' esta' gravado."""
     criar_tabelas(cn)
-    return {r[0]: (r[1], r[2], r[3]) for r in cn.execute(
-        'SELECT activity_id, versao, fonte, estado FROM wprime_sessao')}
+    return {r[0]: (r[1], r[2], r[3], r[4]) for r in cn.execute(
+        'SELECT activity_id, versao, fonte, estado, cp_origem FROM wprime_sessao')}

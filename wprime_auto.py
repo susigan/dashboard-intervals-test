@@ -80,13 +80,15 @@ def _pendente(feita, fonte):
     """feita = (versao, fonte, estado) gravados, ou None."""
     if feita is None:
         return True
-    versao, fonte_ant, estado = feita
+    versao, fonte_ant, estado = feita[:3]
     if estado == 'apagada':
         return False
     if fonte_ant and fonte and fonte_ant != fonte:
         return True           # editada na Intervals.icu
     if estado in ('sem_potencia',):
         return False          # so' volta se a atividade mudar
+    if len(feita) > 3 and 'provisório' in str(feita[3] or ''):
+        return True           # gravada antes de a curva da sessao chegar
     return (versao or 0) < ht.VERSAO
 
 
@@ -123,7 +125,7 @@ def gravar_uma(a):
         ht.marcar(cn, aid, _data(a), mod, 'sem_potencia', fonte)
         cn.close()
         return 'sem_potencia', None
-    cp, wp, info = td._cp_da_sessao(mod, act.get('start_date_local'))
+    cp, wp, info = td._cp_da_sessao(mod, act.get('start_date_local'), aid)
     if not cp or not wp:
         cn = _ligar()
         ht.marcar(cn, aid, _data(a), mod, 'sem_cp', fonte,

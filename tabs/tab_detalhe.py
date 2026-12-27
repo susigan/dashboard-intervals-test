@@ -282,7 +282,7 @@ def api_reservas(activity_id):
     n = len(streams.get(kw) or streams.get(ks) or [])
     tempo = streams.get('time') or list(range(n))
 
-    cp, wp, cp_info = _cp_da_sessao(mod, act.get('start_date_local'))
+    cp, wp, cp_info = _cp_da_sessao(mod, act.get('start_date_local'), activity_id)
     reservas = {}
 
     if kw and cp and wp:
@@ -429,6 +429,7 @@ def _classe_da_sessao(activity_id, act, mod, streams, kw, kh, wres, cp, wp,
         res['modalidade'] = mod
         res['data'] = data
         if res.get('ok'):
+            res['recorde'] = _recorde_da_sessao(mod, data, activity_id, cp_info)
             res['historico'] = _gravar_historico(activity_id, act, mod, data, cp, wp,
                                                  res, upload=upload, cp_info=cp_info)
         return res
@@ -587,13 +588,58 @@ def _cp_wp_da_modalidade(mod):
     return cp, wp
 
 
-def _cp_da_sessao(mod, data):
+PROVISORIO = 'provisório'
+
+
+def _cp_gravado(activity_id):
+    """O CP e o W' com que a sessao foi gravada a primeira vez (ou None).
+
+    Uma sessao antiga mede-se com o atleta que eras nesse dia: se depois o CP
+    subir, o treino que foi forte continua forte no historico.
+    """
+    if not activity_id:
+        return None
+    try:
+        import drive_db_perfil as ddp
+        import historico_treino as _ht
+        cn = ddp.get_conn()
+        _ht.criar_tabelas(cn)
+        r = cn.execute(
+            "SELECT cp, wp, cp_modelo, cp_origem, atualizado FROM wprime_sessao "
+            "WHERE activity_id = ? AND COALESCE(estado, 'ok') = 'ok' "
+            "AND cp IS NOT NULL AND wp IS NOT NULL AND COALESCE(versao, 0) >= 3",
+            (str(activity_id),)).fetchone()
+        cn.close()
+    except Exception:
+        return None
+    if not r or PROVISORIO in str(r[3] or ''):
+        return None
+    return r
+
+
+def _tem_curva(activity_id):
+    try:
+        import db as _db
+        if not _db.ENABLED:
+            return True
+        return bool(_db._exec("SELECT 1 FROM power_curves WHERE activity_id = ?",
+                              (str(activity_id),), fetch='one'))
+    except Exception:
+        return True       # sem base local nao ha' como saber: nao bloqueia
+
+
+def _cp_da_sessao(mod, data, activity_id=None):
     """CP e W' que valiam na data da sessao: (cp, wp, info).
 
-    Para uma sessao de hoje e' o mesmo da tab CP-Model. Para uma antiga
-    so' conta com os esforcos feitos ate' esse dia e com a season dessa
-    data -- um ano atras o CP de hoje dava um W' errado.
+    1. Se a sessao ja' foi gravada com o CP da sua data, usa esse (fixo).
+    2. Senao, o CP a' data: so' os esforcos ate' esse dia (incluindo os da
+       propria sessao, se ja' estiverem sincronizados) e a season dessa data.
     """
+    g = _cp_gravado(activity_id)
+    if g:
+        info = {'modelo': g[2], 'origem': g[3], 'data': str(data or '')[:10],
+                'a_data': True, 'fixo': True, 'gravado_em': str(g[4] or '')[:10]}
+        return g[0], g[1], info
     try:
         import api_cp as _acp
         d = _acp.cp_na_data(mod, data)
@@ -602,11 +648,78 @@ def _cp_da_sessao(mod, data):
                                           'data_referencia', 'origem', 'data')}
             info['gravado'] = d.get('origem') == 'instantaneo gravado'
             info['a_data'] = True
+            if activity_id and not _tem_curva(activity_id):
+                # a curva desta sessao ainda nao chegou: se ela bateu um
+                # recorde, o CP desta data ainda nao o sabe. Nao fica fixo.
+                info['origem'] = f"{info.get('origem')} ({PROVISORIO}: falta sincronizar esta sessão)"
+                info['provisorio'] = True
             return d['cp_w'], d['wp_j'], info
     except Exception:
         pass
     cp, wp = _cp_wp_da_modalidade(mod)
     return cp, wp, dict(_CACHE_CP.get(mod + '__info') or {})
+
+
+def _recorde_da_sessao(mod, data, activity_id, cp_info=None):
+    """O que o cartao de recorde precisa: os esforcos acima do modelo da
+    vespera, se a sessao esta' excluida do CP e se o CP desta data ja' foi
+    gravado na tab CP-Model."""
+    try:
+        import api_cp as _acp
+        excl = str(activity_id) in _acp.excluidos(mod)
+        d = _acp.cp_na_data(mod, data)
+        gravado = (d.get('origem') == 'instantaneo gravado'
+                   and str(d.get('data_referencia') or '')[:10] == str(data or '')[:10])
+    except Exception:
+        excl, gravado = False, False
+    return {'novos': _novos_melhores(mod, data, activity_id), 'excluido': excl,
+            'cp_gravado': gravado, 'modalidade': mod, 'data': str(data or '')[:10],
+            'provisorio': bool((cp_info or {}).get('provisorio'))}
+
+
+def api_recorde(activity_id):
+    """POST {acao: excluir | incluir | gravar_cp, modalidade, data}."""
+    from flask import jsonify, request
+    corpo = request.get_json(silent=True) or {}
+    acao, mod, data = corpo.get('acao'), corpo.get('modalidade'), corpo.get('data')
+    if acao not in ('excluir', 'incluir', 'gravar_cp') or not mod or not data:
+        return jsonify({'status': 'erro', 'mensagem': 'pedido incompleto'}), 400
+    try:
+        import api_cp as _acp
+        if acao == 'gravar_cp':
+            r = _acp.gravar_cp_da_data(mod, data, nota=f'sessão {activity_id}')
+            return jsonify({'status': 'ok' if r.get('status') == 'ok' else 'erro',
+                            'cp_w': r.get('cp_w'), 'wp_j': r.get('wp_j'),
+                            'modelo': r.get('modelo'), 'mensagem': r.get('mensagem')})
+        n = _acp.marcar_excluido(activity_id, mod, data, excluir=(acao == 'excluir'),
+                                 motivo=corpo.get('motivo'))
+        try:
+            import wprime_auto
+            wprime_auto.acordar()
+        except Exception:
+            pass
+        return jsonify({'status': 'ok', 'sessoes_a_regravar': n})
+    except Exception as e:
+        return jsonify({'status': 'erro', 'mensagem': f'{type(e).__name__}: {e}'}), 500
+
+
+def _novos_melhores(mod, data, activity_id):
+    """Esforcos desta sessao acima do que o modelo da vespera previa."""
+    try:
+        import api_cp as _acp
+        import db as _db
+        from datetime import date as _d, timedelta as _td
+        r = _db._exec("SELECT secs, watts FROM power_curves WHERE activity_id = ?",
+                      (str(activity_id),), fetch='one')
+        if not r:
+            return []
+        ontem = (_d.fromisoformat(str(data)[:10]) - _td(days=1)).isoformat()
+        v = _acp.cp_na_data(mod, ontem)
+        if v.get('status') != 'ok':
+            return []
+        return _acp.melhores_da_sessao(mod, data, r[0], r[1], v['cp_w'], v['wp_j'])
+    except Exception:
+        return []
 
 
 def _corrigir_congelado(streams, kw, achar, mod):
@@ -681,6 +794,15 @@ table.dfa-iv th{text-transform:none;letter-spacing:0}
 .wleg{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:12px;color:#c9d1d9;margin:8px 4px 0}
 .wleg i{display:inline-block;width:12px;height:9px;border-radius:2px;margin-right:5px}
 .wtab td,.wtab th{white-space:nowrap}
+.wrec{border:1px solid #2ea04366;border-radius:10px;padding:12px 16px;margin:0 0 14px;background:#0f1a13}
+.wrec.fora{border-color:#F0883E66;background:#1a140f}
+.wrec h3{margin:0 0 6px;font-size:15px;color:#e6edf3}
+.wrec ul{margin:4px 0 10px;padding-left:18px;font-size:14px;color:#c9d1d9}
+.wrec p{margin:4px 0 10px;font-size:13.5px;color:#9aa4b2}
+.wrec .bts{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.wrec button{background:#21262d;color:#e6edf3;border:1px solid #30363d;border-radius:6px;padding:6px 12px;font-size:13.5px;cursor:pointer}
+.wrec button:hover{border-color:#8b949e}
+.wrec .est{font-size:13px;color:#9aa4b2}
 .wcls{border:1px solid #30363d;border-radius:10px;padding:14px 16px;margin:0 0 16px;background:#11161d}
 .wcls-lab{font-size:12px;color:#8b949e;text-transform:uppercase;letter-spacing:.04em}.wcls-lab .sub{text-transform:none;letter-spacing:0}
 .wcls-nome{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:baseline;margin-top:2px}
@@ -886,6 +1008,7 @@ details.mais{margin:-8px 0 20px}
 <h2>Reserva anaer&oacute;bia (W&prime;)</h2>
 <p class="sub" style="margin:-6px 0 6px">Quanto do W&prime; gastaste acima do CP e quanto recuperaste. Modelo diferencial de Skiba (&tau; = W&prime; &divide; dist&acirc;ncia abaixo do CP).</p>
 <p class="wfonte" id="wFonte"></p>
+<div class="wrec" id="wRecorde" style="display:none"></div>
 <div class="wcls" id="wClasse" style="display:none">
  <div class="wcls-duo">
   <div class="wcls-id"><div class="wcls-lab">Identificado pelo W′ <span class="sub">(sem o aquecimento padrão)</span></div>
@@ -1621,7 +1744,43 @@ function wSim(P,n,t,r,pr,cp,w){let b=w,lo=w;
 function wAlvo(n,t,r,pr,f,cp,w){let lo=cp,hi=cp+w/t+1;
  for(let j=0;j<40;j++){const m=(lo+hi)/2;if(wSim(m,n,t,r,pr,cp,w)>=f*w)lo=m;else hi=m;}
  return lo;}
+function desenharRecorde(c){
+ const box=document.getElementById('wRecorde'),r=(c&&c.recorde)||{};
+ const novos=r.novos||[];
+ if(!novos.length&&!r.excluido){box.style.display='none';return;}
+ const NOME={180:'3 min',300:'5 min',720:'12 min',1200:'20 min'};
+ const dd=(r.data||'').split('-').reverse().join('/');
+ let h='';
+ if(r.excluido){
+  box.className='wrec fora';
+  h='<h3>Esta sessão não conta para o CP</h3><p>Marcaste os esforços desta sessão como erro. O CP e o W′ a partir de '+dd+' são calculados sem eles.</p>'
+   +'<div class="bts"><button data-a="incluir">Voltar a contar</button><span class="est"></span></div>';
+ }else{
+  box.className='wrec';
+  h='<h3>Novo melhor nesta sessão</h3><ul>'+novos.map(n=>'<li><b>'+NOME[n.t]+'</b>: '+n.watts+' W (o modelo da véspera dava '+n.previsto+' W)</li>').join('')+'</ul>'
+   +'<p>'+(r.provisorio?'Esta sessão ainda não foi sincronizada: depois disso o CP de '+dd+' passa a contar com este esforço.'
+      :'Já conta sozinho: o CP e o W′ a partir de '+dd+' incluem este esforço. Não precisas de fazer nada.')
+   +' Se foi um erro (pico do monitor, sensor), tira-o do CP.</p>'
+   +'<div class="bts">'+(r.cp_gravado?'<span class="est">CP desta data gravado na tab CP-Model ✓</span>'
+      :'<button data-a="gravar_cp">Gravar como novo CP</button>')
+   +'<button data-a="excluir">Não conta (foi um erro)</button><span class="est"></span></div>';
+ }
+ box.innerHTML=h;box.style.display='';
+ const est=box.querySelector('.est:last-child');
+ box.querySelectorAll('button').forEach(b=>b.onclick=()=>{
+  const a=b.dataset.a;
+  if(a==='excluir'&&!confirm('Tirar os esforços desta sessão do CP? As sessões gravadas a partir de '+dd+' voltam a ser analisadas.'))return;
+  box.querySelectorAll('button').forEach(x=>x.disabled=true);est.textContent='A gravar…';
+  fetch('/api/activity/'+AID+'/recorde',{method:'POST',headers:{'Content-Type':'application/json'},
+   body:JSON.stringify({acao:a,modalidade:r.modalidade,data:r.data})}).then(x=>x.json()).then(d=>{
+   if(d.status!=='ok'){est.textContent='Erro: '+(d.mensagem||'');box.querySelectorAll('button').forEach(x=>x.disabled=false);return;}
+   if(a==='gravar_cp'){est.textContent='Gravado: CP '+Math.round(d.cp_w)+' W, W′ '+(d.wp_j/1000).toFixed(1).replace('.',',')+' kJ ('+d.modelo+')';return;}
+   est.textContent='Feito. A recalcular…';setTimeout(()=>location.reload(),900);
+  }).catch(e=>{est.textContent='Erro: '+e.message;box.querySelectorAll('button').forEach(x=>x.disabled=false);});
+ });
+}
 function desenharClasse(c,a){
+ desenharRecorde(c);
  const box=document.getElementById('wClasse');
  if(!c||!c.ok){box.style.display='none';return;}
  box.style.display='';

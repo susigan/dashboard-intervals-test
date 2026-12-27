@@ -163,8 +163,8 @@ def migrar(
     try:
         rows = cn_orig.execute(
             "SELECT activity_id, bp1_w, bp1_bpm, bp2_w, bp2_bpm, "
-            "       json_completo, analisado_em "
-            "FROM moxy_analises"
+            "       json_completo, data_gravacao AS analisado_em "
+            "FROM moxy_analises"  # a tabela antiga nunca teve analisado_em
         ).fetchall()
         contagens['moxy_analises'] = len(rows)
         if not dry_run and rows:

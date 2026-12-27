@@ -131,6 +131,25 @@ BODY = r"""
   </tr></thead>
   <tbody id="tbl"><tr><td class="loading">A carregar...</td></tr></tbody>
 </table></div>
+
+<div id="runPace" style="display:none">
+<h2>Corrida: o pace de cada recorde de potência</h2>
+<div class="sub" id="runSub">A potência do relógio depende da velocidade: um salto do GPS vira um recorde de potência falso. O custo (W/kg ÷ m/s) mostra-o: costuma ser quase igual de sessão para sessão.</div>
+<div class="wrap" style="max-height:520px;margin-bottom:20px"><table>
+  <thead><tr>
+    <th>Duracao</th><th class="num">Watts</th><th class="num">Pace</th><th class="num">km/h</th>
+    <th class="num">Inclinação</th><th class="num">Custo</th><th>Estado</th><th>Data</th><th>Sessao</th>
+  </tr></thead>
+  <tbody id="runPot"></tbody></table></div>
+<h2>Corrida: melhores por pace</h2>
+<div class="sub" id="runSubPace">Melhor pace de cada duração, e o pace ajustado à inclinação (GAP, só a partir de 2 min). Sem as sessões marcadas como erro, e sem esforços curtos de sessões em que o GPS saltou.</div>
+<div class="wrap" style="max-height:520px"><table>
+  <thead><tr>
+    <th>Duracao</th><th class="num">Pace</th><th class="num">km/h</th><th class="num">GAP</th>
+    <th class="num">GAP km/h</th><th>Data</th><th>Sessao</th>
+  </tr></thead>
+  <tbody id="runMelhores"></tbody></table></div>
+</div>
 """
 
 JS = r"""
@@ -334,8 +353,44 @@ async function load(){
  }
  PESO=null;
  try{ kpis();drawCurva();drawProg();tabela();
-      if(typeof tabelaComparacao==='function') tabelaComparacao(); }
+      if(typeof tabelaComparacao==='function') tabelaComparacao();
+      runPace(); }
  catch(e){ falhou('Erro a desenhar: '+e.message); }
+}
+
+// ─── Corrida: pace dos recordes ──────────────────────────────────────────
+async function runPace(){
+ const tipo=document.getElementById('tipo').value;
+ const box=document.getElementById('runPace');
+ if(tipo!=='Run'){box.style.display='none';return;}
+ box.style.display='';
+ const desde=document.getElementById('desde').value;
+ let d;
+ try{ d=await (await fetch('/api/run/recordes'+(desde?'?desde='+desde:''))).json(); }
+ catch(e){ document.getElementById('runSub').textContent='Erro: '+e.message; return; }
+ if(d.status==='erro'){ document.getElementById('runSub').textContent='Erro: '+d.mensagem; return; }
+ const nf=x=>String(x).replace('.',',');
+ const EST={normal:['normal','#2ECC71'],suspeito:['suspeito: custo fora do habitual','#F0883E'],
+  excluido:['marcado como erro','#8b949e'],gps:['GPS com saltos nesta sessão','#F0883E'],sem_dados:['—','#8b949e'],sem_pace:['pace ainda por calcular','#8b949e']};
+ const hab=d.custo_habitual;
+ document.getElementById('runSub').innerHTML='A potência do relógio depende da velocidade: um salto do GPS vira um recorde de potência falso. '
+  +'O teu custo habitual é <b>'+(hab?nf(hab.toFixed(2)):'—')+'</b> (W/kg ÷ m/s, '+d.n_sessoes+' corridas)'
+  +(d.faltam?'; faltam '+d.faltam+' corridas por calcular, em segundo plano':'')+'.';
+ const lnk=(a,n)=>'<a href="/activity/'+a+'">'+(n||a)+'</a>';
+ document.getElementById('runPot').innerHTML=(d.potencia||[]).map(r=>{
+  const e=EST[r.estado]||EST.sem_dados;
+  return '<tr><td><b>'+fmtD(r.secs)+'</b></td><td class="num">'+r.watts+'</td>'
+   +'<td class="num">'+(r.pace||'—')+'</td><td class="num">'+(r.kmh!=null?nf(r.kmh):'—')+'</td>'
+   +'<td class="num">'+(r.grade_pct!=null?nf(r.grade_pct)+'%':'—')+'</td>'
+   +'<td class="num">'+(r.custo!=null?nf(r.custo.toFixed(2)):'—')+'</td>'
+   +'<td style="color:'+e[1]+'">'+e[0]+'</td><td>'+r.date+'</td><td>'+lnk(r.activity_id,r.name)+'</td></tr>';
+ }).join('')||'<tr><td class="loading">Sem recordes.</td></tr>';
+ document.getElementById('runMelhores').innerHTML=(d.pace||[]).map(r=>
+  '<tr><td><b>'+fmtD(r.secs)+'</b></td><td class="num">'+(r.pace||'—')+'</td>'
+  +'<td class="num">'+(r.kmh!=null?nf(r.kmh):'—')+'</td><td class="num">'+(r.gap_pace||'—')+'</td>'
+  +'<td class="num">'+(r.gap_kmh!=null?nf(r.gap_kmh):'—')+'</td><td>'+(r.date||'—')+'</td>'
+  +'<td>'+(r.activity_id?lnk(r.activity_id,r.name):'—')+'</td></tr>').join('')
+  ||'<tr><td class="loading">Ainda sem pace calculado: as corridas são calculadas em segundo plano.</td></tr>';
 }
 
 // ─── Comparar seasons ────────────────────────────────────────────────────

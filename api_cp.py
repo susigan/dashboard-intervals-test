@@ -165,6 +165,17 @@ def marcar_excluido(activity_id, modalidade, data, excluir=True, motivo=None):
     return n
 
 
+def _refazer_sessoes(conn, modalidade, desde):
+    """O CP desta modalidade mudou a partir de `desde`: o W' das sessoes
+    dessa data em diante volta a ser calculado (em segundo plano)."""
+    try:
+        sys.path.insert(0, _UTILS)
+        import historico_treino as _ht
+        return _ht.invalidar_cp(conn, modalidade, desde)
+    except Exception:
+        return 0
+
+
 def _season_da_data(modalidade, d):
     """Season a que a data pertence (sem ela, o instantaneo nao se apaga
     pelo historico, que identifica cada um por modalidade, season e data)."""
@@ -195,6 +206,7 @@ def gravar_cp_da_data(modalidade, data, nota=None):
          r.get('season') or _season_da_data(modalidade, d), r.get('modelo'),
          r.get('cp_w'), r.get('wp_j'),
          r.get('see_pct'), r.get('n_pts'), 'novo melhor numa sessão', nota))
+    _refazer_sessoes(cn, modalidade, d)
     cn.commit()
     cn.close()
     limpar_cache_cp_data()
@@ -575,7 +587,8 @@ def registar(app):
                      json.dumps(res.get('modelos') or {}),
                      json.dumps(res.get('veloclinic') or {}),
                      'power_curves / Intervals.icu', corpo.get('nota')))
-                escrito['cp'] = {'modelo': escolhido, 'cp_w': cp_w}
+                escrito['cp'] = {'modelo': escolhido, 'cp_w': cp_w,
+                                 'sessoes_a_refazer': _refazer_sessoes(conn, modalidade, data_ref)}
                 limpar_cache_cp_data()
 
             perfil = None
@@ -802,6 +815,9 @@ def registar(app):
                         f"""DELETE FROM {t} WHERE modalidade = ?
                              AND data_referencia = ?""", (chave[0], chave[2]))
                 apagadas[t] = cur.rowcount
+            if apagadas.get('cp_resultados'):
+                apagadas['sessoes_a_refazer'] = _refazer_sessoes(conn, chave[0], chave[2])
+                limpar_cache_cp_data()
             conn.commit()
             ok, detalhe = ddp.upload()
             conn.close()

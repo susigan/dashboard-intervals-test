@@ -98,6 +98,24 @@ class TestCpFixo(unittest.TestCase):
         self.assertIsNone(self.td._cp_gravado('i3'))
 
 
+    def test_cp_de_versao_antiga_nao_fica_fixo(self):
+        # gravada com uma regra de seasons antiga: volta a calcular o CP da data
+        self._gravar('i4', 282.0, 9000.0, 'calculado à data (menor SEE%)',
+                     versao=ht.CP_FIXO_DESDE - 1)
+        self.assertIsNone(self.td._cp_gravado('i4'))
+        self.assertTrue(wa._pendente((ht.CP_FIXO_DESDE - 1, 'x', 'ok', 'calculado'), 'x'))
+
+    def test_cp_gravado_ou_apagado_refaz_as_seguintes(self):
+        self._gravar('i5', 180.0, 15000.0, 'calculado à data (menor SEE%)')
+        self.cn.execute("UPDATE wprime_sessao SET data='2026-12-26T08:00:00' WHERE activity_id='i5'")
+        self._gravar('i6', 175.0, 15000.0, 'calculado à data (menor SEE%)')
+        self.cn.execute("UPDATE wprime_sessao SET data='2026-12-20T08:00:00' WHERE activity_id='i6'")
+        n = api_cp._refazer_sessoes(self.cn, 'Row', '2026-12-24')
+        self.assertEqual(n, 1)                          # so' a de depois
+        self.assertIsNone(self.td._cp_gravado('i5'))
+        self.assertIsNotNone(self.td._cp_gravado('i6'))
+        self.assertEqual(api_cp._refazer_sessoes(self.cn, 'Bike', '2026-12-24'), 0)
+
     def test_excluir_esforco_recalcula_as_seguintes(self):
         self._gravar('i1', 180.0, 15000.0, 'calculado à data (menor SEE%)')
         self.cn.execute("UPDATE wprime_sessao SET data='2026-02-01' WHERE activity_id='i1'")

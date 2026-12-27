@@ -796,11 +796,10 @@ def registar(app):
                         f"""DELETE FROM {t} WHERE modalidade = ? AND season = ?
                              AND data_referencia = ?""", chave)
                 else:
-                    # gravados a partir de uma sessao sem season (antes desta
-                    # correccao): identifica-os a modalidade e a data
+                    # sem season (gravados a partir de uma sessao, ou a
+                    # tabela nao a tinha): a modalidade e a data identificam-nos
                     cur = conn.execute(
                         f"""DELETE FROM {t} WHERE modalidade = ?
-                             AND (season IS NULL OR season = '')
                              AND data_referencia = ?""", (chave[0], chave[2]))
                 apagadas[t] = cur.rowcount
             conn.commit()

@@ -1009,7 +1009,8 @@ function histTabela(){
    porData[r.data_referencia]||{}, r); });
  cps.forEach(r=>{ porData[r.data_referencia] = Object.assign(
    porData[r.data_referencia]||{}, {cp_w:r.cp_w, wp_j:r.wp_j,
-   modelo_escolhido:r.modelo_escolhido, see_pct:r.see_pct}); });
+   modelo_escolhido:r.modelo_escolhido, see_pct:r.see_pct},
+   r.season&&!(porData[r.data_referencia]||{}).season?{season:r.season}:{}); });
  const datas = Object.keys(porData).sort().reverse();
  if(!datas.length){
   document.getElementById('cpHistTabela').innerHTML =

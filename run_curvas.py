@@ -252,7 +252,9 @@ def recordes(desde=None, ate=None):
                      # GAP em menos de 2 min depende demais do ruido da altitude
                      'gap_pace': gg and s >= 120 and pr.pace_txt(gg['vel']) or None,
                      'gap_kmh': gg and s >= 120 and round(gg['vel'] * 3.6, 1) or None})
-    return {'custo_habitual': hab, 'n_sessoes': len(curvas), 'potencia': potencia,
+    pesos = [c['weight'] for c in sorted(curvas, key=lambda c: c['date']) if c.get('weight')]
+    return {'custo_habitual': hab, 'peso': pesos[-1] if pesos else None,
+            'n_sessoes': len(curvas), 'potencia': potencia,
             'pace': pace, 'excluidos': sorted(excl), 'pace_suspeitos': suspeitos,
             'faltam': len(pendentes()) if db.ENABLED else None}
 

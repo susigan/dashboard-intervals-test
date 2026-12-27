@@ -154,6 +154,28 @@ BODY = r"""
 
 JS = r"""
 let R=null,PESO=null;
+// Corrida: pace equivalente de uma potencia, em plano, com o custo habitual
+// (W/kg / m/s) e o peso mais recente. Null fora da corrida.
+let RUNEQ=null, RUNPOT={};
+function paceEq(w){
+ if(!RUNEQ||!w||w<=0) return null;
+ const v=w/(RUNEQ.peso*RUNEQ.hab); if(!(v>0)) return null;
+ const s=Math.round(1000/v); return Math.floor(s/60)+':'+String(s%60).padStart(2,'0');
+}
+// segundo eixo, a direita: o pace equivalente de cada linha da grelha
+function eixoPace(g,x,valores,Y,PT){
+ if(!RUNEQ) return;
+ g.save(); g.font='10px sans-serif'; g.fillStyle='#E3B341'; g.textAlign='left';
+ valores.forEach(function(v){const t=paceEq(v); if(t) g.fillText(t,x+6,Y(v)+3);});
+ g.restore();
+}
+function LEG_PACE(){
+ return RUNEQ?'<span style="color:#E3B341">eixo direito: pace equivalente /km (plano, custo '
+  +RUNEQ.hab.toFixed(2).replace('.',',')+', '+String(RUNEQ.peso).replace('.',',')+' kg)</span>':'';
+}
+function tipPace(w){
+ const t=paceEq(w); return t?linhaTip('#E3B341','Pace equivalente',t+' /km'):'';
+}
 function fmtD(s){
  if(s<60)return s+'s';
  if(s<3600){const m=s/60;return (m%1?m.toFixed(1):m)+'min';}
@@ -165,7 +187,7 @@ function drawCurva(){
  const g=o.g,W=o.W,H=o.H;
  const durs=R.duracoes||[];
  if(!durs.length){noData(g,W,H,'Sem curvas guardadas. Corre /api/sync/curvas');return;}
- const PL=54,PR=18,PT=12,PB=30,w=W-PL-PR,h=H-PT-PB;
+ const PL=54,PR=RUNEQ?52:18,PT=12,PB=30,w=W-PL-PR,h=H-PT-PB;
  const vals=durs.map(s=>R.melhores[s].watts);
  const mx=Math.max.apply(null,vals),mn=0;
  const lmin=Math.log10(durs[0]),lmax=Math.log10(durs[durs.length-1]);
@@ -184,6 +206,7 @@ function drawCurva(){
   g.beginPath();g.arc(x,y,2.5,0,6.29);g.fill();});
  g.font='10px sans-serif';g.textAlign='right';
  for(let i=0;i<=4;i++)g.fillText(Math.round(mx-(mx-mn)*i/4)+'W',PL-6,PT+h*i/4+3);
+ eixoPace(g,PL+w,[0,1,2,3,4].map(i=>mx-(mx-mn)*i/4),v=>PT+h-(v-mn)/(mx-mn||1)*h,PT);
  g.fillStyle='#8b949e';g.textAlign='center';
  [1,5,30,60,300,1200,3600].forEach(function(s){
   if(s<durs[0]||s>durs[durs.length-1])return;
@@ -207,7 +230,7 @@ function drawCurva(){
  document.getElementById('lgCurva').innerHTML=
   '<span><i style="background:#5DADE2"></i>Melhor de sempre</span>'+
   (rp?'<span><i style="background:#F4D03F"></i>'+ref.value+'</span>':'')+
-  '<span>'+durs.length+' duracoes</span>';
+  '<span>'+durs.length+' duracoes</span>'+LEG_PACE();
 
  registarTip('chCurva',function(mx_,my_,rw){
   const esc=rw/W, x=mx_/esc;
@@ -219,6 +242,9 @@ function drawCurva(){
   const m=R.melhores[alvo]; if(!m) return '';
   let html='<div class="th">'+fmtD(alvo)+'</div>';
   html+=linhaTip('#5DADE2','Melhor',Math.round(m.watts)+' W');
+  html+=tipPace(m.watts);
+  const rr=RUNPOT[alvo];
+  if(rr&&rr.pace) html+=linhaTip('#8b949e','Pace real da sessão',rr.pace+' /km'+(rr.grade_pct?' ('+String(rr.grade_pct).replace('.',',')+'%)':''));
   if(PESO) html+=linhaTip('#8b949e','W/kg',(m.watts/PESO).toFixed(2));
   if(m.date) html+='<div class="tr"><span>Quando</span><b>'+m.date+'</b></div>';
   if(m.name) html+='<div class="tr"><span>Sessao</span><b>'+m.name+'</b></div>';
@@ -244,9 +270,9 @@ function drawProg(){
  const hist=(R.progressao||{})[s]||[];
  document.getElementById('lgProg').innerHTML=
   '<span><i style="background:#F4D03F"></i>'+fmtD(s)+'</span><span>'+
-  hist.length+' recordes</span>';
+  hist.length+' recordes</span>'+LEG_PACE();
  if(hist.length<1){noData(g,W,H,'Sem progressao para esta duracao');return;}
- const PL=54,PR=18,PT=12,PB=30,w=W-PL-PR,h=H-PT-PB;
+ const PL=54,PR=RUNEQ?52:18,PT=12,PB=30,w=W-PL-PR,h=H-PT-PB;
  const t0=new Date(hist[0].date).getTime();
  const t1=Date.now();
  const vals=hist.map(x=>x.watts);
@@ -266,6 +292,7 @@ function drawProg(){
  hist.forEach(function(p){g.beginPath();g.arc(X(p.date),Y(p.watts),3,0,6.29);g.fill();});
  g.font='10px sans-serif';g.textAlign='right';g.fillStyle='#8b949e';
  for(let i=0;i<=4;i++)g.fillText(Math.round(mx-(mx-mn)*i/4)+'W',PL-6,PT+h*i/4+3);
+ eixoPace(g,PL+w,[0,1,2,3,4].map(i=>mx-(mx-mn)*i/4),Y,PT);
  g.textAlign='center';
  for(let i=0;i<=5;i++){
   const t=t0+(t1-t0)*i/5;
@@ -359,16 +386,23 @@ async function load(){
 }
 
 // ─── Corrida: pace dos recordes ──────────────────────────────────────────
+function redesenharPace(){
+ try{ if(R){drawCurva();drawProg();} if(SE&&typeof drawSeasons==='function') drawSeasons(); }catch(e){}
+}
 async function runPace(){
  const tipo=document.getElementById('tipo').value;
  const box=document.getElementById('runPace');
- if(tipo!=='Run'){box.style.display='none';return;}
+ if(tipo!=='Run'){box.style.display='none';
+  if(RUNEQ){RUNEQ=null;RUNPOT={};redesenharPace();} return;}
  box.style.display='';
  const desde=document.getElementById('desde').value;
  let d;
  try{ d=await (await fetch('/api/run/recordes'+(desde?'?desde='+desde:''))).json(); }
  catch(e){ document.getElementById('runSub').textContent='Erro: '+e.message; return; }
  if(d.status==='erro'){ document.getElementById('runSub').textContent='Erro: '+d.mensagem; return; }
+ RUNEQ=(d.custo_habitual&&d.peso)?{hab:d.custo_habitual,peso:d.peso}:null;
+ RUNPOT={}; (d.potencia||[]).forEach(r=>{RUNPOT[r.secs]=r;});
+ redesenharPace();
  const nf=x=>String(x).replace('.',',');
  const EST={normal:['normal','#2ECC71'],suspeito:['suspeito: custo fora do habitual','#F0883E'],
   excluido:['marcado como erro','#8b949e'],gps:['GPS com saltos nesta sessão','#F0883E'],sem_dados:['—','#8b949e'],sem_pace:['pace ainda por calcular','#8b949e']};
@@ -406,7 +440,7 @@ function drawSeasons(){
  document.getElementById('lgSeasons').innerHTML=activas.map(function(s){
   const i=SE.seasons.indexOf(s);
   const n=SE.por_season[s].n_sessoes;
-  return '<span><i style="background:'+corSeason(i)+'"></i>'+s+' ('+n+')</span>';}).join('');
+  return '<span><i style="background:'+corSeason(i)+'"></i>'+s+' ('+n+')</span>';}).join('')+LEG_PACE();
  if(!activas.length){ noData(g,W,H,'Escolhe pelo menos uma season'); return; }
 
  const durs=SE.duracoes||[];
@@ -416,7 +450,7 @@ function drawSeasons(){
   const m=SE.por_season[s].melhores[d]; if(m&&m.watts>mx)mx=m.watts;}));
  if(!mx){ noData(g,W,H); return; }
 
- const PL=50,PR=16,PT=12,PB=28,w=W-PL-PR,h=H-PT-PB;
+ const PL=50,PR=RUNEQ?52:16,PT=12,PB=28,w=W-PL-PR,h=H-PT-PB;
  const lmin=Math.log10(Math.max(1,durs[0])),lmax=Math.log10(durs[durs.length-1]);
  const X=s=>PL+w*(Math.log10(Math.max(1,s))-lmin)/((lmax-lmin)||1);
  const Y=v=>PT+h-v/mx*h;
@@ -440,6 +474,7 @@ function drawSeasons(){
 
  g.fillStyle='#8b949e';g.font='10px sans-serif';g.textAlign='right';
  for(let i=0;i<=4;i++)g.fillText(Math.round(mx-mx*i/4)+'W',PL-6,PT+h*i/4+3);
+ eixoPace(g,PL+w,[0,1,2,3,4].map(i=>mx-mx*i/4),Y,PT);
  g.textAlign='center';
  [1,5,15,60,300,1200,3600].forEach(function(s){
   if(s<durs[0]||s>durs[durs.length-1])return;
@@ -456,7 +491,7 @@ function drawSeasons(){
   activas.forEach(function(s){
    const m=SE.por_season[s].melhores[alvo];
    if(!m) return;
-   html+=linhaTip(corSeason(SE.seasons.indexOf(s)),s,Math.round(m.watts)+' W');});
+   html+=linhaTip(corSeason(SE.seasons.indexOf(s)),s,Math.round(m.watts)+' W'+(paceEq(m.watts)?' · '+paceEq(m.watts)+'/km':''));});
   if(activas.length>1){
    const a=SE.por_season[activas[0]].melhores[alvo];
    const b=SE.por_season[activas[1]].melhores[alvo];

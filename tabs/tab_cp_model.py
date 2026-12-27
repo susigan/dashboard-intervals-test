@@ -136,10 +136,18 @@ BODY = """
 JS = """
 let CP = null, HIST = null, CP_AJUSTES = '';
 let CP_ESCALA = null, CP_PONTOS = [], CP_DURS = [];
+// Corrida: pace equivalente de uma potencia, em plano (custo habitual e peso)
+let RUNEQ = null;
+function paceEq(w){
+ if(!RUNEQ||!w||w<=0) return null;
+ const v=w/(RUNEQ.peso*RUNEQ.hab); if(!(v>0)) return null;
+ const s=Math.round(1000/v); return Math.floor(s/60)+':'+String(s%60).padStart(2,'0');
+}
 
 function cpRunCS(){
  const box=document.getElementById('cpRun');
- if(document.getElementById('cpModalidade').value!=='Run'){box.style.display='none';return;}
+ if(document.getElementById('cpModalidade').value!=='Run'){box.style.display='none';
+  if(RUNEQ){RUNEQ=null; if(CP&&CP.ok) cpDraw();} return;}
  box.style.display='';
  const per=document.getElementById('cpPeriodo').value.split(':');
  let q='';
@@ -151,6 +159,8 @@ function cpRunCS(){
  document.getElementById('cpRunTxt').textContent='a calcular…';
  fetch('/api/run/velocidade_critica'+q).then(r=>r.json()).then(function(d){
   if(d.status!=='ok'){document.getElementById('cpRunTxt').textContent='Erro: '+(d.mensagem||'');return;}
+  RUNEQ=(d.custo_habitual&&d.peso)?{hab:d.custo_habitual,peso:d.peso}:null;
+  if(CP&&CP.ok) cpDraw();
   const m=(d.vel||{}).modelo, g=(d.gap||{}).modelo, cpp=d.cp_potencia||{};
   document.getElementById('cpRunCards').innerHTML=
    card('Velocidade crítica', m?m.pace+' /km':'—', m?nf(m.kmh)+' km/h · '+d.ambito:'')
@@ -522,7 +532,8 @@ function cpDraw(){
  tmin=Math.max(30,tmin*0.7); tmax=tmax*1.4;
  pmin=pmin*0.80; pmax=pmax*1.06;
 
- const PL=56, PR=104, PT=14, PB=42, w=W-PL-PR, h=H-PT-PB;
+ const PL=56, PR=RUNEQ?154:104, PT=14, PB=42, w=W-PL-PR, h=H-PT-PB;
+ const XR=PL+w+(RUNEQ?50:0);   // rotulos a direita, depois do eixo do pace
  const lt=Math.log(tmin), lT=Math.log(tmax);
  const X = t => PL + (Math.log(t)-lt)/((lT-lt)||1)*w;
  const Y = p => PT + h - (p-pmin)/((pmax-pmin)||1)*h;
@@ -534,7 +545,11 @@ function cpDraw(){
   const pv=pmin+(pmax-pmin)*i/4, y=Y(pv);
   g.beginPath(); g.moveTo(PL,y); g.lineTo(PL+w,y); g.stroke();
   g.textAlign='right'; g.fillText(Math.round(pv)+'W', PL-6, y+4);
+  if(paceEq(pv)){ g.fillStyle='#E3B341'; g.textAlign='left';
+   g.fillText(paceEq(pv), PL+w+6, y+4); g.fillStyle='#8b949e'; }
  }
+ if(RUNEQ){ g.textAlign='left'; g.fillStyle='#E3B341'; g.font='10px sans-serif';
+  g.fillText('pace eq. /km', PL+w+6, PT+h+18); g.fillStyle='#8b949e'; g.font='11px sans-serif'; }
  [60,180,300,720,1200,3600].forEach(function(t){
   if(t<tmin||t>tmax) return;
   const x=X(t);
@@ -569,7 +584,7 @@ function cpDraw(){
   g.beginPath(); g.moveTo(PL,y); g.lineTo(PL+w,y); g.stroke();
   g.setLineDash([]); g.lineWidth=1;
   g.fillStyle='#58A6FF'; g.textAlign='left';
-  g.fillText('CP ' + Math.round(m.cp) + 'W', PL+w+6, y+4);
+  g.fillText('CP ' + Math.round(m.cp) + 'W', XR+6, y+4);
  }
  // MMP60 como validação
  if(CP.mmp60_val){
@@ -577,7 +592,7 @@ function cpDraw(){
   g.strokeStyle='#8b949e'; g.setLineDash([2,4]);
   g.beginPath(); g.moveTo(PL,y); g.lineTo(PL+w,y); g.stroke(); g.setLineDash([]);
   g.fillStyle='#8b949e'; g.textAlign='left';
-  g.fillText('MMP60 ' + Math.round(CP.mmp60_val) + 'W', PL+w+6, y+4);
+  g.fillText('MMP60 ' + Math.round(CP.mmp60_val) + 'W', XR+6, y+4);
  }
 
  // pontos MMP reais
@@ -595,7 +610,7 @@ function cpDraw(){
  g.textAlign='left'; g.font='10px sans-serif';
  nomes.slice(0,6).forEach(function(n,i){
   g.fillStyle=CP_CORES[i%CP_CORES.length];
-  g.fillText(n, PL+w+6, PT+14+i*13);
+  g.fillText(n, XR+6, PT+14+i*13);
  });
  g.font='11px sans-serif';
  cpLigarTip();
@@ -624,6 +639,7 @@ function cpLigarTip(){
    const pcp=(CP.pace_dos_mmp||{})[k];
    let h='<b>'+(Math.round(perto.t/60*10)/10)+' min · '+Math.round(perto.w)+' W'
     +(pcp&&pcp.texto?' · '+pcp.texto:'')+'</b>'
+    +(paceEq(perto.w)?'<br><span style="color:#E3B341;">pace equivalente '+paceEq(perto.w)+'/km</span>':'')
     +'<br><span style="color:#8b949e;">'+((CP.datas_dos_mmp||{})[k]||'—')
     +' · '+((CP.seasons_dos_mmp||{})[k]||'—')+'</span>'
     +'<br><span style="color:'+(perto.usado?'#3FB950':'#8b949e')+';">'
@@ -646,7 +662,8 @@ function cpLigarTip(){
    const mo=CP.modelos[n];
    if(!mo.cp||!mo.wp) return;
    h+='<br><span style="color:'+CP_CORES[i%CP_CORES.length]+';">'+n+'</span> <b>'
-    +Math.round(mo.cp+mo.wp/t)+' W</b>';
+    +Math.round(mo.cp+mo.wp/t)+' W</b>'
+    +(paceEq(mo.cp+mo.wp/t)?' <span style="color:#E3B341;">'+paceEq(mo.cp+mo.wp/t)+'/km</span>':'');
   });
   const temPace = !!(CP.pace_dos_mmp);
  const sel = document.getElementById('cpModeloEscolhido');

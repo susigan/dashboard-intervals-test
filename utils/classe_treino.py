@@ -79,24 +79,76 @@ def _escada_do_aquecimento(work, modalidade):
 PARADO_S = 6
 
 
-def _mascara_parado(watts, cp, segura=True):
+CONGELADO_S = 8           # potencia (e cadencia) exatamente iguais: monitor parado
+ERGOMETROS_PM5 = ('Row', 'Ski')
+ESFORCO_CONTINUO_S = 480  # teste sem blocos marcados: >= 8 min acima do CP
+
+
+def trechos_congelados(watts, cadencia=None, min_s=CONGELADO_S):
+    """[(inicio, fim)] em que a potencia (e a cadencia, se houver) ficou
+    exatamente igual e acima de 0 durante pelo menos min_s amostras.
+
+    O monitor Concept2 (PM5) repete o ultimo valor quando se para: a
+    potencia, a cadencia e o ritmo ficam parados enquanto a FC desce. A
+    remar ou no SkiErg a potencia muda de remada para remada.
+    """
+    n = len(watts or [])
+    cad = cadencia if cadencia and len(cadencia) == n else None
+    out, i = [], 0
+    while i < n:
+        v = watts[i]
+        j = i
+        while j + 1 < n and watts[j + 1] == v and (cad is None or cad[j + 1] == cad[i]):
+            j += 1
+        if isinstance(v, (int, float)) and v > 0 and j - i + 1 >= min_s:
+            out.append((i, j + 1))
+        i = j + 1
+    return out
+
+
+def corrigir_congelado(watts, cadencia, modalidade):
+    """Potencia para o W': os trechos congelados do PM5 passam a 0 W (o
+    atleta estava parado). Devolve (watts, {'trechos', 'segundos'}) ou
+    (watts, None) se nao houve nada a corrigir."""
+    if modalidade not in ERGOMETROS_PM5 or not watts:
+        return watts, None
+    tr = trechos_congelados(watts, cadencia)
+    if not tr:
+        return watts, None
+    w = list(watts)
+    seg = 0
+    for a, b in tr:
+        # as 2 primeiras amostras sao a ultima remada a serio
+        for k in range(a + 2, b):
+            w[k] = 0
+        seg += max(0, b - a - 2)
+    return w, {'trechos': len(tr), 'segundos': seg}
+
+
+def _mascara_parado(watts, cp, segura=True, cadencia=None):
     n = len(watts)
     par = [False] * n
+    if segura:
+        # com cadencia so' conta se tambem ela parou: num teste a potencia
+        # pode repetir-se uns segundos com a remada a mudar
+        for a, b in trechos_congelados(watts, cadencia,
+                                       CONGELADO_S if cadencia else PARADO_S):
+            for k in range(a, b):
+                par[k] = True
     i = 0
     while i < n:
         j = i
         while j + 1 < n and watts[j + 1] == watts[i]:
             j += 1
         v = watts[i]
-        if (segura and j - i + 1 >= PARADO_S) or (isinstance(v, (int, float)) and v < 0.3 * cp
-                                     and j - i + 1 >= 3) or v is None:
+        if (isinstance(v, (int, float)) and v < 0.3 * cp and j - i + 1 >= 3) or v is None:
             for k in range(i, j + 1):
                 par[k] = True
         i = j + 1
     return par
 
 
-def normalizar_intervalos(watts, intervalos, cp, modalidade=None):
+def normalizar_intervalos(watts, intervalos, cp, modalidade=None, cadencia=None):
     """Corrige os intervalos da Intervals.icu antes de classificar.
 
     1. Voltas todas marcadas como WORK (sem RECOVERY): uma volta em que se
@@ -111,7 +163,8 @@ def normalizar_intervalos(watts, intervalos, cp, modalidade=None):
     # so' os ergometros Concept2 seguram o ultimo valor; na Bike em modo
     # ERG a potencia pode repetir-se a pedalar, por isso la' conta so' a
     # potencia baixa (roda livre)
-    par = _mascara_parado(watts, cp, segura=modalidade in ('Row', 'Ski'))
+    par = _mascara_parado(watts, cp, segura=modalidade in ERGOMETROS_PM5,
+                          cadencia=cadencia)
     n = len(watts)
     notas = []
 
@@ -122,16 +175,67 @@ def normalizar_intervalos(watts, intervalos, cp, modalidade=None):
     # uma volta "de trabalho" em que se esteve parado mais de 60% do tempo
     # e' descanso, haja ou nao outras voltas marcadas como RECOVERY
     if True:
-        k = 0
+        k, tiros, novos = 0, 0, []
         for v in ivs:
             s, e = v.get('start_index'), v.get('end_index')
             if v.get('type') == 'WORK' and s is not None and e is not None \
                     and frac(s, e) >= 0.6:
+                # o tiro a serio e' o inicio da volta, antes de o monitor
+                # congelar: se foi forte, fica como repeticao curta
+                # a volta costuma comecar no instante em que congela: o tiro
+                # esta' nos segundos antes (ate' 40 s, acima do CP)
+                a, b = s, s
+                while a > 0 and s - a < 40 and not par[a - 1] \
+                        and isinstance(watts[a - 1], (int, float)) and watts[a - 1] >= cp:
+                    a -= 1
+                while b < min(n, e) and not par[b]:
+                    b += 1
+                ws = [x for x in watts[a:b] if isinstance(x, (int, float))]
+                if b - a >= 5 and ws and sum(ws) / len(ws) >= 1.2 * cp:
+                    if a < s and novos and novos[-1].get('end_index') == s:
+                        # o descanso anterior acaba onde o tiro comeca
+                        p0 = novos[-1]
+                        if p0.get('start_index', 0) < a:
+                            p0['end_index'] = a
+                            p0['elapsed_time'] = a - p0['start_index']
+                            wp0 = [x for x in watts[p0['start_index']:a]
+                                   if isinstance(x, (int, float))]
+                            p0['average_watts'] = round(sum(wp0) / len(wp0)) if wp0 else None
+                    novos.append({'type': 'WORK', 'start_index': a, 'end_index': b,
+                                  'average_watts': round(sum(ws) / len(ws)),
+                                  'elapsed_time': b - a})
+                    wr = [x for x in watts[b:e] if isinstance(x, (int, float))]
+                    novos.append({'type': 'RECOVERY', 'start_index': b, 'end_index': e,
+                                  'average_watts': round(sum(wr) / len(wr)) if wr else None,
+                                  'elapsed_time': e - b})
+                    tiros += 1
+                    continue
                 v['type'] = 'RECOVERY'
                 k += 1
+            novos.append(v)
+        # descansos seguidos juntam-se num so' (o tiro fica com o descanso a seguir)
+        ivs = []
+        for v in novos:
+            if ivs and v.get('type') == 'RECOVERY' and ivs[-1].get('type') == 'RECOVERY' \
+                    and ivs[-1].get('end_index') == v.get('start_index'):
+                p0 = ivs[-1]
+                d0, d1 = _dur(p0), _dur(v)
+                aw = [x for x in (p0.get('average_watts'), v.get('average_watts')) if x is not None]
+                p0['end_index'] = v['end_index']
+                p0['elapsed_time'] = d0 + d1
+                if len(aw) == 2 and d0 + d1:
+                    p0['average_watts'] = round((p0['average_watts'] * d0 + v['average_watts'] * d1) / (d0 + d1))
+                continue
+            ivs.append(v)
+        if tiros:
+            notas.append((f'{tiros} voltas tinham' if tiros > 1 else '1 volta tinha')
+                         + ' um tiro no início e depois o monitor congelou a potência: '
+                         'o tiro conta como repetição, o resto como descanso')
         if k:
-            notas.append(f'{k} voltas marcadas como trabalho eram descanso '
-                         '(potência parada): contadas como recuperação')
+            notas.append((f'{k} voltas marcadas como trabalho eram descanso '
+                          if k > 1 else '1 volta marcada como trabalho era descanso ')
+                         + '(potência parada): contada' + ('s' if k > 1 else '')
+                         + ' como recuperação')
 
     out = []
     for v in ivs:
@@ -220,7 +324,8 @@ def _nivel_wprime(minimo_pct, kj_rel, perto_max_s):
 
 def analisar(watts, hr, intervalos, serie_wprime, cp, wp, modalidade,
              fc_max=None, rpe=None, sensacao=None, kj_acima_cp=None,
-             zero_acima_cp_s=0, historico_aquecimento=None):
+             zero_acima_cp_s=0, historico_aquecimento=None, cadencia=None,
+             congelado=None):
     """Classe da sessao, leitura do RPE e sinais de que algo correu mal.
 
     watts, hr          streams a 1 amostra por segundo (indices dos intervalos)
@@ -233,7 +338,8 @@ def analisar(watts, hr, intervalos, serie_wprime, cp, wp, modalidade,
         return {'ok': False, 'motivo': 'sem W′'}
     ser = serie_wprime
 
-    intervalos, notas_iv = normalizar_intervalos(watts, intervalos, cp, modalidade)
+    intervalos, notas_iv = normalizar_intervalos(watts, intervalos, cp, modalidade,
+                                                 cadencia=cadencia)
     ivs = [dict(v) for v in (intervalos or [])
            if isinstance(v, dict) and v.get('start_index') is not None
            and v.get('end_index') is not None]
@@ -309,6 +415,17 @@ def analisar(watts, hr, intervalos, serie_wprime, cp, wp, modalidade,
 
     classe, segunda, motivos = _classificar(reps, cp, wp, minimo_pct, kj,
                                             kj_rel, fc_max, perto_max_s)
+    # um teste sem blocos marcados (5 km, 20 min): a Intervals.icu nao
+    # marcou trabalho, mas houve um esforco continuo acima do CP ate'
+    # esvaziar o W'
+    if classe in ('Resistência', 'Resistência com picos') and minimo_pct <= 10:
+        p_cont, s_cont = _melhor_media(watts, ESFORCO_CONTINUO_S)
+        if p_cont and p_cont >= cp:
+            dur_c = _esforco_continuo(watts, s_cont, cp)
+            classe, segunda = 'Máximo / teste', 'Limiar alto'
+            motivos = [f'Sem blocos marcados, mas um esforço contínuo de ~{_mmss(dur_c)} '
+                       f'a {round(p_cont / cp * 100)}% do CP ({round(cp)} W)',
+                       f'O W′ desceu até {round(minimo_pct)}%: foi um teste ou um esforço máximo']
     janelas = gasto_em_janelas(ser, wp)
     recup = _recuperacao(reps, cp, minimo_pct, zero_acima_cp_s)
     medidas = _medidas(reps, cp, minimo_pct, kj_rel, fc_max, janelas)
@@ -317,6 +434,12 @@ def analisar(watts, hr, intervalos, serie_wprime, cp, wp, modalidade,
                        classe, fc_max, fc_top)
     sinais = _sinais(reps, aquec, cp, wp, minimo_pct, zero_acima_cp_s,
                      historico_aquecimento, rpe_txt)
+    if congelado:
+        sinais.insert(0, {'nivel': 'info', 'texto': (
+            f'O monitor congelou a potência em {congelado["trechos"]} '
+            f'trecho{"s" if congelado["trechos"] > 1 else ""} '
+            f'({_mmss(congelado["segundos"])} no total): potência e cadência '
+            'paradas enquanto descansavas. No W′ contam como paragem (0 W).')})
 
     return {
         'ok': True,
@@ -335,6 +458,38 @@ def analisar(watts, hr, intervalos, serie_wprime, cp, wp, modalidade,
                         | {'elapsed_time': int(_dur(v))} for v in ivs]
                        if notas_iv else None),
     }
+
+
+def _melhor_media(watts, janela):
+    """(maior media de potencia em `janela` amostras seguidas, inicio)."""
+    w = [x if isinstance(x, (int, float)) else 0 for x in (watts or [])]
+    if len(w) < janela:
+        return None, None
+    soma = sum(w[:janela])
+    melhor, ini = soma, 0
+    for i in range(janela, len(w)):
+        soma += w[i] - w[i - janela]
+        if soma > melhor:
+            melhor, ini = soma, i - janela + 1
+    return melhor / janela, ini
+
+
+def _esforco_continuo(watts, ini, cp):
+    """Duracao do esforco a' volta da melhor janela: estende-se enquanto a
+    media de 30 s ficar acima de 90% do CP."""
+    w = [x if isinstance(x, (int, float)) else 0 for x in (watts or [])]
+    n = len(w)
+
+    def m30(i):
+        seg = w[max(0, i - 15):min(n, i + 15)]
+        return sum(seg) / max(1, len(seg))
+    a = ini
+    while a > 0 and m30(a - 1) >= 0.9 * cp:
+        a -= 1
+    b = min(n, ini + ESFORCO_CONTINUO_S)
+    while b < n and m30(b) >= 0.9 * cp:
+        b += 1
+    return b - a
 
 
 def _mmss(s):
@@ -398,8 +553,10 @@ def _classificar(reps, cp, wp, minimo_pct, kj, kj_rel, fc_max, perto_max_s):
         return 'Máximo / teste', (_por_duracao(dur) if dur <= 480 else None), motivos
     # SIT: sprints curtos e muito acima do CP, com descanso longo para
     # recuperar o W' antes do seguinte. 30/15 a 150% e' Intermitente.
-    if dur <= 40 and pct >= 150 and (rec_med is None or rec_med >= max(60, 3 * dur)):
-        return 'SIT', None, motivos
+    # (no remo e no SkiErg um tiro de 15-20 s fica a ~130-150% do CP: a
+    # potencia demora umas remadas a subir)
+    if dur <= 40 and pct >= 130 and (rec_med is None or rec_med >= max(60, 3 * dur)):
+        return 'SIT', ('HIIT' if pct < 150 else None), motivos
     if dur <= 60 and nf >= 4 and pct > 100 and curto_desc:
         return 'Intermitente', ('VO2max' if perto else None), motivos
     if pct <= 100:
@@ -410,7 +567,7 @@ def _classificar(reps, cp, wp, minimo_pct, kj, kj_rel, fc_max, perto_max_s):
     if nf <= 2 and dur >= 480 and pct > 100 and minimo_pct < 50:
         return 'Máximo / teste', 'Limiar alto', motivos
     if pct >= 110 and dur <= 120:
-        return 'HIIT', ('SIT' if dur <= 45 and pct >= 150 else None), motivos
+        return 'HIIT', ('SIT' if dur <= 45 and pct >= 130 else None), motivos
     if pct >= 110 and dur <= 210:
         return 'HIIT longo', ('VO2max' if perto else 'HIIT'), motivos
     # acima do CP, blocos de mais de 3:30
@@ -565,7 +722,7 @@ ALVOS = {
                      ('rec_rel', 'descanso / bloco', None, 1.5, 0),
                      ('minimo', 'W′ mínimo (%)', None, 50, -1)],
     'SIT': [('dur', 'duração dos blocos', None, 40, 0),
-            ('taxa', 'velocidade de gasto (% W′/min)', 30, None, 1),
+            ('taxa', 'velocidade de gasto (% W′/min)', 20, None, 1),
             ('ini_min', 'W′ no início de cada sprint (%)', 85, None, 0)],
     'Máximo / teste': [('minimo', 'W′ mínimo (%)', None, 5, -1)],
     'Técnica / cadência': [],

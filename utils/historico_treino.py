@@ -22,7 +22,8 @@ from statistics import median
 # gravar as que ficaram com uma versao anterior
 # 2: RPE lido contra o RPE esperado do tipo de treino
 # 3: CP e W' a' data da sessao (nao os de hoje)
-VERSAO = 3
+# 4: potencia congelada do PM5 conta como paragem; teste sem blocos marcados
+VERSAO = 4
 
 COLS_SESSAO = (
     'activity_id', 'data', 'modalidade', 'cp', 'wp', 'cp_modelo',

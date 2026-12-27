@@ -162,6 +162,65 @@ def carregar(desde=None, ate=None):
     return out
 
 
+def relacao_pace():
+    """Relacao potencia -> velocidade no formato de
+    perfil_metabolico.regressao_pace_watts (pace_de_watts usa-a tal como
+    esta): velocidade = watts / (peso x custo habitual), em plano. E' a
+    mesma conversao do eixo de pace dos graficos. None sem custo calculado."""
+    curvas = carregar()
+    custos = [c['custo'] for c in curvas]
+    hab = pr.custo_habitual(custos)
+    pesos = [c['weight'] for c in curvas if c.get('weight')]
+    peso = pesos[-1] if pesos else None
+    if not (hab and peso):
+        return None
+    return {'suficiente': True, 'metodo': 'custo', 'declive_ms_por_w': 1.0 / (peso * hab),
+            'intercepto_ms': 0.0, 'custo_habitual': hab, 'peso': peso,
+            'n': sum(1 for c in custos if c)}
+
+
+def paces_dos_pontos(pontos, datas=None):
+    """Pace de cada ponto de potencia do CP-Model.
+
+    pontos: [{'t', 'w'}]; datas: {str(t): 'AAAA-MM-DD'} (datas_dos_mmp).
+    Procura a corrida desse dia com essa potencia nessa duracao e devolve o
+    pace REAL nessa janela (com a inclinacao media); sem ela, o pace
+    equivalente em plano (custo habitual e peso). Antes usava-se uma recta
+    das medias de sessoes inteiras (r2 ~0,3), que dava 6:03/km a 412 W.
+    -> ({str(t): {...}}, {'custo_habitual', 'peso'})"""
+    curvas = carregar()
+    hab = pr.custo_habitual([c['custo'] for c in curvas])
+    pesos = [c['weight'] for c in curvas if c.get('weight')]
+    peso = pesos[-1] if pesos else None
+    datas = datas or {}
+    out = {}
+    for p in pontos or []:
+        t, w = int(p['t']), float(p['w'])
+        real, dmin = None, None
+        for c in curvas:
+            if datas.get(str(t)) and c['date'] != datas[str(t)]:
+                continue
+            wc = _por_secs(c, 'watts').get(t)
+            v = _por_secs(c, 'vel_pot').get(t)
+            if not wc or not v or abs(wc - w) > max(2.0, 0.01 * w):
+                continue
+            if dmin is None or abs(wc - w) < dmin:
+                g = _por_secs(c, 'grade_pot').get(t) if c.get('grade_pot') else None
+                dmin = abs(wc - w)
+                real = {'seg_km': round(1000 / v, 1), 'texto': pr.pace_txt(v) + '/km',
+                        'origem': 'real', 'activity_id': c['activity_id'],
+                        'grade_pct': round(g * 100, 1) if g else None}
+        if real:
+            out[str(t)] = real
+        elif hab and peso and t >= 120:
+            # abaixo de 2 min a potencia inclui a aceleracao: o equivalente
+            # em plano daria paces que ninguem correu
+            v = w / (peso * hab)
+            out[str(t)] = {'seg_km': round(1000 / v, 1), 'texto': pr.pace_txt(v) + '/km',
+                           'origem': 'equivalente'}
+    return out, {'custo_habitual': hab, 'peso': peso}
+
+
 def _por_secs(c, chave):
     return {int(s): v for s, v in zip(c['secs'], c[chave] or []) if v}
 

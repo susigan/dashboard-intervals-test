@@ -110,3 +110,27 @@ class TestCSPorSeason(unittest.TestCase):
         self.assertEqual(best[300][0], 3.4)
         self.assertEqual(best[300][2], 'b')
         self.assertEqual(set(seas.values()), {'Out'})
+
+
+class TestPaceDosPontosCP(unittest.TestCase):
+    """O pace de um ponto do CP e' o real da corrida de onde veio."""
+
+    def test_real_e_equivalente(self):
+        import run_curvas as rc
+        c = {'activity_id': 'a', 'date': '2026-04-23', 'weight': 85.0, 'custo': 1.4,
+             'secs': [60, 300], 'watts': [700, 412], 'vel_pot': [5.0, 3.5],
+             'grade_pot': [0, -0.006], 'vel': [], 'gap': [], 'w_vel': []}
+        orig = rc.carregar
+        outras = [dict(c, activity_id=f'x{i}', date=f'2026-03-0{i}') for i in range(1, 6)]
+        rc.carregar = lambda *a, **k: [c] + outras
+        try:
+            out, eq = rc.paces_dos_pontos([{'t': 300, 'w': 412}, {'t': 720, 'w': 375},
+                                           {'t': 60, 'w': 999}],
+                                          {'300': '2026-04-23', '720': '2026-06-14'})
+        finally:
+            rc.carregar = orig
+        self.assertEqual(out['300']['origem'], 'real')
+        self.assertEqual(out['300']['texto'], pr.pace_txt(3.5) + '/km')
+        self.assertEqual(out['720']['origem'], 'equivalente')
+        self.assertNotIn('60', out)        # abaixo de 2 min, sem equivalente
+        self.assertEqual(eq['peso'], 85.0)

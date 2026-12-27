@@ -284,6 +284,141 @@ _TABELAS = [
     ON perfil_snapshots (modalidade, data_referencia)""",
     """CREATE INDEX IF NOT EXISTS ix_lim_mod_campo_data
     ON limiares_snapshots (modalidade, campo, data_referencia)""",
+
+    # MOXY e biblioteca de treinos: o codigo (api_moxy.py, app.py,
+    # tab_detalhe.py) ainda le e grava estas tabelas na base do perfil.
+    # Tinham saido deste ficheiro em 02/10/2026; numa base nova o INSERT
+    # falhava com "no such table". Definicoes da ultima versao que as tinha.
+    """CREATE TABLE IF NOT EXISTS moxy_analises (
+    activity_id     TEXT PRIMARY KEY,
+    modalidade      TEXT,
+    data            TEXT,
+    -- limiares
+    perfil          TEXT,
+    bp1_w           REAL,
+    bp1_bpm         REAL,
+    bp2_w           REAL,
+    bp2_bpm         REAL,
+    bp2_origem      TEXT,
+    smo2max         REAL,
+    smo2min         REAL,
+    n_degraus       INTEGER,
+    -- 5-1-5
+    us_score        REAL,
+    us_limitador    TEXT,
+    pc_score        REAL,
+    pc_limitador    TEXT,
+    -- rede causal
+    rede_limitador  TEXT,
+    rede_pct        TEXT,
+    -- qualidade e proveniencia
+    pct_artefacto   REAL,
+    corte_inicio_s  REAL,
+    corte_fim_s     REAL,
+    -- limiares pelo protocolo de degraus (Yogev/Rogers): as duas
+    -- transicoes do mesmo teste, medidas opticamente
+    lt1_reox_w      REAL,
+    lt1_reox_de     REAL,
+    lt1_reox_ate    REAL,
+    mlss_dessat_w   REAL,
+    mlss_dessat_de  REAL,
+    mlss_dessat_ate REAL,
+    versao_analise  TEXT,
+    json_completo   TEXT,
+    data_gravacao   TEXT
+)""",
+    """CREATE INDEX IF NOT EXISTS ix_moxy_mod_data
+    ON moxy_analises (modalidade, data)""",
+    """CREATE TABLE IF NOT EXISTS moxy_cortes (
+    activity_id     TEXT PRIMARY KEY,
+    modalidade      TEXT,
+    data            TEXT,
+    inicio_s        REAL,
+    fim_s           REAL,
+    origem          TEXT,
+    proposto_s      REAL,
+    nota            TEXT,
+    data_gravacao   TEXT
+)""",
+    """CREATE TABLE IF NOT EXISTS moxy_modo_blocos (
+    activity_id   TEXT PRIMARY KEY,
+    modo          TEXT NOT NULL,   -- 'automatico' | 'sincronizado'
+    gravado_em    TEXT NOT NULL
+)""",
+    """CREATE TABLE IF NOT EXISTS moxy_rpe (
+    activity_id     TEXT NOT NULL,
+    bloco_indice    INTEGER NOT NULL,
+    watts_medio     REAL,
+    t0_s            REAL,
+    t1_s            REAL,
+    rpe             INTEGER NOT NULL,
+    gravado_em      TEXT,
+    PRIMARY KEY (activity_id, bloco_indice)
+)""",
+    """CREATE TABLE IF NOT EXISTS training_library (
+    id                   INTEGER PRIMARY KEY AUTOINCREMENT,
+    nome                 TEXT    NOT NULL,
+    modalidade           TEXT    NOT NULL,     -- Bike|Row|Ski|Run
+    tipo_treino          TEXT,                 -- Threshold|VO2|SIT|HIIT|Z2|...
+    objetivo             TEXT,
+    limitador            TEXT,                 -- cardiaco|periferico|respiratorio|...
+    zona                 TEXT,                 -- Z1|Z2|Z3
+    series               INTEGER,
+    work_seconds         INTEGER,
+    recovery_seconds     INTEGER,
+    work_total_seconds   INTEGER,              -- series × work_seconds (calculado ou manual)
+    duration_total_seconds INTEGER,
+    intensidade_min      REAL,
+    intensidade_max      REAL,
+    intensidade_unidade  TEXT,                 -- W|%CP|%FTP|%FC|RPE|min/500m
+    alvo_power_min       REAL,
+    alvo_power_max       REAL,
+    alvo_hr_min          REAL,
+    alvo_hr_max          REAL,
+    alvo_rpe_min         REAL,
+    alvo_rpe_max         REAL,
+    descricao            TEXT,
+    instrucoes           TEXT,
+    progressao           TEXT,
+    prioridade           TEXT    DEFAULT 'principal',  -- principal|possível|complementar
+    ativo                INTEGER DEFAULT 1,
+    criado_em            TEXT    NOT NULL,
+    atualizado_em        TEXT    NOT NULL
+)""",
+    """CREATE TABLE IF NOT EXISTS training_library_blocks (
+    id                   INTEGER PRIMARY KEY AUTOINCREMENT,
+    training_id          INTEGER NOT NULL REFERENCES training_library(id),
+    ordem                INTEGER NOT NULL DEFAULT 0,
+    tipo_bloco           TEXT,                 -- warmup|work|recovery|cooldown|Z2
+    nome                 TEXT,
+    series               INTEGER,
+    duration_seconds     INTEGER,
+    work_seconds         INTEGER,
+    recovery_seconds     INTEGER,
+    intensidade_min      REAL,
+    intensidade_max      REAL,
+    intensidade_unidade  TEXT,
+    zona                 TEXT,
+    alvo_power_min       REAL,
+    alvo_power_max       REAL,
+    alvo_hr_min          REAL,
+    alvo_hr_max          REAL,
+    observacoes          TEXT
+)""",
+    """CREATE INDEX IF NOT EXISTS ix_tlb_training ON training_library_blocks(training_id)""",
+    """CREATE TABLE IF NOT EXISTS training_executions (
+    id                   INTEGER PRIMARY KEY AUTOINCREMENT,
+    training_id          INTEGER REFERENCES training_library(id),
+    activity_id          TEXT    NOT NULL,
+    modalidade           TEXT,
+    analisado_em         TEXT    NOT NULL,
+    percentual_execucao  REAL,
+    classificacao        TEXT,   -- executado_conforme|parcialmente|fora_protocolo|nao_avaliavel
+    resultado_json       TEXT,   -- JSON com detalhes da análise
+    limitador_contexto   TEXT    -- limitador activo no momento da execução
+)""",
+    """CREATE INDEX IF NOT EXISTS ix_te_training ON training_executions(training_id)""",
+    """CREATE INDEX IF NOT EXISTS ix_te_activity ON training_executions(activity_id)""",
 ]
 
 # Colunas a adicionar em tabelas existentes (migrações não destrutivas)
@@ -297,6 +432,15 @@ _MIGRATIONS = [
     ("vst_conjuntos", "analisado_em",              "TEXT", "NULL"),
     ("vst_conjuntos", "criado_em",                 "TEXT", "NULL"),
     ("vst_conjuntos", "actualizado_em",            "TEXT", "NULL"),
+    # moxy_analises: colunas acrescentadas depois de a tabela existir
+    ("moxy_analises", "lt1_reox_w",      "REAL",    "NULL"),
+    ("moxy_analises", "lt1_reox_de",     "REAL",    "NULL"),
+    ("moxy_analises", "lt1_reox_ate",    "REAL",    "NULL"),
+    ("moxy_analises", "mlss_dessat_w",   "REAL",    "NULL"),
+    ("moxy_analises", "mlss_dessat_de",  "REAL",    "NULL"),
+    ("moxy_analises", "mlss_dessat_ate", "REAL",    "NULL"),
+    ("moxy_analises", "vo2max_previsto", "REAL",    "NULL"),
+    ("moxy_analises", "vo2max_plausivel","INTEGER", "NULL"),
 ]
 
 # Migrações de dados (executadas em aplicar_schema, idempotentes)

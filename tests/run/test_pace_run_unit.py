@@ -83,3 +83,30 @@ class TestEstado(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class TestCSPorSeason(unittest.TestCase):
+    """A velocidade critica segue a regra das seasons do CP."""
+
+    def _curva(self, aid, data, vel):
+        return {'activity_id': aid, 'date': data, 'weight': 85, 'secs': list(pr.DUR_CS),
+                'vel': [vel] * len(pr.DUR_CS), 'gap': None, 'w_vel': None, 'custo': 1.35,
+                'saltos_m': 0, 'distancia': 10000, 'gps_mau': False}
+
+    def _melhores(self, curvas):
+        import run_curvas as rc
+        marcos = [('2026-01-01', 'Jan'), ('2026-10-01', 'Out')]
+        return rc._melhores_por_season(curvas, 'vel', 'Out', marcos, 1.35)
+
+    def test_season_nova_lenta_usa_a_anterior(self):
+        best, seas = self._melhores([self._curva('a', '2026-04-23', 3.5),
+                                     self._curva('b', '2026-12-03', 3.0)])
+        self.assertEqual(best[300][0], 3.5)
+        self.assertEqual(set(seas.values()), {'Jan'})
+
+    def test_season_nova_dentro_da_margem_passa_a_valer(self):
+        best, seas = self._melhores([self._curva('a', '2026-04-23', 3.5),
+                                     self._curva('b', '2026-12-03', 3.4)])
+        self.assertEqual(best[300][0], 3.4)
+        self.assertEqual(best[300][2], 'b')
+        self.assertEqual(set(seas.values()), {'Out'})

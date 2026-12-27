@@ -607,8 +607,8 @@ def _cp_gravado(activity_id):
         r = cn.execute(
             "SELECT cp, wp, cp_modelo, cp_origem, atualizado FROM wprime_sessao "
             "WHERE activity_id = ? AND COALESCE(estado, 'ok') = 'ok' "
-            "AND cp IS NOT NULL AND wp IS NOT NULL AND COALESCE(versao, 0) >= 3",
-            (str(activity_id),)).fetchone()
+            "AND cp IS NOT NULL AND wp IS NOT NULL AND COALESCE(versao, 0) >= ?",
+            (str(activity_id), _ht.CP_FIXO_DESDE)).fetchone()
         cn.close()
     except Exception:
         return None

@@ -24,7 +24,13 @@ from statistics import median
 # 3: CP e W' a' data da sessao (nao os de hoje)
 # 4: potencia congelada do PM5 conta como paragem; teste sem blocos marcados
 # 5: CP da sessao pela regra das seasons (sem misturar uma season fraca com a anterior)
-VERSAO = 5
+# 6: o CP de cada sessao volta a ser o da sua data pela regra actual (as
+#    gravadas antes ficaram com o CP de regras antigas); e um CP gravado ou
+#    apagado na tab CP-Model marca para refazer as sessoes a partir dessa data
+VERSAO = 6
+# o CP guardado numa sessao so' e' reutilizado (fixo) se foi gravado a partir
+# desta versao; abaixo dela a sessao recalcula o CP da sua data
+CP_FIXO_DESDE = 6
 
 COLS_SESSAO = (
     'activity_id', 'data', 'modalidade', 'cp', 'wp', 'cp_modelo',
@@ -267,6 +273,18 @@ def marcar(cn, activity_id, data, modalidade, estado, fonte=None, motivo=None):
                (str(activity_id), str(data or '')[:19], modalidade, estado, fonte,
                 VERSAO, motivo, datetime.now().isoformat(timespec='seconds')))
     cn.commit()
+
+
+def invalidar_cp(cn, modalidade, desde):
+    """O CP desta modalidade mudou a partir de `desde` (um CP gravado ou
+    apagado na tab CP-Model): as sessoes dessa data em diante voltam a
+    calcular o CP da sua data. As anteriores nao mudam. -> quantas."""
+    criar_tabelas(cn)
+    cur = cn.execute(
+        "UPDATE wprime_sessao SET versao = 0 WHERE modalidade = ? "
+        "AND substr(data, 1, 10) >= ? AND COALESCE(estado, 'ok') = 'ok'",
+        (modalidade, str(desde)[:10]))
+    return cur.rowcount or 0
 
 
 def ja_feitas(cn):

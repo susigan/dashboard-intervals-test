@@ -1085,6 +1085,7 @@ function cpApagar(data, season){
  .then(r=>r.json()).then(function(d){
    if(d.status==='erro') alert('Não apagou: ' + (d.mensagem||''));
    else if(d.apagadas && !Object.values(d.apagadas).some(n=>n>0)) alert('Nada encontrado para apagar em ' + data + '.');
+   else if(d.apagadas && d.apagadas.sessoes_a_refazer) alert('Apagado. O W′ de ' + d.apagadas.sessoes_a_refazer + ' sessões desde ' + data + ' vai ser recalculado em segundo plano.');
    cpHistorico(); cpCarregar();
  }).catch(e=>alert('Erro: ' + e.message));
 }

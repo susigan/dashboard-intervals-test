@@ -44,7 +44,7 @@ BODY = """
   <div style="display:none;">
     <input type="checkbox" id="cpUsarPmax" checked>
     <input type="checkbox" id="cpExclDup" checked>
-    <select id="cpModo"><option value="recuo" selected>recuo</option></select>
+    <select id="cpModo"><option value="margem" selected>margem</option></select>
     <select id="cpMinPts"><option value="3" selected>3</option></select>
   </div>
 

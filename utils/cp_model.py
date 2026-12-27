@@ -703,7 +703,7 @@ def pontos_de_curvas(registos, modalidade, season_activa=None, limiar_max=None,
     extraido = pmet.melhores_mmp(registos, modalidade,
                                  season_activa=season_activa,
                                  limiar_max=limiar_max, modo=modo,
-                                 duracoes=todas)
+                                 duracoes=todas, chave=classicas)
 
     mmp = extraido['mmp']
     classicos, completos = [], []

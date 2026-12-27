@@ -378,11 +378,63 @@ def _watts_em(indice, d):
     return w
 
 
-MODOS_CONJUNTO = ('recuo', 'season', 'coerente')
+MODOS_CONJUNTO = ('margem', 'recuo', 'season', 'coerente')
 
+# Modo 'margem': quanto abaixo da season anterior um melhor da season nova
+# ainda conta como esforco a serio (5% = a incerteza de um ajuste de CP).
+MARGEM_SEASON = 0.05
+
+
+def _por_margem(por_season, pico_por_season, primeira, season_activa,
+                duracoes, chave, margem):
+    """Conjunto de MMP da season activa pela regra das seasons do atleta.
+
+    As seasons sao percorridas da mais antiga ate' a activa. Cada uma parte
+    do conjunto que estava valido no fim da anterior (a base):
+      - um valor ACIMA da base e' um PR: entra logo como ponto novo;
+      - um valor abaixo nao entra sozinho -- misturar um 5 min fraco desta
+        season com um 20 min forte da anterior achata a curva e da' um CP
+        alto e um W' minusculo (Run, 24/12/2026: 361 W e 8,4 kJ);
+      - quando TODAS as duracoes-chave (no CP, as classicas) tem um esforco
+        dentro da margem da base, ou acima, vale o conjunto desta season.
+    Uma season sem testes (tudo muito abaixo) nunca chega a valer, e por
+    isso tambem nao serve de base a seguinte: a base continua a ser o
+    ultimo conjunto que valeu. Sem esforcos na season activa (inicio de
+    season), vale a base inteira.
+    Devolve ({d: (watts, data, season) ou None}, pico, completa).
+    """
+    chave = [d for d in (chave or duracoes) if d in duracoes]
+    ini = primeira.get(season_activa)
+    cadeia = sorted((s for s in primeira if ini is None or primeira[s] <= ini),
+                    key=lambda s: primeira[s])
+
+    ef = {d: None for d in duracoes}
+    efp = None
+    completa = False
+
+    def _um(a, b, sea, e_chave, ok):
+        if a is None:
+            return b
+        if b is None or a[0] > b[0]:
+            return (a[0], a[1], sea)
+        if ok and (e_chave or a[0] >= b[0] * (1 - margem)):
+            return (a[0], a[1], sea)
+        return b
+
+    for sea in cadeia:
+        act = {d: por_season[d].get(sea) for d in duracoes}
+        tem_base = [d for d in chave if ef[d]]
+        completa = (not tem_base) or all(
+            act[d] and act[d][0] >= ef[d][0] * (1 - margem) for d in tem_base)
+        ef = {d: _um(act[d], ef[d], sea, d in chave, completa) for d in duracoes}
+        efp = _um(pico_por_season.get(sea), efp, sea, False, completa)
+    if season_activa not in primeira:
+        completa = False
+    return ef, efp, completa
 
 def melhores_mmp(linhas, modalidade, pmax_max=None, season_activa=None,
-                 limiar_max=None, modo='recuo', duracoes=None):
+                 limiar_max=None, modo='margem', duracoes=None, chave=None,
+                 margem=None):
     """Melhor MMP de cada duracao necessaria, e o pico de 1 s.
 
     linhas: [{'date':..., 'secs':..., 'watts':..., 'season':...}] filtradas
@@ -407,6 +459,11 @@ def melhores_mmp(linhas, modalidade, pmax_max=None, season_activa=None,
                   recente que tenha. Descreve um atleta que existiu.
       'recuo'     cada duracao recua por si. Preenche sempre tudo, mas
                   pode montar uma curva com pedacos de anos diferentes.
+      'margem'    (por omissao) a regra das seasons do atleta: vale o
+                  conjunto da season anterior ate' a nova ter todas as
+                  duracoes-chave dentro de MARGEM_SEASON dele; um PR acima
+                  entra logo. Ver _por_margem. 'chave' sao as duracoes que
+                  decidem (no CP, as classicas); por omissao todas.
 
     O 'recuo' era o comportamento unico e mostrou-se perigoso: no Row deste
     atleta produziu um conjunto com datas de Outubro de 2023 a Janeiro de
@@ -429,6 +486,7 @@ def melhores_mmp(linhas, modalidade, pmax_max=None, season_activa=None,
     por_season = {d: {} for d in duracoes}
     pico_por_season = {}
     ultima_data = {}          # season -> data mais recente vista
+    primeira_data = {}        # season -> data mais antiga vista
     lidas, ignoradas = 0, 0
 
     for l in linhas:
@@ -439,6 +497,8 @@ def melhores_mmp(linhas, modalidade, pmax_max=None, season_activa=None,
         lidas += 1
         if data and (sea not in ultima_data or data > ultima_data[sea]):
             ultima_data[sea] = data
+        if data and (sea not in primeira_data or data < primeira_data[sea]):
+            primeira_data[sea] = data
 
         for d in duracoes:
             w = _watts_em(indice, d)
@@ -499,8 +559,14 @@ def melhores_mmp(linhas, modalidade, pmax_max=None, season_activa=None,
             'n_duracoes': sum(1 for d in duracoes if por_season[d].get(sea)),
         }
 
-    modo = modo if modo in MODOS_CONJUNTO else 'recuo'
+    modo = modo if modo in MODOS_CONJUNTO else 'margem'
     season_do_conjunto = None
+    ef_margem, efp_margem = None, None
+    if modo == 'margem' and season_activa is not None:
+        ef_margem, efp_margem, _completa = _por_margem(
+            por_season, pico_por_season, primeira_data, season_activa,
+            duracoes, chave, MARGEM_SEASON if margem is None else float(margem))
+        season_do_conjunto = season_activa if _completa else None
     if modo == 'coerente':
         # a activa se tiver tudo; senao a mais recente com o conjunto
         # completo; senao a que tiver mais duracoes
@@ -533,6 +599,16 @@ def melhores_mmp(linhas, modalidade, pmax_max=None, season_activa=None,
             fb = bool(season_activa and season_do_conjunto != season_activa and v)
             hist = max((x[0] for x in por_season[d].values()), default=None)
             rc = (v[0] / hist) if (v and hist) else None
+        elif ef_margem is not None:
+            v = ef_margem.get(d)
+            if v is None:
+                _w, _dt, _sea, _fb, _rc, _h = _escolher(por_season[d])
+                v = (_w, _dt, _sea) if _w is not None else None
+            w, dt, sea = v if v else (None, None, None)
+            fb = bool(v and sea != season_activa)
+            hist = max((x[0] for x in por_season[d].values()), default=None)
+            na = por_season[d].get(season_activa)
+            rc = (na[0] / hist) if (na and hist) else None
         else:
             w, dt, sea, fb, rc, hist = _escolher(por_season[d])
         mmp[d], datas[d], seasons[d], recuou[d] = w, dt, sea, fb
@@ -542,7 +618,13 @@ def melhores_mmp(linhas, modalidade, pmax_max=None, season_activa=None,
                                                if por_season[d].get(season_activa)
                                                else None)}
 
-    if modo in ('season', 'coerente'):
+    if ef_margem is not None:
+        pw, pdt, psea = efp_margem if efp_margem else (None, None, None)
+        pfb = bool(efp_margem and psea != season_activa)
+        _h = max((x[0] for x in pico_por_season.values()), default=None)
+        _na = pico_por_season.get(season_activa)
+        prc = (_na[0] / _h) if (_na and _h) else None
+    elif modo in ('season', 'coerente'):
         alvo = season_activa if modo == 'season' else season_do_conjunto
         v = pico_por_season.get(alvo)
         pw, pdt, psea = (v[0], v[1], alvo) if v else (None, None, None)

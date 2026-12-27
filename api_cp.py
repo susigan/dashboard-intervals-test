@@ -288,7 +288,7 @@ def cp_na_data(modalidade, data=None):
             if registos:
                 season = season_de(d, marcos)
                 dados = cpm.pontos_de_curvas(registos, modalidade,
-                                             season_activa=season, modo='recuo')
+                                             season_activa=season, modo='margem')
                 melhor = (cpm.calcular_cp_completo(dados, modalidade)
                           .get('melhor') or {})
                 if melhor.get('cp'):
@@ -397,7 +397,7 @@ def registar(app):
                 registos, modalidade, season_activa=season,
                 limiar_max=request.args.get('limiar_max', type=float),
                 excluir_duplicados=sem_dup,
-                modo=request.args.get('modo') or 'recuo',
+                modo=request.args.get('modo') or 'margem',
                 duracoes=durs_pedidas or None)
 
             # Pmax da Intervals.icu tem prioridade sobre o pico de 1 s
@@ -698,7 +698,7 @@ def registar(app):
                                 'mensagem': f'sem power_curves para {modalidade}'}), 200
             dados = cpm.pontos_de_curvas(registos, modalidade,
                                          season_activa=season,
-                                         modo=request.args.get('modo') or 'recuo')
+                                         modo=request.args.get('modo') or 'margem')
             _pm, _o = _pmax_icu(modalidade, janela)
             if _pm:
                 dados['pmax'] = _pm

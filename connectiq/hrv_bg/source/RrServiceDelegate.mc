@@ -48,6 +48,7 @@ class RrServiceDelegate extends System.ServiceDelegate {
         try {
             _coletarFundo();
         } catch (e) {
+            Application.Storage.setValue("bg_diag", "fundo ERRO " + e.getErrorMessage());
         }
         var fila = Fila.tamanho();
         var hora = 6;
@@ -90,9 +91,11 @@ class RrServiceDelegate extends System.ServiceDelegate {
         var n = (fim - ini) / CAIXA;
         var op = {:period => new Time.Duration(fim - ini + CAIXA),
                   :order => SensorHistory.ORDER_NEWEST_FIRST};
-        var st as Array? = null;
-        var fc as Array? = null;
-        var bb as Array? = null;
+        // o compilador não aceita tipos explícitos em locais: começam como
+        // listas de null e só são trocadas se o relógio tiver o histórico
+        var st = new [n];
+        var fc = new [n];
+        var bb = new [n];
         if (SensorHistory has :getStressHistory) {
             st = _caixas(SensorHistory.getStressHistory(op), ini, fim, n, 0);
         }
@@ -102,10 +105,13 @@ class RrServiceDelegate extends System.ServiceDelegate {
         if (SensorHistory has :getBodyBatteryHistory) {
             bb = _caixas(SensorHistory.getBodyBatteryHistory(op), ini, fim, n, 0);
         }
-        var resp as Numeric? = null;
         var info = ActivityMonitor.getInfo();
-        if ((info has :respirationRate) && info.respirationRate != null) {
-            resp = info.respirationRate;
+        var resp = (info has :respirationRate) ? info.respirationRate : null;
+        var comSt = 0;
+        for (var i = 0; i < n; i++) {
+            if (st[i] != null) {
+                comSt++;
+            }
         }
 
         // junta ao bloco aberto (se for a continuação dele)
@@ -121,9 +127,9 @@ class RrServiceDelegate extends System.ServiceDelegate {
         }
         var aberta = Application.Storage.getValue("fg") == 1;
         for (var i = 0; i < n; i++) {
-            (b["st"] as Array).add(st != null ? st[i] : null);
-            (b["fc"] as Array).add(fc != null ? fc[i] : null);
-            (b["bb"] as Array).add(bb != null ? bb[i] : null);
+            (b["st"] as Array).add(st[i]);
+            (b["fc"] as Array).add(fc[i]);
+            (b["bb"] as Array).add(bb[i]);
             (b["rs"] as Array).add(i == n - 1 ? resp : null);
             var tam = (b["st"] as Array).size();
             // com a app aberta é ela que mexe na fila: o bloco espera
@@ -134,6 +140,9 @@ class RrServiceDelegate extends System.ServiceDelegate {
         }
         Application.Storage.setValue("bg_bloco", b as Dictionary<String, Application.PropertyValueType>);
         Application.Storage.setValue("bg_ult", fim);
+        // diagnóstico para o ecrã: stress lido nesta leitura e bloco em espera
+        Application.Storage.setValue("bg_diag", "fundo st " + comSt + "/" + n
+            + " | bloco " + (b["st"] as Array).size());
     }
 
     private function _blocoNovo(t as Number) as Dictionary {

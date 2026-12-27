@@ -252,6 +252,12 @@ class HrvBgView extends WatchUi.View {
             dc.setColor(Graphics.COLOR_ORANGE, Graphics.COLOR_TRANSPARENT);
             dc.drawText(cx, y - 2 * dc.getFontHeight(fp), fp, txt, Graphics.TEXT_JUSTIFY_CENTER);
             dc.setColor(Graphics.COLOR_LT_GRAY, Graphics.COLOR_TRANSPARENT);
+        } else {
+            // o que o processo de fundo leu (stress 24 h) na última vez
+            var diag = Application.Storage.getValue("bg_diag");
+            if (diag instanceof String) {
+                dc.drawText(cx, y - 2 * dc.getFontHeight(fp), fp, diag, Graphics.TEXT_JUSTIFY_CENTER);
+            }
         }
         var env = Application.Storage.getValue("enviado_dia");
         var u = Application.Storage.getValue("ultimo");

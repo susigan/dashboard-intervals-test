@@ -286,7 +286,10 @@ def api_reservas(activity_id):
     reservas = {}
 
     if kw and cp and wp:
+        streams, cong = _corrigir_congelado(streams, kw, _achar, mod)
         reservas['wprime'] = _bal.wprime_balance(tempo, streams[kw], cp, wp)
+        if cong:
+            reservas['wprime']['congelado'] = cong
         if reservas['wprime'].get('ok'):
             # a mesma sessao com o CP/W' do Intervals.icu: mostra quanto a
             # leitura depende da fonte destes dois numeros
@@ -299,7 +302,9 @@ def api_reservas(activity_id):
                      act.get('icu_pm_cp'), act.get('icu_pm_w_prime'))])
             reservas['wprime']['classe'] = _classe_da_sessao(
                 activity_id, act, mod, streams, kw, _achar(['heartrate']),
-                reservas['wprime'], cp, wp, cp_info=cp_info)
+                reservas['wprime'], cp, wp, cp_info=cp_info,
+                cadencia=streams.get(_achar(['cadence'])) if _achar(['cadence']) else None,
+                congelado=cong)
     elif kw:
         reservas['wprime'] = {
             'ok': False,
@@ -398,7 +403,7 @@ def _tabela_classe(cn):
 
 
 def _classe_da_sessao(activity_id, act, mod, streams, kw, kh, wres, cp, wp,
-                      upload=True, cp_info=None):
+                      upload=True, cp_info=None, cadencia=None, congelado=None):
     """Tipo de treino pelo W', sem o aquecimento padrao, com o RPE."""
     try:
         import classe_treino as _ct
@@ -413,7 +418,8 @@ def _classe_da_sessao(activity_id, act, mod, streams, kw, kh, wres, cp, wp,
             sensacao=act.get('feel'),
             kj_acima_cp=wres.get('kj_acima_cp'),
             zero_acima_cp_s=wres.get('zero_acima_cp_s') or 0,
-            historico_aquecimento=_historico_aquecimento(mod, activity_id, data))
+            historico_aquecimento=_historico_aquecimento(mod, activity_id, data),
+            cadencia=cadencia, congelado=congelado)
         res['gravada'] = _classe_gravada(activity_id)
         # escolheste outro tipo: o RPE passa a ser lido contra esse tipo
         esc = (res.get('gravada') or {}).get('classe')
@@ -601,6 +607,22 @@ def _cp_da_sessao(mod, data):
         pass
     cp, wp = _cp_wp_da_modalidade(mod)
     return cp, wp, dict(_CACHE_CP.get(mod + '__info') or {})
+
+
+def _corrigir_congelado(streams, kw, achar, mod):
+    """Os trechos em que o monitor Concept2 congelou a potencia passam a
+    0 W. Devolve (streams com a potencia corrigida, {trechos, segundos})."""
+    try:
+        import classe_treino as _ct
+        kc = achar(['cadence']) if achar else None
+        w, cong = _ct.corrigir_congelado(streams.get(kw) or [],
+                                         streams.get(kc) if kc else None, mod)
+        if cong:
+            streams = dict(streams)
+            streams[kw] = w
+        return streams, cong
+    except Exception:
+        return streams, None
 
 
 def _fonte_db(activity_id):
@@ -1655,7 +1677,7 @@ function desenharClasse(c,a){
  document.getElementById('wcHistTab').innerHTML=T.slice().reverse().map(s=>'<tr><td>'+String(s.data||'').slice(0,10)+'</td><td class="num">'+(s.dur_med_s?'~'+wMmss(s.dur_med_s)+' a '+Math.round(s.pct_cp_med)+'%':'—')+'</td><td class="num">'+(s.minimo_pct!=null?Math.round(s.minimo_pct)+'%':'—')+'</td><td class="num">'+(s.gasto_30s!=null?s.gasto_30s+'%':'—')+'</td><td class="num">'+(s.rec_pct_med!=null?s.rec_pct_med+'%':'—')+'</td><td class="num">'+(s.fcr60_med!=null?s.fcr60_med+' bpm':'—')+'</td><td class="num">'+(s.rpe!=null?s.rpe:'—')+'</td></tr>').join('');
  document.getElementById('wcPre').onclick=async function(){
   const ok=document.getElementById('wcPreOk'),bt=this;bt.disabled=true;let tot=0;
-  try{for(let i=0;i<80;i++){ok.textContent='A gravar… '+tot+' feitas';
+  try{for(let i=0;i<200;i++){ok.textContent='A gravar… '+tot+' feitas';
     const j=await (await fetch('/api/wprime/historico/preencher?n=3&dias=365')).json();
     if(j.status==='ocupado'){ok.textContent='Já está a gravar em segundo plano'+(j.faltam!=null?' (faltam '+j.faltam+')':'')+'. Volta daqui a uns minutos.';break;}
     if(j.status!=='ok'){ok.textContent='Parou: '+(j.mensagem||'erro');break;}

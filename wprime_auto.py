@@ -130,6 +130,7 @@ def gravar_uma(a):
                   motivo=(info or {}).get('origem'))
         cn.close()
         return 'sem_cp', None
+    streams, cong = td._corrigir_congelado(streams, kw, achar, mod)
     tempo = streams.get('time') or list(range(len(streams[kw])))
     wres = bal.wprime_balance(tempo, streams[kw], cp, wp)
     if not wres.get('ok'):
@@ -137,8 +138,11 @@ def gravar_uma(a):
         ht.marcar(cn, aid, _data(a), mod, 'erro', fonte, motivo=wres.get('motivo'))
         cn.close()
         return 'erro', wres.get('motivo')
+    kc = achar(['cadence'])
     res = td._classe_da_sessao(aid, act, mod, streams, kw, achar(['heartrate']),
-                               wres, cp, wp, upload=False, cp_info=info)
+                               wres, cp, wp, upload=False, cp_info=info,
+                               cadencia=streams.get(kc) if kc else None,
+                               congelado=cong)
     if not res.get('ok'):
         cn = _ligar()
         ht.marcar(cn, aid, _data(a), mod, 'erro', fonte, motivo=res.get('motivo'))
@@ -211,12 +215,27 @@ def reconciliar(dias=DIAS):
             f'a Intervals.icu devolveu {len(vivas)} atividades para {len(gravadas)} '
             'gravadas: não marquei nada como apagado')}
     apagadas, passadas = [], []
+    durs = _duracoes_db(dias)
+    # editadas na Intervals.icu (descansos marcados, cortes, RPE): a base
+    # local so' as apanha na sincronizacao dos ultimos dias; aqui atualiza-se
+    # o JSON guardado e a sessao volta a ser gravada
+    fontes = {r[0]: r[1] for r in cn.execute(
+        "SELECT activity_id, fonte FROM wprime_sessao WHERE data >= ? "
+        "AND COALESCE(estado, 'ok') != 'apagada'", (desde,))}
+    editadas = [a for aid, a in vivas.items()
+                if fontes.get(aid) and fontes[aid] != ht.fonte_da_atividade(a)]
+    if editadas:
+        try:
+            import sync
+            db.upsert_activities([r for r in (sync.to_row(a) for a in editadas) if r])
+        except Exception as e:
+            ESTADO['ultimo_erro'] = f'atualizar editadas: {type(e).__name__}: {e}'
     for aid, d, mod in gravadas:
         if aid in vivas:
             continue
         ht.marcar(cn, aid, d, mod, 'apagada', motivo='já não existe na Intervals.icu')
         apagadas.append(aid)
-        nova = _substituta(d, mod, vivas, exceto=aid)
+        nova = _substituta(d, mod, vivas, exceto=aid, dur=durs.get(aid, 0.0))
         if nova and _passar_escolha(cn, aid, nova):
             passadas.append({'de': aid, 'para': nova})
     cn.close()
@@ -225,10 +244,38 @@ def reconciliar(dias=DIAS):
         ddp.upload()
     ESTADO['ultima_reconciliacao'] = datetime.now().isoformat(timespec='seconds')
     return {'status': 'ok', 'na_intervals': len(vivas), 'gravadas': len(gravadas),
-            'apagadas': apagadas, 'objetivo_passado': passadas}
+            'apagadas': apagadas, 'objetivo_passado': passadas,
+            'editadas': [str(a['id']) for a in editadas]}
 
 
-def _substituta(d, mod, vivas, exceto):
+def _duracao(a):
+    for k in ('elapsed_time', 'moving_time'):
+        v = (a or {}).get(k)
+        if isinstance(v, (int, float)) and v > 0:
+            return float(v)
+    return 0.0
+
+
+def _duracoes_db(dias):
+    return {str(a['id']): _duracao(a) for a in _atividades(dias + 2)}
+
+
+def _sobrepoem(ini1, dur1, ini2, dur2):
+    """Duas sessoes sao a mesma se se sobrepoem no tempo (ou, sem duracao,
+    se comecam a menos de 2 min uma da outra)."""
+    try:
+        t1 = datetime.fromisoformat(str(ini1)[:19])
+        t2 = datetime.fromisoformat(str(ini2)[:19])
+    except Exception:
+        return False
+    if not dur1 or not dur2:
+        return abs((t2 - t1).total_seconds()) <= 120
+    f1, f2 = t1 + timedelta(seconds=dur1), t2 + timedelta(seconds=dur2)
+    sobre = (min(f1, f2) - max(t1, t2)).total_seconds()
+    return sobre >= 0.5 * min(dur1, dur2)
+
+
+def _substituta(d, mod, vivas, exceto, dur=0.0):
     try:
         t0 = datetime.fromisoformat(str(d)[:19])
     except Exception:
@@ -242,7 +289,8 @@ def _substituta(d, mod, vivas, exceto):
         except Exception:
             continue
         s = abs((t - t0).total_seconds())
-        if s <= JANELA_SUBSTITUTA_S and (dif is None or s < dif):
+        if s <= JANELA_SUBSTITUTA_S and _sobrepoem(d, dur, _data(a), _duracao(a)) \
+                and (dif is None or s < dif):
             melhor, dif = aid, s
     return melhor
 
@@ -297,14 +345,14 @@ def diagnostico(dias=DIAS):
     vivas = q("SELECT activity_id, data, modalidade FROM wprime_sessao "
               "WHERE data >= ? AND COALESCE(estado, 'ok') != 'apagada' ORDER BY modalidade, data",
               (desde,))
+    durs = _duracoes_db(dias)
     duplicadas = []
     for (a1, d1, m1), (a2, d2, m2) in zip(vivas, vivas[1:]):
-        try:
-            if m1 == m2 and abs((datetime.fromisoformat(d2) -
-                                 datetime.fromisoformat(d1)).total_seconds()) <= JANELA_SUBSTITUTA_S:
-                duplicadas.append([a1, a2, d1, m1])
-        except Exception:
-            pass
+        if m1 == m2 and _sobrepoem(d1, durs.get(a1), d2, durs.get(a2)):
+            duplicadas.append([a1, a2, d1, d2, m1])
+    lista = lambda est: [list(r) for r in q(
+        "SELECT activity_id, data, modalidade, cp_origem FROM wprime_sessao "
+        "WHERE data >= ? AND estado = ? ORDER BY data DESC", (desde, est))]
     ids_db = {str(a['id']) for a in _atividades(dias)}
     so_no_historico = [r[0] for r in q(
         "SELECT activity_id FROM wprime_sessao WHERE data >= ? "
@@ -312,6 +360,7 @@ def diagnostico(dias=DIAS):
     erros = q("SELECT activity_id, data, modalidade, estado, cp_origem FROM wprime_sessao "
               "WHERE data >= ? AND estado IN ('erro', 'sem_cp') ORDER BY data DESC LIMIT 20",
               (desde,))
+    sem_pot, apagadas = lista('sem_potencia'), lista('apagada')
     cn.close()
     problemas = []
     if pend:
@@ -340,6 +389,7 @@ def diagnostico(dias=DIAS):
         'w_a_zero': [list(r) for r in w_zero],
         'duplicadas': duplicadas, 'so_no_historico': so_no_historico[:20],
         'erros': [list(r) for r in erros], 'reps_orfas': reps_orfas,
+        'sem_potencia': sem_pot, 'apagadas': apagadas,
         'fio': dict(ESTADO),
         'problemas': problemas or ['nada a assinalar'],
     }
@@ -363,8 +413,15 @@ def _volta():
             if r.get('status') != 'ok':
                 ESTADO['ultimo_erro'] = r.get('mensagem')
         # varios lotes seguidos ate' nao faltar nada (com pausas entre sessoes)
-        for _ in range(40):
+        ocupado = 0
+        for _ in range(60):
             r = preencher(n=LOTE, pausa=PAUSA_S)
+            if r.get('status') == 'ocupado' and ocupado < 15:
+                # o botao esta' a gravar: espera e continua, em vez de
+                # desistir ate' a' volta seguinte (30 min)
+                ocupado += 1
+                time.sleep(60)
+                continue
             if r.get('status') != 'ok':
                 break
             ESTADO['feitas_total'] += len(r.get('feitas') or [])

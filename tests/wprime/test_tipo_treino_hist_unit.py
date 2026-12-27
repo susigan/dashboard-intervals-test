@@ -8,7 +8,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..', 'utils'))
 sys.path.insert(0, os.path.dirname(__file__))
 
 import historico_treino as ht                   # noqa: E402
-from test_classe_treino_unit import analisar    # noqa: E402
+from test_classe_treino_unit import analisar, CP, WP    # noqa: E402
 
 
 class TestClassesNovas(unittest.TestCase):
@@ -80,6 +80,42 @@ class TestObjetivo(unittest.TestCase):
         out = analisar([(90, 280, 180, 60)] * 5)
         self.assertGreater(out['recuperacao']['rec_pct_med'], 50)
         self.assertTrue(out['recuperacao']['linhas'])
+
+
+class TestPotenciaCongelada(unittest.TestCase):
+
+    def test_pm5_parado_conta_como_zero(self):
+        import classe_treino as ct
+        # tiro de 20 s a variar, depois o monitor fica parado em 340 W 70 s
+        w = [300 + (i % 3) * 20 for i in range(20)] + [340] * 70 + [120 + i % 4 for i in range(60)]
+        c = [34 + i % 2 for i in range(20)] + [34] * 70 + [22 + i % 2 for i in range(60)]
+        w2, cong = ct.corrigir_congelado(w, c, 'Row')
+        self.assertEqual(cong['trechos'], 1)
+        self.assertEqual(cong['segundos'], 68)
+        self.assertEqual(w2[20:22], [340, 340])
+        self.assertTrue(all(x == 0 for x in w2[22:90]))
+        # na bike (modo ERG) nao se mexe
+        self.assertIsNone(ct.corrigir_congelado(w, c, 'Bike')[1])
+
+    def test_teste_com_potencia_igual_e_cadencia_a_mudar_nao_e_parado(self):
+        import classe_treino as ct
+        w = [300] * 10 + [310] * 10
+        c = [30 + i % 3 for i in range(20)]
+        self.assertEqual(ct.trechos_congelados(w, c), [])
+
+    def test_teste_sem_blocos_marcados(self):
+        # 20 min a 108% do CP numa so' volta de "recuperacao"
+        watts = [100] * 300 + [216] * 1200 + [100] * 300
+        ivs = [{'type': 'RECOVERY', 'start_index': 0, 'end_index': len(watts),
+                'average_watts': 160, 'elapsed_time': len(watts)}]
+        import balance as bal
+        import classe_treino as ct
+        r = bal.wprime_balance(list(range(len(watts))), watts, CP, WP)
+        out = ct.analisar(watts, [150] * len(watts), ivs, r['serie'], CP, WP, 'Ski',
+                          kj_acima_cp=r['kj_acima_cp'],
+                          zero_acima_cp_s=r.get('zero_acima_cp_s') or 0)
+        self.assertEqual(out['classe'], 'Máximo / teste')
+        self.assertIn('contínuo', out['motivos'][0])
 
 
 class TestHistorico(unittest.TestCase):

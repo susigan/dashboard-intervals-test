@@ -59,8 +59,20 @@ class TestApagadas(unittest.TestCase):
         vivas = {'b': ativ('b', '2026-12-01T10:03:00'),
                  'c': ativ('c', '2026-12-01T10:01:00', tipo='VirtualRide'),
                  'd': ativ('d', '2026-12-01T12:00:00')}
-        self.assertEqual(wa._substituta('2026-12-01T10:00:00', 'Row', vivas, 'a'), 'b')
-        self.assertIsNone(wa._substituta('2026-12-02T10:00:00', 'Row', vivas, 'a'))
+        self.assertEqual(wa._substituta('2026-12-01T10:00:00', 'Row', vivas, 'a',
+                                        dur=1900), 'b')
+        self.assertIsNone(wa._substituta('2026-12-02T10:00:00', 'Row', vivas, 'a',
+                                         dur=1900))
+
+    def test_sessoes_seguidas_nao_sao_duplicadas(self):
+        # teste de 5 min as 16:27 e remo leve de 30 min as 16:39
+        self.assertFalse(wa._sobrepoem('2026-01-26T16:27:12', 302,
+                                       '2026-01-26T16:39:03', 1800))
+        self.assertTrue(wa._sobrepoem('2026-01-26T16:27:12', 1800,
+                                      '2026-01-26T16:28:00', 1790))
+        # a substituta de uma sessao curta nao pode ser a seguinte
+        vivas = {'b': ativ('b', '2026-01-26T16:39:03')}
+        self.assertIsNone(wa._substituta('2026-01-26T16:27:12', 'Row', vivas, 'a', dur=302))
 
     def test_objetivo_passa_para_a_nova(self):
         self.cn.execute("""CREATE TABLE classe_treino (activity_id TEXT PRIMARY KEY,

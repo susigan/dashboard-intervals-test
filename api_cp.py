@@ -95,9 +95,13 @@ def _registos(modalidade, janela_dias=None, ate=None):
         cond.append("date <= ?")
         args.append(str(ate)[:10])
     linhas = _db._exec(
-        f"""SELECT date, secs, watts FROM power_curves
+        f"""SELECT date, secs, watts, activity_id FROM power_curves
              WHERE {' AND '.join(cond)}
              ORDER BY date DESC""", tuple(args), fetch='all') or []
+    # esforcos que o atleta marcou como erro (pico do monitor, GPS) nao
+    # entram no CP
+    fora = excluidos(modalidade)
+    linhas = [(d, s_, w) for d, s_, w, aid in linhas if str(aid) not in fora]
     registos = [{'date': str(d)[:10] if d else None, 'secs': s, 'watts': w,
                  'season': season_de(str(d)[:10] if d else None, marcos)}
                 for d, s, w in linhas]
@@ -105,6 +109,133 @@ def _registos(modalidade, janela_dias=None, ate=None):
 
 
 _CACHE_CP_DATA = {}
+
+
+def _tabela_excluidos(cn):
+    cn.execute("""CREATE TABLE IF NOT EXISTS esforcos_excluidos (
+        activity_id TEXT PRIMARY KEY, modalidade TEXT, data TEXT,
+        motivo TEXT, criado TEXT)""")
+
+
+def excluidos(modalidade=None):
+    """ids das sessoes cujos esforcos nao contam para o CP."""
+    try:
+        import drive_db_perfil as ddp
+        cn = ddp.get_conn()
+        _tabela_excluidos(cn)
+        q = "SELECT activity_id FROM esforcos_excluidos"
+        rows = (cn.execute(q + " WHERE modalidade = ?", (modalidade,)) if modalidade
+                else cn.execute(q)).fetchall()
+        cn.close()
+        return {str(r[0]) for r in rows}
+    except Exception:
+        return set()
+
+
+def marcar_excluido(activity_id, modalidade, data, excluir=True, motivo=None):
+    """Tira (ou volta a por) os esforcos de uma sessao no CP. As sessoes
+    gravadas a partir dessa data com o CP calculado voltam a ser gravadas."""
+    import drive_db_perfil as ddp
+    import historico_treino as _ht
+    d = str(data or '')[:10]
+    cn = ddp.get_conn()
+    _tabela_excluidos(cn)
+    _ht.criar_tabelas(cn)
+    if excluir:
+        cn.execute("INSERT OR REPLACE INTO esforcos_excluidos VALUES (?,?,?,?,?)",
+                   (str(activity_id), modalidade, d, motivo,
+                    datetime.now().strftime('%Y-%m-%d %H:%M:%S')))
+    else:
+        cn.execute("DELETE FROM esforcos_excluidos WHERE activity_id = ?",
+                   (str(activity_id),))
+    # o CP destas sessoes vinha (ou podia vir) deste esforco: recalcula-se
+    n = cn.execute(
+        "UPDATE wprime_sessao SET versao = 0, "
+        "cp_origem = COALESCE(cp_origem, '') || ' (provisório: esforço de ' || ? || ' mudou)' "
+        "WHERE modalidade = ? AND data >= ? AND COALESCE(estado, 'ok') = 'ok' "
+        "AND COALESCE(cp_origem, '') NOT LIKE 'instantaneo%'",
+        (d, modalidade, d)).rowcount
+    cn.commit()
+    cn.close()
+    limpar_cache_cp_data()
+    try:
+        ddp.upload()
+    except Exception:
+        pass
+    return n
+
+
+def gravar_cp_da_data(modalidade, data, nota=None):
+    """Grava na tab CP-Model o CP desta data (so' com os esforcos ate' ela)."""
+    import drive_db_perfil as ddp
+    d = str(data or '')[:10]
+    limpar_cache_cp_data()
+    r = cp_na_data(modalidade, d)
+    if r.get('status') != 'ok' or r.get('origem') == 'instantaneo gravado' \
+            and r.get('data_referencia', '')[:10] == d:
+        return r
+    cn = ddp.get_conn()
+    cn.execute(
+        """INSERT OR REPLACE INTO cp_resultados
+           (data_referencia, data_gravacao, modalidade, season, modelo_escolhido,
+            cp_w, wp_j, see_pct, n_pts, origem, nota)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
+        (d, datetime.now().strftime('%Y-%m-%d %H:%M:%S'), modalidade,
+         r.get('season'), r.get('modelo'), r.get('cp_w'), r.get('wp_j'),
+         r.get('see_pct'), r.get('n_pts'), 'novo melhor numa sessão', nota))
+    cn.commit()
+    cn.close()
+    limpar_cache_cp_data()
+    try:
+        ddp.upload()
+    except Exception:
+        pass
+    return dict(r, gravado=True)
+
+
+# duracoes em que um esforco acima do modelo mostra que o CP/W' mudou
+DURACOES_MELHORIA = (180, 300, 720, 1200)
+
+
+def _potencia_em(secs, watts, t):
+    try:
+        secs = json.loads(secs) if isinstance(secs, str) else secs
+        watts = json.loads(watts) if isinstance(watts, str) else watts
+        for x, w in zip(secs or [], watts or []):
+            if int(x) == int(t):
+                return float(w) if w else None
+    except Exception:
+        pass
+    return None
+
+
+def _batido(cp, wp, registos, depois_de, margem=0.02):
+    """True se alguma curva depois de `depois_de` passa CP + W'/t em mais de
+    2% numa das duracoes de 3, 5, 12 ou 20 min."""
+    if not cp or not wp:
+        return False
+    for reg in registos or []:
+        if not reg.get('date') or reg['date'] <= depois_de:
+            continue
+        for t in DURACOES_MELHORIA:
+            w = _potencia_em(reg.get('secs'), reg.get('watts'), t)
+            if w and w > (cp + wp / t) * (1 + margem):
+                return True
+    return False
+
+
+def melhores_da_sessao(modalidade, data, curva_secs, curva_watts, cp, wp):
+    """Onde a sessao passou o que o modelo da vespera previa (3/5/12/20 min).
+    Devolve [{t, watts, previsto}]."""
+    out = []
+    if not cp or not wp:
+        return out
+    for t in DURACOES_MELHORIA:
+        w = _potencia_em(curva_secs, curva_watts, t)
+        prev = cp + wp / t
+        if w and w > prev * 1.02:
+            out.append({'t': t, 'watts': round(w), 'previsto': round(prev)})
+    return out
 
 
 def cp_na_data(modalidade, data=None):
@@ -136,6 +267,13 @@ def cp_na_data(modalidade, data=None):
             conn.close()
         except Exception:
             r = None
+        registos, _l, marcos = None, None, None
+        if r:
+            # um instantaneo antigo deixa de valer se depois dele (e ate' esta
+            # data) houve esforcos acima do que ele previa: o atleta melhorou
+            registos, _l, marcos = _registos(modalidade, ate=d)
+            if _batido(r[3], r[4], registos, str(r[0])[:10]):
+                r = None
         if r:
             out = {'status': 'ok', 'origem': 'instantaneo gravado',
                    'modalidade': modalidade, 'data': d,
@@ -145,7 +283,8 @@ def cp_na_data(modalidade, data=None):
             sys.path.insert(0, _UTILS)
             import cp_model as cpm
             from config import season_de
-            registos, _l, marcos = _registos(modalidade, ate=d)
+            if registos is None:
+                registos, _l, marcos = _registos(modalidade, ate=d)
             if registos:
                 season = season_de(d, marcos)
                 dados = cpm.pontos_de_curvas(registos, modalidade,
@@ -401,6 +540,11 @@ def registar(app):
             escrito = {}
 
             cp_w = wp_j = None
+            if data_ref < hoje:
+                # instantaneo de uma data passada: sem os esforcos que vieram depois
+                registos, _l, marcos = _registos(modalidade, ate=data_ref)
+                if not corpo.get('season'):
+                    season = season_de(data_ref, marcos)
             if 'cp' in quais and registos:
                 dados = cpm.pontos_de_curvas(registos, modalidade,
                                              season_activa=season,
@@ -425,6 +569,7 @@ def registar(app):
                      json.dumps(res.get('veloclinic') or {}),
                      'power_curves / Intervals.icu', corpo.get('nota')))
                 escrito['cp'] = {'modelo': escolhido, 'cp_w': cp_w}
+                limpar_cache_cp_data()
 
             perfil = None
             if 'perfil' in quais or 'limiares' in quais:

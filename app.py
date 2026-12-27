@@ -691,6 +691,11 @@ def api_activity_reservas(activity_id):
     return tab_detalhe.api_reservas(activity_id)
 
 
+@app.route('/api/activity/<activity_id>/recorde', methods=['POST'])
+def api_activity_recorde(activity_id):
+    return tab_detalhe.api_recorde(activity_id)
+
+
 @app.route('/api/activity/<activity_id>/classe', methods=['POST'])
 def api_activity_classe(activity_id):
     return tab_detalhe.api_classe_gravar(activity_id)
@@ -915,6 +920,11 @@ def api_sync():
     res = sync.sync_activities('incremental')
     invalidar_cache()
     if res.get('ok'):
+        try:
+            import api_cp
+            api_cp.limpar_cache_cp_data()   # curvas novas: o CP a' data pode mudar
+        except Exception:
+            pass
         try:
             import wprime_auto
             wprime_auto.acordar()     # grava ja' as sessoes novas no historico do W'

@@ -272,6 +272,34 @@ def velocidade_critica(desde=None, ate=None, season=None):
     return out
 
 
+CHAVE_CS = (300, 720, 1200)     # as duracoes classicas do CP da corrida
+
+
+def _melhores_por_season(curvas, chave, season, marcos, hab):
+    """Melhores de 2 a 20 min da season pela regra das seasons do CP
+    (perfil_metabolico._por_margem). -> ({s: (vel, data, aid)}, {s: season})"""
+    import sys as _s
+    import os as _o
+    _s.path.insert(0, _o.path.join(_o.path.dirname(_o.path.abspath(__file__)), 'utils'))
+    import perfil_metabolico as pmet
+    from config import season_de
+    por, aids, primeira = {d: {} for d in pr.DUR_CS}, {}, {}
+    for c in curvas:
+        sea = season_de(c['date'], marcos)
+        if sea not in primeira or c['date'] < primeira[sea]:
+            primeira[sea] = c['date']
+        for s, v in _por_secs(c, chave).items():
+            if s not in por or v > pr.V_MAX or not _plausivel(c, s, hab):
+                continue
+            if sea not in por[s] or v > por[s][sea][0]:
+                por[s][sea] = (v, c['date'])
+                aids[(s, sea)] = c['activity_id']
+    ef, _p, _completa = pmet._por_margem(por, {}, primeira, season, list(pr.DUR_CS),
+                                         list(CHAVE_CS), pmet.MARGEM_SEASON)
+    best = {s: (v[0], v[1], aids.get((s, v[2]))) for s, v in ef.items() if v}
+    return best, {s: v[2] for s, v in ef.items() if v}
+
+
 def _velocidade_critica(desde=None, ate=None, season=None):
     """CS e D' com os melhores de 2 a 20 min (pace e GAP), a relacao com a
     potencia e a serie do custo ao longo do tempo."""
@@ -284,31 +312,37 @@ def _velocidade_critica(desde=None, ate=None, season=None):
     curvas = carregar(None, ate)
     excl = _excluidos()
     curvas = [c for c in curvas if c['activity_id'] not in excl]
-    if season:
-        sel = [c for c in curvas if season_de(c['date'], marcos) == season]
-        ambito = f'season {season}'
-    elif desde:
+    por_season = False
+    if desde and not season:
         sel = [c for c in curvas if c['date'] >= desde]
         ambito = f'desde {desde}'
     else:
-        hoje = date.today().isoformat()
-        season = season_de(hoje, marcos)
-        sel = [c for c in curvas if season_de(c['date'], marcos) == season]
+        season = season or season_de(date.today().isoformat(), marcos)
+        por_season = True
         ambito = f'season {season}'
+        sel = [c for c in curvas if season_de(c['date'], marcos) == season]
     out = {'status': 'ok', 'ambito': ambito, 'n_sessoes': len(sel)}
     hab_todos = pr.custo_habitual([c['custo'] for c in curvas])
     fora = 0
     for chave in ('vel', 'gap'):
-        best = {}
-        for c in sel:
-            for s, v in _por_secs(c, chave).items():
-                if s not in pr.DUR_CS or v > pr.V_MAX:
-                    continue
-                if not _plausivel(c, s, hab_todos):
-                    fora += chave == 'vel'
-                    continue
-                if s not in best or v > best[s][0]:
-                    best[s] = (v, c['date'], c['activity_id'])
+        if por_season:
+            # a mesma regra das seasons do CP: enquanto a season nao chega a
+            # menos de 5% da anterior nas duracoes-chave, valem os paces da
+            # anterior; um pace mais rapido (PR) entra logo
+            best, seas = _melhores_por_season(curvas, chave, season, marcos, hab_todos)
+            if chave == 'vel':
+                out['seasons_dos_pontos'] = seas
+        else:
+            best = {}
+            for c in sel:
+                for s, v in _por_secs(c, chave).items():
+                    if s not in pr.DUR_CS or v > pr.V_MAX:
+                        continue
+                    if not _plausivel(c, s, hab_todos):
+                        fora += chave == 'vel'
+                        continue
+                    if s not in best or v > best[s][0]:
+                        best[s] = (v, c['date'], c['activity_id'])
         fit = pr.ajustar_cs([(s, best[s][0]) for s in sorted(best)])
         pontos = [{'secs': s, 'vel': best[s][0], 'pace': pr.pace_txt(best[s][0]),
                    'kmh': round(best[s][0] * 3.6, 1), 'date': best[s][1],
@@ -321,8 +355,10 @@ def _velocidade_critica(desde=None, ate=None, season=None):
                 p['previsto_pace'] = pr.pace_txt(prev.get(p['secs']))
         out[chave] = {'pontos': pontos, 'modelo': fit}
     # potencia e pace: custo habitual e o CP que o pace preve
-    hab = pr.custo_habitual([c['custo'] for c in sel])
-    pesos = [c['weight'] for c in sel if c.get('weight')]
+    # sem corridas no periodo (inicio de season): o custo e o peso de todas
+    hab = pr.custo_habitual([c['custo'] for c in sel]) or hab_todos
+    pesos = [c['weight'] for c in (sel or curvas) if c.get('weight')] or \
+        [c['weight'] for c in curvas if c.get('weight')]
     peso = pesos[-1] if pesos else None
     out['custo_habitual'] = hab
     out['peso'] = peso
@@ -335,7 +371,8 @@ def _velocidade_critica(desde=None, ate=None, season=None):
         cpd = api_cp.cp_na_data('Run', ate or date.today().isoformat())
         if cpd.get('status') == 'ok':
             out['cp_potencia'] = {'cp_w': cpd.get('cp_w'), 'wp_j': cpd.get('wp_j'),
-                                  'modelo': cpd.get('modelo')}
+                                  'modelo': cpd.get('modelo'), 'origem': cpd.get('origem'),
+                                  'data_referencia': cpd.get('data_referencia')}
             if m and peso and cpd.get('cp_w'):
                 out['custo_no_cs'] = round(cpd['cp_w'] / peso / m['cs'], 3)
     except Exception:

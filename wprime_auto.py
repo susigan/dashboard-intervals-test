@@ -430,6 +430,15 @@ def _volta():
             ESTADO['falhas_total'] += len(r.get('falhas') or [])
             if not r.get('faltam') or not (r.get('feitas') or r.get('falhas')):
                 break
+        # corrida: o pace de cada sessao (curvas de pace e velocidade critica)
+        try:
+            import run_curvas
+            for _ in range(30):
+                rr = run_curvas.preencher(n=10, pausa=PAUSA_S)
+                if rr.get('status') != 'ok' or not rr.get('faltam') or not rr.get('feitas'):
+                    break
+        except Exception as e:
+            ESTADO['ultimo_erro'] = f'run_curvas: {type(e).__name__}: {e}'
     except Exception as e:
         ESTADO['ultimo_erro'] = f'{type(e).__name__}: {e}'
         traceback.print_exc()

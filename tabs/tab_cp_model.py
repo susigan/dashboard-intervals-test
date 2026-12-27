@@ -48,6 +48,17 @@ BODY = """
     <select id="cpMinPts"><option value="3" selected>3</option></select>
   </div>
 
+  <div id="cpRun" style="display:none;margin-bottom:18px;">
+   <h2>Velocidade crítica (pace)</h2>
+   <p style="color:#8b949e;font-size:13px;margin:-4px 0 10px;">Na corrida, a potência do relógio vem da velocidade. A velocidade crítica (CS) e o D′ saem dos teus melhores paces de 2 a 20 min, no mesmo período. Ficam ao lado do CP de potência e mostram se os dois concordam.</p>
+   <div id="cpRunCards" style="display:flex;flex-wrap:wrap;gap:10px;margin-bottom:10px;"></div>
+   <div id="cpRunTxt" style="font-size:13.5px;color:#c9d1d9;margin-bottom:10px;"></div>
+   <div style="overflow-x:auto;"><table class="cpt" id="cpRunTab" style="font-size:13px;border-collapse:collapse;min-width:620px;"></table></div>
+   <h3 style="font-size:14px;margin:16px 0 6px;">Custo (W/kg ÷ m/s) de cada corrida</h3>
+   <p style="color:#8b949e;font-size:12.5px;margin:0 0 6px;">Quanto mais estável, mais a potência e o pace dizem o mesmo. Um ponto muito acima ou abaixo costuma ser GPS, vento ou calibração.</p>
+   <svg id="cpRunSerie" width="100%" height="150" style="background:#0d1117;border:1px solid #30363d;border-radius:6px;"></svg>
+  </div>
+
   <h2>Quanto o CP depende das durações</h2>
   <div id="cpSensib"></div>
 
@@ -126,7 +137,58 @@ JS = """
 let CP = null, HIST = null, CP_AJUSTES = '';
 let CP_ESCALA = null, CP_PONTOS = [], CP_DURS = [];
 
+function cpRunCS(){
+ const box=document.getElementById('cpRun');
+ if(document.getElementById('cpModalidade').value!=='Run'){box.style.display='none';return;}
+ box.style.display='';
+ const per=document.getElementById('cpPeriodo').value.split(':');
+ let q='';
+ if(per[0]==='janela'){const d=new Date(Date.now()-per[1]*864e5);q='?desde='+d.toISOString().slice(0,10);}
+ else if(per[0]==='ano') q='?desde='+per[1]+'-01-01&ate='+per[1]+'-12-31';
+ else if(per[1]) q='?season='+encodeURIComponent(per[1]);
+ const nf=x=>String(x).replace('.',',');
+ const card=(l,v,sub)=>'<div style="background:#161b22;border:1px solid #30363d;border-radius:8px;padding:8px 12px;min-width:150px;"><div style="font-size:11.5px;color:#8b949e;">'+l+'</div><div style="font-size:19px;font-weight:600;">'+v+'</div>'+(sub?'<div style="font-size:11.5px;color:#8b949e;">'+sub+'</div>':'')+'</div>';
+ document.getElementById('cpRunTxt').textContent='a calcular…';
+ fetch('/api/run/velocidade_critica'+q).then(r=>r.json()).then(function(d){
+  if(d.status!=='ok'){document.getElementById('cpRunTxt').textContent='Erro: '+(d.mensagem||'');return;}
+  const m=(d.vel||{}).modelo, g=(d.gap||{}).modelo, cpp=d.cp_potencia||{};
+  document.getElementById('cpRunCards').innerHTML=
+   card('Velocidade crítica', m?m.pace+' /km':'—', m?nf(m.kmh)+' km/h · '+d.ambito:'')
+   +card('D′ (reserva de distância)', m?Math.round(m.d_linha)+' m':'—', m?'SEE '+nf(m.see_pct)+'% · '+m.n_pts+' pontos':'')
+   +card('CS ajustada à inclinação', g?g.pace+' /km':'—', g?nf(g.kmh)+' km/h (GAP)':'')
+   +card('CP de potência', cpp.cp_w?Math.round(cpp.cp_w)+' W':'—', cpp.modelo||'')
+   +card('CP que o pace prevê', d.cp_pelo_pace_w?d.cp_pelo_pace_w+' W':'—', d.custo_habitual?'CS × custo '+nf(d.custo_habitual.toFixed(2))+' × '+nf(d.peso)+' kg':'');
+  let t='';
+  if(!m) t='Faltam melhores de pace entre 2 e 20 min neste período ('+d.n_sessoes+' corridas com pace calculado'+(d.faltam?'; '+d.faltam+' ainda por calcular, em segundo plano':'')+').';
+  else if(cpp.cp_w&&d.cp_pelo_pace_w){
+   const dif=(cpp.cp_w-d.cp_pelo_pace_w)/d.cp_pelo_pace_w*100;
+   t=Math.abs(dif)<=6?'O CP de potência e a velocidade crítica concordam ('+(dif>0?'+':'')+nf(dif.toFixed(1))+'%).'
+    :'O CP de potência está '+nf(Math.abs(dif).toFixed(0))+'% '+(dif>0?'acima':'abaixo')+' do que o pace prevê: '+(dif>0?'há recordes de potência sem pace que os acompanhe (GPS, calibração). Vê a tab Recordes.':'a potência do relógio está a ler baixo, ou o CP tem poucos esforços.');
+  }
+  if(d.faltam) t+=' Faltam '+d.faltam+' corridas por calcular (em segundo plano).';
+  document.getElementById('cpRunTxt').textContent=t;
+  const pts=(d.vel||{}).pontos||[], gp={};((d.gap||{}).pontos||[]).forEach(p=>gp[p.secs]=p);
+  const fmt=s=>s<60?s+' s':(s%60?Math.floor(s/60)+':'+String(s%60).padStart(2,'0'):s/60+' min');
+  const th='style="text-align:left;padding:4px 8px;color:#8b949e;border-bottom:1px solid #30363d;"', td='style="padding:4px 8px;border-bottom:1px solid #21262d;"';
+  document.getElementById('cpRunTab').innerHTML='<tr><th '+th+'>Duração</th><th '+th+'>Melhor pace</th><th '+th+'>km/h</th><th '+th+'>Modelo</th><th '+th+'>GAP</th><th '+th+'>Data</th></tr>'
+   +pts.map(p=>'<tr><td '+td+'>'+fmt(p.secs)+'</td><td '+td+'>'+p.pace+'</td><td '+td+'>'+nf(p.kmh)+'</td><td '+td+'>'+(p.previsto_pace||'—')+'</td><td '+td+'>'+((gp[p.secs]||{}).pace||'—')+'</td><td '+td+'><a href="/activity/'+p.activity_id+'">'+p.date+'</a></td></tr>').join('');
+  const sv=document.getElementById('cpRunSerie'), se=(d.serie_custo||[]).filter(x=>x.custo>0.6&&x.custo<3);
+  if(se.length<2){sv.innerHTML='<text x="12" y="80" fill="#8b949e" font-size="12">Ainda sem corridas com potência e pace calculados.</text>';return;}
+  const W=sv.clientWidth||700,H=150,L=40,R=10,T=10,B=22;
+  const ys=se.map(x=>x.custo),mn=Math.min(...ys)-0.05,mx=Math.max(...ys)+0.05;
+  const X=i=>L+i*(W-L-R)/(se.length-1),Y=v=>T+(mx-v)/(mx-mn)*(H-T-B);
+  let h='';
+  if(d.custo_habitual){const y=Y(d.custo_habitual);h+='<line x1="'+L+'" x2="'+(W-R)+'" y1="'+y+'" y2="'+y+'" stroke="#2ECC71" stroke-dasharray="4 3" opacity=".6"/><text x="'+(W-R-4)+'" y="'+(y-4)+'" fill="#2ECC71" font-size="11" text-anchor="end">habitual '+nf(d.custo_habitual.toFixed(2))+'</text>';}
+  [mn+0.05,(mn+mx)/2,mx-0.05].forEach(v=>h+='<text x="4" y="'+(Y(v)+4)+'" fill="#8b949e" font-size="10">'+nf(v.toFixed(2))+'</text>');
+  h+=se.map((x,i)=>{const fora=d.custo_habitual&&Math.abs(x.custo-d.custo_habitual)/d.custo_habitual>0.12;
+   return '<a href="/activity/'+x.activity_id+'"><circle cx="'+X(i)+'" cy="'+Y(x.custo)+'" r="3.5" fill="'+(fora?'#F0883E':'#5DADE2')+'"><title>'+x.date+' · '+nf(x.custo.toFixed(2))+'</title></circle></a>';}).join('');
+  h+='<text x="'+L+'" y="'+(H-6)+'" fill="#8b949e" font-size="10">'+se[0].date+'</text><text x="'+(W-R)+'" y="'+(H-6)+'" fill="#8b949e" font-size="10" text-anchor="end">'+se[se.length-1].date+'</text>';
+  sv.innerHTML=h;
+ }).catch(e=>{document.getElementById('cpRunTxt').textContent='Erro: '+e.message;});
+}
+
 function cpCarregar(){
+ cpRunCS();
  const mod = document.getElementById('cpModalidade').value;
  const mp  = document.getElementById('cpMinPts').value;
  const est = document.getElementById('cpEstado');

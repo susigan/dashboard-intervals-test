@@ -5896,6 +5896,8 @@ def api_aquecimento_calibrar():
 # quando o modulo for importado.
 import api_cp
 api_cp.registar(app)
+import run_curvas
+run_curvas.registar(app)
 
 # Diagnostico de streams e campos de HRV: descobrir os nomes reais em vez
 # de os assumir. Adivinhar ja' custou duas rondas neste projecto.

@@ -4512,7 +4512,11 @@ function pmZonas(){
   +'Ancoradas no MLSS do modelo, não numa FTP fixa.</p>';
  const rp=(PM&&PM.relacao_pace_watts);
  if(rp) h+='<p style="color:#79C0FF;font-size:11px;">'
-  +(rp.suficiente
+  +(rp.suficiente && rp.metodo==='custo'
+    ? 'Pace equivalente em plano, com o teu custo habitual ('+String(rp.custo_habitual).replace('.',',')
+      +' W/kg ÷ m/s, '+rp.n+' corridas) e '+String(rp.peso).replace('.',',')+' kg: a mesma conversão do CP-Model e dos gráficos. '
+      +'O pace mais rápido corresponde ao limite superior de watts da zona.'
+    : rp.suficiente
     ? 'Pace da recta potência–velocidade ajustada às tuas sessões (r²='
       + rp.r2 + ', n=' + rp.n + '). O pace mais rápido corresponde ao limite '
       + 'superior de watts da zona.'

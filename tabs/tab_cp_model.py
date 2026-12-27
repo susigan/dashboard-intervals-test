@@ -387,7 +387,9 @@ function cpMMPEdit(){
    + ' <input type="number" class="cpW" data-sec="' + p.t + '" value="'
    + Math.round(p.w) + '" style="width:70px" title="watts"> W'
    + (pc[String(p.t)] && pc[String(p.t)].texto
-      ? '<div style="color:#79C0FF;font-size:10px;">' + pc[String(p.t)].texto
+      ? '<div style="color:#79C0FF;font-size:10px;" title="'
+        + (pc[String(p.t)].origem==='real' ? 'pace real da corrida nessa janela' : 'pace equivalente em plano (custo habitual × peso)') + '">'
+        + pc[String(p.t)].texto + (pc[String(p.t)].origem==='real' ? ' real' : ' eq.')
         + '</div>' : '')
    + '</div>';
  });
@@ -516,7 +518,12 @@ function cpTabela(){
  h += '</table>';
  const rp = CP.relacao_pace_watts;
  if(rp) h += '<p style="color:#79C0FF;font-size:11px;margin-top:6px;">'
-   + (rp.suficiente
+   + (rp.suficiente && rp.metodo==='custo'
+      ? 'Pace do CP de cada modelo: o equivalente em plano, com o teu custo habitual ('
+        + String(rp.custo_habitual).replace('.',',') + ' W/kg ÷ m/s, ' + rp.n + ' corridas) e '
+        + String(rp.peso).replace('.',',') + ' kg. O pace de cada ponto é o real da sessão '
+        + 'nessa janela, quando já foi calculado.'
+      : rp.suficiente
       ? 'Pace convertido a partir dos teus próprios pares potência–velocidade '
         + '(r²=' + rp.r2 + ', n=' + rp.n + ' sessões, ' + rp.watts_min + '–'
         + rp.watts_max + ' W). Depende da tua economia de corrida, não de '
@@ -665,7 +672,7 @@ function cpLigarTip(){
    const rs=(CP.residuos||[]).find(x=>x.t===perto.t) || {};
    const pcp=(CP.pace_dos_mmp||{})[k];
    let h='<b>'+(Math.round(perto.t/60*10)/10)+' min · '+Math.round(perto.w)+' W'
-    +(pcp&&pcp.texto?' · '+pcp.texto:'')+'</b>'
+    +(pcp&&pcp.texto&&pcp.origem==='real'?' · '+pcp.texto+' real'+(pcp.grade_pct?' ('+String(pcp.grade_pct).replace('.',',')+'%)':''):'')+'</b>'
     +(paceEq(perto.w)?'<br><span style="color:#E3B341;">pace equivalente '+paceEq(perto.w)+'/km</span>':'')
     +'<br><span style="color:#8b949e;">'+((CP.datas_dos_mmp||{})[k]||'—')
     +' · '+((CP.seasons_dos_mmp||{})[k]||'—')+'</span>'

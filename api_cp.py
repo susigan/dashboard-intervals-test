@@ -443,33 +443,28 @@ def registar(app):
             res['recuou_de_season'] = dados.get('recuou')
             res['tem_calculadora_c2'] = False
 
-            # pace, so' na corrida
+            # pace, so' na corrida: o pace REAL de cada ponto na sessao de
+            # onde veio (run_curvas); sem ele, o equivalente em plano com o
+            # custo habitual e o peso. O CP de cada modelo leva o equivalente.
             if modalidade == 'Run':
-                import perfil_metabolico as pmet
-                import db as _db2
-                variantes = _variantes(modalidade)
-                _rs = _db2._exec(
-                    f"""SELECT avg_watts, distance_m, moving_time
-                          FROM activities
-                         WHERE avg_watts > 0 AND distance_m > 0
-                           AND moving_time > 0
-                           AND type IN ({','.join('?' * len(variantes))})""",
-                    tuple(variantes), fetch='all') or []
-                rel = pmet.regressao_pace_watts([(a, b, c) for a, b, c in _rs])
-                res['relacao_pace_watts'] = {k: v for k, v in rel.items()
-                                             if k != 'pontos'}
-                if rel.get('suficiente'):
-                    def _pc(w):
-                        seg = pmet.pace_de_watts(rel, w)
-                        return {'seg_km': seg, 'texto': pmet.formatar_pace(seg)}
-                    res['pace_dos_mmp'] = {
-                        str(p['t']): _pc(p['w'])
-                        for p in (res.get('mmp_pts_full') or [])}
-                    for nome, mo in (res.get('modelos') or {}).items():
-                        if mo.get('cp'):
-                            mo['pace'] = _pc(mo['cp'])['texto']
-                    if res.get('melhor', {}).get('cp'):
-                        res['melhor']['pace'] = _pc(res['melhor']['cp'])['texto']
+                try:
+                    import run_curvas as _rc
+                    import pace_run as _pr
+                    pts = res.get('mmp_pts_full') or res.get('mmp_pts') or []
+                    paces, eq = _rc.paces_dos_pontos(pts, res.get('datas_dos_mmp'))
+                    res['pace_dos_mmp'] = paces
+                    res['relacao_pace_watts'] = _rc.relacao_pace() or {
+                        'suficiente': False, 'nota': 'ainda sem corridas com potência e pace calculados'}
+                    if eq.get('custo_habitual') and eq.get('peso'):
+                        def _eq(w):
+                            return _pr.pace_txt(w / (eq['peso'] * eq['custo_habitual'])) + '/km'
+                        for nome, mo in (res.get('modelos') or {}).items():
+                            if mo.get('cp'):
+                                mo['pace'] = _eq(mo['cp'])
+                        if res.get('melhor', {}).get('cp'):
+                            res['melhor']['pace'] = _eq(res['melhor']['cp'])
+                except Exception as _e:
+                    res['pace_erro'] = f'{type(_e).__name__}: {_e}'
 
             # curvas para desenhar
             res['curvas'] = {

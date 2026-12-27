@@ -5043,7 +5043,17 @@ def _perfil_metabolico_dados(modalidade, args, com_ancoras=True):
                            AND moving_time > 0
                            AND type IN ({','.join('?' * len(variantes))})""",
                     tuple(variantes), fetch='all') or []
-                _rel = pmet.regressao_pace_watts([(a, b, c) for a, b, c in _rs])
+                # a mesma conversao do CP-Model e dos graficos: velocidade =
+                # watts / (peso x custo habitual). A recta das medias de
+                # sessoes inteiras (r2 ~0,3) so' fica de reserva: dava 6:03/km
+                # a 412 W num esforco feito a 4:46/km.
+                try:
+                    import run_curvas as _rc
+                    _rel = _rc.relacao_pace()
+                except Exception:
+                    _rel = None
+                if not _rel:
+                    _rel = pmet.regressao_pace_watts([(a, b, c) for a, b, c in _rs])
                 res['relacao_pace_watts'] = {k: v for k, v in _rel.items()
                                              if k != 'pontos'}
                 if _rel.get('suficiente'):

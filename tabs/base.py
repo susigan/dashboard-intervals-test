@@ -123,6 +123,22 @@ def nav(active):
 
 # ── JS partilhado: periodos, pivots e grafico de barras empilhadas ──
 CHART_JS = r"""
+// Corrida: pace equivalente em plano ao lado dos watts (custo habitual x
+// peso, /api/run/relacao). As paginas chamam runPW(w) so' quando a
+// modalidade e' a corrida; ate' a relacao chegar devolve ''.
+let RUN_REL=null, RUN_REL_P=null;
+function runRelCarregar(){
+ if(!RUN_REL_P) RUN_REL_P=fetch('/api/run/relacao').then(r=>r.json())
+  .then(d=>{RUN_REL=d&&d.suficiente?d:null;return RUN_REL;}).catch(()=>null);
+ return RUN_REL_P;
+}
+function runPaceDeW(w){
+ if(!RUN_REL||!(w>0)) return '';
+ const v=w*RUN_REL.declive_ms_por_w; if(v<=0.5) return '';
+ const s=Math.round(1000/v); return Math.floor(s/60)+':'+String(s%60).padStart(2,'0');
+}
+function runPW(w){const p=runPaceDeW(+w);return p?' <span style="color:#E3B341;font-size:.92em;white-space:nowrap" title="pace equivalente em plano (custo habitual × peso)">· '+p+'/km</span>':'';}
+
 function periodoDe(dateStr,tipo){
  const d=new Date(dateStr+'T00:00:00');
  if(tipo==='ano')return String(d.getFullYear());

@@ -497,6 +497,15 @@ def registar(app):
         except Exception as e:
             return jsonify({'status': 'erro', 'mensagem': f'{type(e).__name__}: {e}'}), 500
 
+    @app.route('/api/run/relacao')
+    def api_run_relacao():
+        # potencia -> pace equivalente em plano, para as paginas mostrarem o
+        # pace ao lado dos watts da corrida
+        try:
+            return jsonify(relacao_pace() or {'suficiente': False})
+        except Exception as e:
+            return jsonify({'suficiente': False, 'erro': f'{type(e).__name__}: {e}'})
+
     @app.route('/api/run/velocidade_critica')
     def api_run_cs():
         try:

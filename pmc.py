@@ -1998,7 +1998,15 @@ def calibracao_pace_run(sessoes):
              for s in ses_run
              if s.get('watts_medio') and s.get('distancia_m')
              and s.get('duracao_s')]
-    rel = pmet.regressao_pace_watts(pontos)
+    # a mesma conversao do CP-Model e dos graficos (custo habitual x peso);
+    # a recta das medias de sessoes inteiras so' fica de reserva
+    try:
+        import run_curvas
+        rel = run_curvas.relacao_pace()
+    except Exception:
+        rel = None
+    if not rel:
+        rel = pmet.regressao_pace_watts(pontos)
 
     com_potencia = sorted(s['date'] for s in ses_run if s.get('watts_medio'))
     primeira_com_potencia = com_potencia[0] if com_potencia else None

@@ -53,7 +53,17 @@ def api_full(activity_id):
                    'vo2max_5m', 'compound_score_5m')}
 
     icu_kj = num(act.get('icu_joules')) / 1000.0
+    run_pace = None
+    if act['_type_norm'] == 'Run':
+        # para mostrar o pace ao lado de cada potencia: o equivalente em
+        # plano (custo habitual x peso), a mesma conversao dos graficos
+        try:
+            import run_curvas
+            run_pace = run_curvas.relacao_pace()
+        except Exception:
+            run_pace = None
     return jsonify({
+        'run_pace': run_pace,
         'status': 'OK',
         'activity': act,
         'custom_fields': custom_fields,
@@ -672,9 +682,31 @@ def _recorde_da_sessao(mod, data, activity_id, cp_info=None):
                    and str(d.get('data_referencia') or '')[:10] == str(data or '')[:10])
     except Exception:
         excl, gravado = False, False
-    return {'novos': _novos_melhores(mod, data, activity_id), 'excluido': excl,
-            'cp_gravado': gravado, 'modalidade': mod, 'data': str(data or '')[:10],
-            'provisorio': bool((cp_info or {}).get('provisorio'))}
+    out = {'novos': _novos_melhores(mod, data, activity_id), 'excluido': excl,
+           'cp_gravado': gravado, 'modalidade': mod, 'data': str(data or '')[:10],
+           'provisorio': bool((cp_info or {}).get('provisorio')),
+           'margem': _margem_da_sessao(mod, data, activity_id)}
+    if mod == 'Run':
+        try:
+            import run_curvas
+            out['pace'] = run_curvas.pace_da_sessao(activity_id, data)
+        except Exception as e:
+            out['pace'] = {'erro': f'{type(e).__name__}: {e}'}
+    return out
+
+
+def _margem_da_sessao(mod, data, activity_id):
+    """Esforcos a menos de 5% do valor de uma season anterior que o CP ainda usa."""
+    try:
+        import api_cp as _acp
+        import db as _db
+        r = _db._exec("SELECT secs, watts FROM power_curves WHERE activity_id = ?",
+                      (str(activity_id),), fetch='one')
+        if not r:
+            return []
+        return _acp.margem_da_sessao(mod, data, r[0], r[1])
+    except Exception:
+        return []
 
 
 def api_recorde(activity_id):
@@ -794,6 +826,8 @@ table.dfa-iv th{text-transform:none;letter-spacing:0}
 .wleg{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:12px;color:#c9d1d9;margin:8px 4px 0}
 .wleg i{display:inline-block;width:12px;height:9px;border-radius:2px;margin-right:5px}
 .wtab td,.wtab th{white-space:nowrap}
+.pc{color:#E3B341;font-size:.92em;white-space:nowrap}
+.wrec .mg{color:#8b949e;font-size:13px;margin:2px 0 8px}
 .wrec{border:1px solid #2ea04366;border-radius:10px;padding:12px 16px;margin:0 0 14px;background:#0f1a13}
 .wrec.fora{border-color:#F0883E66;background:#1a140f}
 .wrec h3{margin:0 0 6px;font-size:15px;color:#e6edf3}
@@ -1356,6 +1390,13 @@ function limitesZonas(tipo){
  return null;
 }
 function zonaDe(v,lims){for(let i=0;i<lims.length;i++) if(v<=lims[i]) return i; return lims.length-1;}
+// zona de potencia em pace (corrida): mais watts = pace mais rapido
+function faixaPace(lims,i){
+ const p=w=>paceDeW(w);
+ if(i===0) return '≥ '+p(lims[0]);
+ if(lims[i]===Infinity) return '< '+p(lims[i-1]);
+ return p(lims[i])+'–'+p(lims[i-1]+1);
+}
 function faixa(lims,i){
  if(i===0) return '≤ '+lims[0];
  if(lims[i]===Infinity) return '> '+lims[i-1];
@@ -1398,7 +1439,7 @@ function drawZones(a){
    +'<div class="zhead"><span>Zona</span><span>Faixa</span><span></span><span>Tempo</span></div>'
    +secs.map(function(s,i){const p=s/tot*100;
     return '<div class="zrow"><span class="zl"><i style="background:'+ZR[i]+'"></i>Z'+(i+1)+'</span>'
-     +'<span class="zr">'+(lims?faixa(lims,i):'')+'</span>'
+     +'<span class="zr">'+(lims?faixa(lims,i):'')+(lims&&title.indexOf('Potência')===0&&RUNPACE?' <span class="pc">'+faixaPace(lims,i)+'</span>':'')+'</span>'
      +'<span class="zt"><b style="width:'+p.toFixed(1)+'%;background:'+ZR[i]+'"></b></span>'
      +'<span class="zv">'+mmss(s)+' · '+Math.round(p)+'%</span></div>';}).join('')+'</div>';
  }
@@ -1470,7 +1511,7 @@ function fmtv(v){
 const ZR=['#7D8FA6','#4A9FD8','#45B8A0','#E3C441','#F0883E','#E0524C','#B04A9E'];
 const TIPO_IV={WORK:'Trabalho',RECOVERY:'Recuperação',REST:'Descanso',WARMUP:'Aquecimento',COOLDOWN:'Arrefecimento'};
 const tipoIv=v=>TIPO_IV[v]||v;
-const COL_IV={label:'Volta',type:'Tipo',start_time:'Início',elapsed_time:'Duração',distance:'Distância (m)',average_watts:'W méd.',max_watts:'W máx.',weighted_average_watts:'NP',average_heartrate:'FC méd.',max_heartrate:'FC máx.',average_cadence:'Cadência',intensity:'IF %',joules:'Trabalho (J)',decoupling:'Desacopl. %'};
+const COL_IV={pace_col:'Pace /km',label:'Volta',type:'Tipo',start_time:'Início',elapsed_time:'Duração',distance:'Distância (m)',average_watts:'W méd.',max_watts:'W máx.',weighted_average_watts:'NP',average_heartrate:'FC méd.',max_heartrate:'FC máx.',average_cadence:'Cadência',intensity:'IF %',joules:'Trabalho (J)',decoupling:'Desacopl. %'};
 function celIv(c,v){
  if((c==='average_watts'||c==='average_heartrate')&&typeof v==='number'&&isFinite(v)){
   const l=limitesZonas(c==='average_watts'?'watts':'heartrate');
@@ -1636,7 +1677,7 @@ function renderDFA(){
   +(l.dp?' · ±'+l.dp:'');
  function card(lab,val,sub){return '<div class="card"><div class="label">'+lab+'</div><div class="value">'
   +val+'</div>'+(sub?'<div class="sub2">'+sub+'</div>':'')+'</div>';}
- function lim(l){return l?Math.round(l.bpm)+'<small>bpm</small>'+(l.w!=null?' '+Math.round(l.w)+'<small>W</small>':''):'&mdash;';}
+ function lim(l){return l?Math.round(l.bpm)+'<small>bpm</small>'+(l.w!=null?' '+Math.round(l.w)+'<small>W</small>'+pW(l.w):''):'&mdash;';}
  let h='';
  if(s){
   h+=card('<span class="nc">α1</span> médio',s.a1_medio!=null?s.a1_medio.toFixed(2):'&mdash;',s.a1_medio!=null?'<span class="chip '+regimeA1(s.a1_medio)+'">'+regimeA1(s.a1_medio)+'</span>':'');
@@ -1667,7 +1708,7 @@ function renderDFA(){
   const tags=(ok?'<span class="tag rec">recomendado</span>':'')
    +(l.incoer?'<span class="tag aviso" title="Fica igual ou acima do VT2 desta sessão: não serve como limiar aeróbio.">⚠ ≥ VT2, ignorar</span>':'');
   return '<tr class="'+(l.fraco?'fraco ':'')+(ok?'rec ':'')+(l.incoer?'incoer':'')+'"><td><i style="display:inline-block;width:18px;margin:0 8px 3px 0;border-top:2px '+(!l.dash||!l.dash.length?'solid':(l.dash[0]>3?'dashed':'dotted'))+' '+l.cor+'"></i>'+l.nome+tags+'</td>'
-   +'<td>'+(l.bpm!=null?Math.round(l.bpm)+' bpm':vazio)+'</td><td>'+(l.w!=null?Math.round(l.w)+' W':vazio)+'</td>'
+   +'<td>'+(l.bpm!=null?Math.round(l.bpm)+' bpm':vazio)+'</td><td>'+(l.w!=null?Math.round(l.w)+' W'+pW(l.w):vazio)+'</td>'
    +'<td>'+(l.dp?'±'+l.dp:'')+'</td></tr>';}).join('');
  document.getElementById('dfaLimNota').textContent=LIM?
   ((LIM.sessao_adequada?'':'Sessão pouco adequada para limiares ('+(LIM.nota_qualidade||'')+'). ')
@@ -1732,6 +1773,15 @@ function dataLegivel(s){
 // comparacao de fontes de CP/W′, tamanho do W′ e potencia para o
 // proximo treino. A serie vem de /api/activity/<id>/reservas, com o
 // mesmo indice (1 amostra por segundo) dos icu_intervals.
+// Corrida: o pace ao lado de cada potencia. RUNPACE vem de /full
+// (run_curvas.relacao_pace): velocidade = W / (peso x custo habitual), em
+// plano. Para uma volta ou repeticao feita, o pace real (average_speed).
+let RUNPACE=null;
+function paceTxt(v){if(!v||v<=0.5)return '';const s=Math.round(1000/v);return Math.floor(s/60)+':'+String(s%60).padStart(2,'0');}
+function paceDeW(w){return RUNPACE&&w>0?paceTxt(w*RUNPACE.declive_ms_por_w):'';}
+// " 412 W · 4:51/km" (a cinzento, equivalente) so' na corrida
+function pW(w){const p=paceDeW(w);return p?' <span class="pc" title="pace equivalente em plano (custo habitual × peso)">· '+p+'/km</span>':'';}
+function pReal(v){const p=paceTxt(v);return p?' <span class="pc" title="pace real">· '+p+'/km</span>':'';}
 const W_ESC=[15000,25000];
 function wKj(v){return (v/1000).toFixed(1).replace('.',',');}
 function wMmss(s){s=Math.round(s);return Math.floor(s/60)+':'+String(s%60).padStart(2,'0');}
@@ -1746,9 +1796,10 @@ function wAlvo(n,t,r,pr,f,cp,w){let lo=cp,hi=cp+w/t+1;
  return lo;}
 function desenharRecorde(c){
  const box=document.getElementById('wRecorde'),r=(c&&c.recorde)||{};
- const novos=r.novos||[];
- if(!novos.length&&!r.excluido){box.style.display='none';return;}
- const NOME={180:'3 min',300:'5 min',720:'12 min',1200:'20 min'};
+ const novos=r.novos||[],mg=r.margem||[],pc=r.pace||{},np=pc.novos||[],mp=pc.margem||[];
+ if(!novos.length&&!np.length&&!mg.length&&!mp.length&&!r.excluido){box.style.display='none';return;}
+ const NOME={120:'2 min',180:'3 min',240:'4 min',300:'5 min',420:'7 min',600:'10 min',720:'12 min',900:'15 min',1200:'20 min'};
+ const nf=x=>String(x).replace('.',',');
  const dd=(r.data||'').split('-').reverse().join('/');
  let h='';
  if(r.excluido){
@@ -1757,8 +1808,18 @@ function desenharRecorde(c){
    +'<div class="bts"><button data-a="incluir">Voltar a contar</button><span class="est"></span></div>';
  }else{
   box.className='wrec';
-  h='<h3>Novo melhor nesta sessão</h3><ul>'+novos.map(n=>'<li><b>'+NOME[n.t]+'</b>: '+n.watts+' W (o modelo da véspera dava '+n.previsto+' W)</li>').join('')+'</ul>'
-   +'<p>'+(r.provisorio?'Esta sessão ainda não foi sincronizada: depois disso o CP de '+dd+' passa a contar com este esforço.'
+  const novo=novos.length||np.length;
+  h='<h3>'+(novo?'Novo melhor nesta sessão':'Dentro da margem da season anterior')+'</h3>';
+  if(novos.length) h+='<ul>'+novos.map(n=>'<li><b>'+NOME[n.t]+'</b>: '+n.watts+' W'+pW(n.watts)+' (o modelo da véspera dava '+n.previsto+' W'+pW(n.previsto)+')</li>').join('')+'</ul>';
+  if(np.length) h+='<ul>'+np.map(n=>'<li><b>'+NOME[n.t]+'</b>: pace <b>'+n.pace+'/km</b> ('+nf(n.kmh)+' km/h). O melhor até à véspera era '+n.antes+'/km, de '+n.antes_data.split('-').reverse().join('/')+'.</li>').join('')+'</ul>';
+  const mgs=mg.map(n=>'<b>'+NOME[n.t]+'</b> '+n.watts+' W'+pW(n.watts)+' ('+(n.pct>0?'+':'')+nf(n.pct)+'% do '+n.ref+' W da '+n.ref_season+')')
+   .concat(mp.map(n=>'<b>'+NOME[n.t]+'</b> '+n.pace+'/km ('+(n.pct>0?'+':'')+nf(n.pct)+'% da velocidade de '+n.ref+'/km da '+n.ref_season+')'));
+  if(mgs.length){const sa=(mg[0]||mp[0]).season,sr=(mg[0]||mp[0]).ref_season;
+   h+='<p class="mg">Dentro da margem: '+mgs.join(' · ')+'. A '+sa+' ainda usa os valores da '+sr
+    +'; quando todas as durações-chave ficarem a menos de 5%, os desta season passam a valer. Conta sozinho.</p>';}
+  if(np.length&&!novos.length) h+='<p>Já conta sozinho: a velocidade crítica a partir de '+dd+' inclui este pace. Se foi um erro (GPS), carrega em «Não conta».</p>';
+  if(!novos.length){h+='<div class="bts"><button data-a="excluir">Não conta (foi um erro)</button><span class="est"></span></div>';}
+  else h+='<p>'+(r.provisorio?'Esta sessão ainda não foi sincronizada: depois disso o CP de '+dd+' passa a contar com este esforço.'
       :'Já conta sozinho: o CP e o W′ a partir de '+dd+' incluem este esforço. Não precisas de fazer nada.')
    +' Se foi um erro (pico do monitor, sensor), tira-o do CP.</p>'
    +'<div class="bts">'+(r.cp_gravado?'<span class="est">CP desta data gravado na tab CP-Model ✓</span>'
@@ -1818,7 +1879,7 @@ function desenharClasse(c,a){
  mostra(c.gravada);
  document.getElementById('wcSel').onchange=function(){intencao(this.value||c.classe);document.getElementById('wcOk').textContent=this.value?'Ainda não gravado.':'';};
  document.getElementById('wcPorque').innerHTML=(c.motivos||[]).map(m=>'<li>'+esc(m)+'</li>').join('')
-  +((c.aquecimento||[]).length?'<li style="color:#8b949e">Aquecimento padrão fora da classe: '+c.aquecimento.map(x=>x.alvo+' W').join(' · ')+'</li>':'')
+  +((c.aquecimento||[]).length?'<li style="color:#8b949e">Aquecimento padrão fora da classe: '+c.aquecimento.map(x=>x.alvo+' W'+pW(x.alvo)).join(' · ')+'</li>':'')
   +(c.notas_intervalos||[]).map(m=>'<li style="color:#8b949e">'+esc(m)+'</li>').join('');
  const rp=document.getElementById('wcRpe');rp.textContent=(c.rpe||{}).texto||'';rp.className=(c.rpe||{}).estado||'';
  const li=xs=>(xs||[]).map(s=>'<li class="'+s.nivel+'">'+esc(s.texto)+'</li>').join('');
@@ -1880,7 +1941,7 @@ function desenharWprime(r,a,d,ci){
  const iMin=r.instante_do_minimo_s;
  const pctMax=(hrMax&&hrTop)?Math.round(hrTop/hrMax*100):null;
  const K=[
-  ['CP',Math.round(cp)+' W',(ci&&ci.modelo)?ci.modelo:'tab CP-Model'],
+  ['CP',Math.round(cp)+' W'+pW(cp),(ci&&ci.modelo)?ci.modelo:'tab CP-Model'],
   ['W′',wKj(wp)+' kJ',(jkg?jkg+' J/kg · ':'')+cls,1],
   ['Mínimo do W′',Math.round(r.minimo_pct)+'%',(iMin!=null?'aos '+wMmss(iMin)+' · ':'')+wKj(r.minimo_j)+' kJ'],
   ['Gasto acima do CP',String(r.kj_acima_cp.toFixed(1)).replace('.',',')+' kJ','= '+(r.kj_acima_cp*1000/wp).toFixed(1).replace('.',',')+'× o teu W′'],
@@ -1965,12 +2026,12 @@ function desenharWprime(r,a,d,ci){
   rows.push({k:aq?'aquec.':k,aq,v,b1,gasto:Math.max(0,b0-mn),rec,got});});
  const fcr={};((r.classe&&r.classe.reps)||[]).forEach(x=>{if(x.fcr60!=null)fcr[x.ini_s]=x.fcr60;});
  document.getElementById('wReps').innerHTML=rows.map(o=>{const v=o.v,dd=v.average_watts-cp,fim=o.b1/wp*100;
-  return '<tr'+(o.aq?' style="color:#8b949e"':'')+'><td>'+o.k+'</td><td class="num">'+wMmss(v.elapsed_time||v.moving_time||0)+'</td><td class="num">'+v.average_watts+' W</td>'
+  return '<tr'+(o.aq?' style="color:#8b949e"':'')+'><td>'+o.k+'</td><td class="num">'+wMmss(v.elapsed_time||v.moving_time||0)+'</td><td class="num">'+v.average_watts+' W'+(RUNPACE?pReal(v.average_speed||(v.distance&&v.moving_time?v.distance/v.moving_time:0)):'')+'</td>'
   +'<td class="num" style="color:'+(dd>0?'#F0883E':'#8b949e')+'">'+(dd>0?'+':'')+Math.round(dd)+' W</td>'
   +'<td><span class="wbar" style="width:'+(fim*0.8).toFixed(0)+'px"></span>'+Math.round(fim)+'%</td>'
   +'<td class="num">'+(o.gasto>50?wKj(o.gasto)+' kJ':'—')+'</td>'
   +'<td class="num">'+(dd>0?Math.round(dd*60/wp*100)+'%/min':'—')+'</td>'
-  +'<td class="num">'+(o.rec?wMmss(o.rec.elapsed_time||0)+(o.rec.average_watts!=null?' a '+o.rec.average_watts+' W':''):'—')+'</td>'
+  +'<td class="num">'+(o.rec?wMmss(o.rec.elapsed_time||0)+(o.rec.average_watts!=null?' a '+o.rec.average_watts+' W'+(RUNPACE?pReal(o.rec.average_speed):''):''):'—')+'</td>'
   +'<td class="num">'+(o.gasto>50&&o.got!=null?Math.round(o.got/o.gasto*100)+'% do gasto':'—')+'</td>'
   +'<td class="num">'+(fcr[v.start_index]!=null?fcr[v.start_index]+' bpm':'—')+'</td></tr>';}).join('')
   ||'<tr><td colspan="10" class="sub">Sem intervalos de trabalho nesta atividade.</td></tr>';
@@ -1986,7 +2047,7 @@ function desenharWprime(r,a,d,ci){
 
  const F=r.fontes||[];
  document.getElementById('wFontes').innerHTML=F.map(f=>{const g=100-f.minimo_pct,esg=f.esgotou,cor=esg?'#E0524C':'#E3B341';
-  return '<div><div class="t"><span>'+f.nome+' · <b>'+Math.round(f.cp)+' W</b>, '+wKj(f.w_prime)+' kJ</span><span style="color:'+(esg?'#E0524C':'#c9d1d9')+'">'
+  return '<div><div class="t"><span>'+f.nome+' · <b>'+Math.round(f.cp)+' W</b>'+pW(f.cp)+', '+wKj(f.w_prime)+' kJ</span><span style="color:'+(esg?'#E0524C':'#c9d1d9')+'">'
   +(esg?'esgota o W′':'gasta '+Math.round(g)+'%')+' · '+f.kj_acima_cp.toFixed(1).replace('.',',')+' kJ acima</span></div><div class="tr"><i style="width:'+Math.max(1,g).toFixed(1)+'%;background:'+cor+'"></i></div></div>';}).join('')
   ||'<p class="sub">Sem outras fontes de CP e W′ nesta atividade.</p>';
  const av=[];
@@ -2002,7 +2063,7 @@ function desenharWprime(r,a,d,ci){
  document.getElementById('wMk').style.left='calc('+(Math.min(40000,wp)/40000*100).toFixed(1)+'% - 2px)';
  document.getElementById('wCls').innerHTML='O teu W′ é <b>'+cls+'</b>: '+wKj(wp)+' kJ'+(jkg?', '+jkg+' J/kg com '+String(kg).replace('.',',')+' kg':'')+'.';
  document.getElementById('wPerfil').innerHTML=wp>=W_ESC[1]
-  ?'Com um W′ alto para um CP de '+Math.round(cp)+' W, o teu perfil é de <b>fósforos grandes</b>: aguentas esforços fortes acima do CP, mas cada um custa mais a recuperar e, depois de 3 a 5 esforços máximos, a recuperação fica muito mais lenta.'
+  ?'Com um W′ alto para um CP de '+Math.round(cp)+' W'+pW(cp)+', o teu perfil é de <b>fósforos grandes</b>: aguentas esforços fortes acima do CP, mas cada um custa mais a recuperar e, depois de 3 a 5 esforços máximos, a recuperação fica muito mais lenta.'
   :wp<W_ESC[0]?'Com um W′ pequeno, o teu perfil é de <b>muitos fósforos pequenos</b>: recarregas depressa e repetes muitas vezes, mas cada esforço acima do CP tem pouca margem.'
   :'O teu W′ é <b>intermédio</b>: nem os fósforos grandes de um sprinter, nem os fósforos pequenos de um perfil muito aeróbio.';
  const vo=document.getElementById('wVo2');
@@ -2015,10 +2076,11 @@ function desenharWprime(r,a,d,ci){
   const nn=Math.max(1,Math.min(20,+$('wcN').value||1)),t=Math.max(30,(+$('wcT').value||1)*60),rr=Math.max(0,(+$('wcR').value||0)*60),
    pr=Math.max(0,+$('wcP').value||0),f=Math.max(0,Math.min(.9,(+$('wcF').value||0)/100));
   const P=wAlvo(nn,t,rr,pr,f,cp,wp);
-  $('wRes').textContent=Math.round(P)+' W';
-  $('wRes2').textContent='+'+Math.round(P-cp)+' W acima do CP ('+Math.round(P/cp*100)+'% do CP). Uma só repetição de '+wMmss(t)+' esgota o W′ a '+Math.round(cp+wp/t)+' W.';
+  $('wRes').innerHTML=Math.round(P)+' W'+(paceDeW(P)?' <span class="pc" style="font-size:.6em" title="pace equivalente em plano">'+paceDeW(P)+'/km</span>':'');
+  $('wRes2').innerHTML='+'+Math.round(P-cp)+' W acima do CP ('+Math.round(P/cp*100)+'% do CP'+(paceDeW(cp)?', CP '+paceDeW(cp)+'/km':'')+'). Uma só repetição de '+wMmss(t)+' esgota o W′ a '+Math.round(cp+wp/t)+' W'+pW(cp+wp/t)+'.'
+   +(RUNPACE?' Pace equivalente em plano: numa subida, para a mesma potência, o pace é mais lento.':'');
   $('wTri').innerHTML=[W_ESC[0],W_ESC[1],wp].map(w=>{const p=wAlvo(nn,t,rr,pr,f,cp,w);
-   return '<tr><td>'+wKj(w)+' kJ'+(w===wp?' (o teu)':'')+'</td><td class="num">'+Math.round(p)+' W</td><td class="num">+'+Math.round(p-cp)+' W</td><td class="num">'+Math.round(p/cp*100)+'%</td><td class="num">'+Math.round(cp+w/t)+' W</td></tr>';}).join('');}
+   return '<tr><td>'+wKj(w)+' kJ'+(w===wp?' (o teu)':'')+'</td><td class="num">'+Math.round(p)+' W'+pW(p)+'</td><td class="num">+'+Math.round(p-cp)+' W</td><td class="num">'+Math.round(p/cp*100)+'%</td><td class="num">'+Math.round(cp+w/t)+' W'+pW(cp+w/t)+'</td></tr>';}).join('');}
  $('wCalc').oninput=calc;$('wCalc').onsubmit=e=>e.preventDefault();calc();
 }
 
@@ -2048,6 +2110,7 @@ async function load(){
  if(d.error){document.getElementById('title').textContent='Não foi possível carregar a atividade';
   document.getElementById('subtitle').textContent='Resposta do Intervals.icu: '+d.error;return;}
  DATA=d;
+ RUNPACE=d.run_pace&&d.run_pace.suficiente?d.run_pace:null;
  const a=d.activity||{},cf=d.custom_fields||{};
  window.__ELAPSED__=a.elapsed_time||a.moving_time||0;
  document.getElementById('title').textContent=a.name||AID;
@@ -2056,7 +2119,7 @@ async function load(){
 
  const cards=[['Duração',Math.round((a.elapsed_time||0)/60)+' min'],
   ['Distância',((a.icu_distance||a.distance||0)/1000).toFixed(1)+' km'],
-  ['TL',a.icu_training_load,'Carga de treino (training load) do Intervals.icu'],['NP',(a.icu_weighted_avg_watts||0)+' W','Potência normalizada'],
+  ['TL',a.icu_training_load,'Carga de treino (training load) do Intervals.icu'],['NP',(a.icu_weighted_avg_watts||0)+' W'+(paceDeW(a.icu_weighted_avg_watts)?' · '+paceDeW(a.icu_weighted_avg_watts)+'/km eq.':''),'Potência normalizada'],
   ['eFTP da atividade',a.icu_pm_ftp>0?a.icu_pm_ftp+' W':'—'],
   ['FTP configurado',a.icu_ftp>0?a.icu_ftp+' W':'—'],
   ['IF',a.icu_intensity!=null?(a.icu_intensity>3?a.icu_intensity.toFixed(0)+'%':a.icu_intensity.toFixed(2)):'-','Fator de intensidade: NP ÷ FTP'],
@@ -2194,6 +2257,9 @@ async function load(){
   '<div><span class="k">'+k+'</span><span class="v cf">'+fmtv(cf[k])+'</span></div>').join('');
 
  const ivs=(d.intervals&&(d.intervals.icu_intervals||d.intervals))||[];
+ // corrida: pace real de cada volta ao lado da potencia
+ const eCorrida=(d.activity||{})._type_norm==='Run';
+ if(eCorrida&&Array.isArray(ivs))ivs.forEach(iv=>{const v=iv.average_speed||(iv.distance&&iv.moving_time?iv.distance/iv.moving_time:0);iv.pace_col=paceTxt(v)||null;});
  if(Array.isArray(ivs)&&ivs.length){
   // Carregar RPE existentes antes de renderizar a tabela
   fetch('/api/activity/'+AID+'/interval_rpe').then(r=>r.json()).then(function(rpeData){
@@ -2209,7 +2275,8 @@ async function load(){
    }
 
    const cols=['label','type','rpe_col','start_time','elapsed_time','distance','average_watts','max_watts',
-    'weighted_average_watts','average_heartrate','max_heartrate','average_cadence','intensity','joules','decoupling'];
+    'weighted_average_watts','average_heartrate','max_heartrate','average_cadence','intensity','joules','decoupling'].filter(c=>c!=='pace_col');
+   if(eCorrida)cols.splice(cols.indexOf('distance')+1,0,'pace_col');
    document.getElementById('ivHead').innerHTML=cols.map(function(c){
     if(c==='rpe_col') return '<th style="color:#5DADE2;" title="Esforço percebido, 1 a 10. Grava ao sair do campo.">RPE</th>';
     return '<th>'+(COL_IV[c]||c)+'</th>';
@@ -2239,7 +2306,8 @@ async function load(){
   }).catch(function(){
    // fallback sem RPE se o endpoint falhar
    const cols=['label','type','start_time','elapsed_time','distance','average_watts','max_watts',
-    'weighted_average_watts','average_heartrate','max_heartrate','average_cadence','intensity','joules','decoupling'];
+    'weighted_average_watts','average_heartrate','max_heartrate','average_cadence','intensity','joules','decoupling'].filter(c=>c!=='pace_col');
+   if(eCorrida)cols.splice(cols.indexOf('distance')+1,0,'pace_col');
    document.getElementById('ivHead').innerHTML=cols.map(c=>'<th>'+(COL_IV[c]||c)+'</th>').join('');
    document.getElementById('ivBody').innerHTML=ivs.map(iv=>'<tr>'+cols.map(function(c){
     return '<td class="num">'+celIv(c,iv[c])+'</td>';

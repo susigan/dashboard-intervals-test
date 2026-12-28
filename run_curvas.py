@@ -359,6 +359,49 @@ def _melhores_por_season(curvas, chave, season, marcos, hab):
     return best, {s: v[2] for s, v in ef.items() if v}
 
 
+def pace_da_sessao(activity_id, data):
+    """Para o cartao de recorde da sessao: os melhores paces de 2 a 20 min
+    desta corrida contra o que valia na vespera, pela regra das seasons.
+    -> {'novos': [{t, pace, antes, antes_data}], 'margem': [{t, pace, ref,
+    ref_season, season, pct}], 'pendente': bool}"""
+    from config import season_de
+    try:
+        from api_client import seasons_do_atleta
+        marcos = seasons_do_atleta() or []
+    except Exception:
+        marcos = []
+    excl = _excluidos()
+    curvas = [x for x in carregar() if x['activity_id'] not in excl
+              or x['activity_id'] == str(activity_id)]
+    c = next((x for x in curvas if x['activity_id'] == str(activity_id)), None)
+    out = {'novos': [], 'margem': [], 'pendente': c is None}
+    if c is None:
+        return out
+    d = str(data)[:10]
+    antes = [x for x in curvas if x['date'] < d]
+    if not antes:
+        return out
+    hab = pr.custo_habitual([x['custo'] for x in curvas])
+    sea = season_de(d, marcos)
+    best, seas = _melhores_por_season(antes, 'vel', sea, marcos, hab)
+    import perfil_metabolico as pmet
+    mg = pmet.MARGEM_SEASON
+    for s, v in sorted(_por_secs(c, 'vel').items()):
+        if s not in pr.DUR_CS or v > pr.V_MAX or not _plausivel(c, s, hab):
+            continue
+        ref = best.get(s)
+        if not ref:
+            continue
+        if v > ref[0] * 1.005:
+            out['novos'].append({'t': s, 'pace': pr.pace_txt(v), 'kmh': round(v * 3.6, 1),
+                                 'antes': pr.pace_txt(ref[0]), 'antes_data': ref[1]})
+        elif seas.get(s) and seas[s] != sea and v >= ref[0] * (1 - mg):
+            out['margem'].append({'t': s, 'pace': pr.pace_txt(v), 'ref': pr.pace_txt(ref[0]),
+                                  'ref_season': seas[s], 'season': sea,
+                                  'pct': round((v / ref[0] - 1) * 100, 1)})
+    return out
+
+
 def _velocidade_critica(desde=None, ate=None, season=None):
     """CS e D' com os melhores de 2 a 20 min (pace e GAP), a relacao com a
     potencia e a serie do custo ao longo do tempo."""

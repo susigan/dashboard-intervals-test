@@ -134,3 +134,39 @@ class TestPaceDosPontosCP(unittest.TestCase):
         self.assertEqual(out['720']['origem'], 'equivalente')
         self.assertNotIn('60', out)        # abaixo de 2 min, sem equivalente
         self.assertEqual(eq['peso'], 85.0)
+
+
+class TestPaceDaSessao(unittest.TestCase):
+    """Cartao de recorde: novo melhor pace e pace dentro da margem."""
+
+    def _c(self, aid, data, vel):
+        return {'activity_id': aid, 'date': data, 'weight': 85, 'secs': list(pr.DUR_CS),
+                'vel': [vel] * len(pr.DUR_CS), 'gap': [], 'w_vel': [], 'custo': 1.35,
+                'vel_pot': [], 'grade_pot': [], 'watts': [], 'gps_mau': False}
+
+    def _correr(self, curvas, aid, data):
+        import run_curvas as rc
+        import api_client
+        orig = (rc.carregar, rc._excluidos, getattr(api_client, 'seasons_do_atleta', None))
+        rc.carregar = lambda *a, **k: curvas
+        rc._excluidos = lambda: set()
+        api_client.seasons_do_atleta = lambda: [('2026-01-01', 'Jan'), ('2026-10-01', 'Out')]
+        try:
+            return rc.pace_da_sessao(aid, data)
+        finally:
+            rc.carregar, rc._excluidos = orig[0], orig[1]
+            if orig[2]:
+                api_client.seasons_do_atleta = orig[2]
+
+    def test_novo_melhor(self):
+        cs = [self._c('a', '2026-04-23', 3.4), self._c('b', '2026-05-10', 3.5)]
+        out = self._correr(cs, 'b', '2026-05-10')
+        self.assertTrue(out['novos'])
+        self.assertEqual(out['novos'][0]['antes'], pr.pace_txt(3.4))
+
+    def test_dentro_da_margem_da_season_anterior(self):
+        cs = [self._c('a', '2026-04-23', 3.5), self._c('b', '2026-12-03', 3.4)]
+        out = self._correr(cs, 'b', '2026-12-03')
+        self.assertFalse(out['novos'])
+        self.assertTrue(out['margem'])
+        self.assertEqual(out['margem'][0]['ref_season'], 'Jan')

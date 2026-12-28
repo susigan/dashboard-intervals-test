@@ -62,8 +62,19 @@ def api_full(activity_id):
             run_pace = run_curvas.relacao_pace()
         except Exception:
             run_pace = None
+    # tipo de treino pela FC (leve/moderado/pesado em % da FC maxima de
+    # sempre da modalidade), para comparar com o RPE; nao grava nada
+    try:
+        import fc_tipo
+        from api_client import fetch_activities
+        tipo_fc = fc_tipo.da_atividade(act, hhist if isinstance(hhist, list) else None,
+                                       fetch_activities())
+    except Exception as e:
+        print(f"fc_tipo: {type(e).__name__}: {e}")
+        tipo_fc = None
     return jsonify({
         'run_pace': run_pace,
+        'fc_tipo': tipo_fc,
         'status': 'OK',
         'activity': act,
         'custom_fields': custom_fields,
@@ -1448,7 +1459,52 @@ function drawZones(a){
   html+=bloco('Potência (W)',limitesZonas('watts'),a.icu_zone_times.map(z=>z.secs||z.seconds||0));
  if(Array.isArray(a.icu_hr_zone_times)&&a.icu_hr_zone_times.length)
   html+=bloco('Frequência cardíaca (bpm)',limitesZonas('heartrate'),a.icu_hr_zone_times.map(s=>s||0));
- el.innerHTML=html?'<div class="grid2">'+html+'</div>':'<div class="sub">Esta sessão não tem tempo por zonas.</div>';
+ el.innerHTML=(html?'<div class="grid2">'+html+'</div>':'<div class="sub">Esta sessão não tem tempo por zonas.</div>')+blocoFcTipo();
+}
+
+// Tipo de treino pela FC: 3 zonas em % da FC maxima de sempre da modalidade
+// (leve 60-82%, moderado 83-87%, pesado 88-100%), pelo pico da sessao, com
+// margem a volta dos limites. So' compara com o RPE; nao grava nada.
+function blocoFcTipo(){
+ const f=DATA&&DATA.fc_tipo; if(!f||!f.classe) return '';
+ const c=f.classe, L=f.limites_bpm, fm=Math.round(f.fcmax.bpm), NM=['leve','moderado','pesado'];
+ const CZ=['#3FB950','#E3B341','#F85149'];
+ const dt=x=>x?x.slice(8,10)+'/'+x.slice(5,7)+'/'+x.slice(0,4):'';
+ const pc=x=>String(x).replace('.',',');
+ const fx=[L[0]+'–'+(L[1]-1),L[1]+'–'+(L[2]-1),L[2]+'–'+fm];
+ const pct=['60–82%','83–87%','88–100%'];
+ const tot=f.tempos.reduce((s,x)=>s+x,0)||1;
+ const tipo=c.nomes.length?c.nomes.join(' / '):'abaixo de 60%';
+ let h='<div class="chartbox" style="margin-top:12px"><div class="legend"><span>Tipo de treino pela FC (bpm · % da FC máxima)</span></div>'
+  +'<p style="margin:4px 0 8px">Tipo pela FC: <b style="color:'+(c.zonas.length?CZ[Math.max(...c.zonas)]:'#8b949e')+'">'+tipo+'</b>'
+  +' · pico '+Math.round(f.pico)+' bpm = '+pc(c.pct)+'% da FC máxima de '+f.modalidade+' ('+fm+' bpm, a maior de sempre, de '+dt(f.fcmax.data)+')'
+  +(c.fronteira?'. Está na fronteira: a ±'+f.margem_pts+' ponto do limite, aceita as duas zonas.':'.')+'</p>'
+  +'<div class="zhead"><span>Zona</span><span>Faixa</span><span></span><span>Tempo</span></div>'
+  +f.tempos.map(function(s,i){const p=s/tot*100,on=c.zonas.indexOf(i)>=0;
+   return '<div class="zrow"'+(on?' style="font-weight:600"':'')+'><span class="zl"><i style="background:'+CZ[i]+'"></i>'+NM[i]+'</span>'
+    +'<span class="zr">'+fx[i]+' <span style="color:#6e7681">· '+pct[i]+'</span></span>'
+    +'<span class="zt"><b style="width:'+p.toFixed(1)+'%;background:'+CZ[i]+'"></b></span>'
+    +'<span class="zv">'+mmss(s)+' · '+Math.round(p)+'%</span></div>';}).join('');
+ if(c.nivel_rpe!=null){
+  h+='<p style="margin:8px 0 4px">RPE marcado: <b>'+f.rpe+'</b> ('+c.nome_rpe+'). ';
+  if(c.bate) h+='<span style="color:#3FB950">Bate com a FC.</span>';
+  else{
+   h+='<span style="color:#E3B341">Não bate: a FC diz '+tipo+', o RPE diz '+c.nome_rpe+'.</span> ';
+   h+=(Math.min(...c.zonas)>c.nivel_rpe)
+    ?'A FC pode subir mais do que o esforço com calor, pouco sono, cansaço ou deriva cardíaca.'
+    :'Em SIT e HIIT curtos a FC não tem tempo de subir: aí conta mais o RPE e o W′.';
+  }
+  h+='</p>';
+ } else h+='<p class="sub" style="margin:8px 0 4px">Sem RPE marcado: não dá para comparar.</p>';
+ const r=f.resumo;
+ if(r&&r.n){
+  const P=x=>Math.round(x/r.n*100)+'%';
+  h+='<p class="sub" style="margin:4px 0 0">Nas últimas '+r.n+' sessões de '+f.modalidade+' com RPE (desde '+dt(r.desde)+'): a FC bate com o RPE em <b>'+P(r.bate)+'</b>'
+   +', falha por 1 nível em '+P(r.um_nivel)+(r.dois_niveis?' e por 2 em '+P(r.dois_niveis):'')
+   +((r.fc_mais_pesada+r.fc_mais_leve)?'. Quando não bate, a FC dá mais pesado '+r.fc_mais_pesada+'× e mais leve '+r.fc_mais_leve+'×':'')
+   +'. '+r.fronteira+' ficaram na fronteira.</p>';
+ }
+ return h+'</div>';
 }
 
 // Zonas a partir dos limiares desta sessao (como no TrueAlpha1 Lab):

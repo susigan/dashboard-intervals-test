@@ -223,6 +223,7 @@ canvas{display:block;width:100%;height:360px}
 JS = r"""
 const COR={Bike:'#1f77b4',Row:'#2ca02c',Ski:'#9467bd',Run:'#d62728'};
 const NOMES={Bike:'Bike',Row:'Row',Ski:'Ski',Run:'Run'};
+runRelCarregar();   // pace equivalente nos pontos da corrida
 let D=null, pontosCV=[];
 
 function esc(s){ return String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
@@ -325,7 +326,8 @@ function desenharConjunto(){
 }
 
 function textoPonto(m,p){
-  let t=NOMES[m]+' · '+rotuloDuracao(p.duracao_s)+': '+p.watts+' W · '+p.data+' · atividade '+p.activity_id;
+  const pc=m==='Run'?runPaceDeW(p.watts):'';
+  let t=NOMES[m]+' · '+rotuloDuracao(p.duracao_s)+': '+p.watts+' W'+(pc?' ('+pc+'/km eq.)':'')+' · '+p.data+' · atividade '+p.activity_id;
   if(p.suspeito_monotonia) t+=' — incoerencia de monotonia (valor mantido na curva, salvo exclusao escolhida)';
   if(p.outlier_iqr) t+=' — valor fora da distribuicao historica (aviso informativo, mantido)';
   return t;

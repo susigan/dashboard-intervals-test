@@ -122,7 +122,17 @@ BODY = r"""
 
 JS = r"""
 // ── Estado global ─────────────────────────────────────────────────────────
-let TR_CONTEXTO    = null;   // {status:'ok', modalidades:{bike:{...}, ...}}
+let TR_CONTEXTO    = null;
+let TR_MOD_RENDER  = null;   // modalidade da secao a desenhar (para o pace da corrida)
+runRelCarregar();
+// "280–320 W" -> pace equivalente em plano, so' na corrida
+function trPaceDe(txt){
+  if(String(TR_MOD_RENDER||'').toLowerCase()!=='run' || !txt) return '';
+  const m=String(txt).match(/(\d+)\s*[–-]\s*(\d+)/);
+  if(!m) return '';
+  const a=runPaceDeW(+m[2]), b=runPaceDeW(+m[1]);
+  return a&&b ? ' <span style="color:#E3B341;font-weight:400;white-space:nowrap" title="pace equivalente em plano">· '+a+'–'+b+'/km</span>' : '';
+}   // {status:'ok', modalidades:{bike:{...}, ...}}
 let TR_META        = null;   // {training_types, limiters, work_categories}
 const TR_MODS = ['bike','row','ski','run'];
 const TR_MOD_NOME = {bike:'Bike',row:'Row',ski:'Ski',run:'Run'};
@@ -275,6 +285,7 @@ function _limCodeFromCtx(md){
 
 // ── Renderizar secção de uma modalidade ──────────────────────────────────
 function _renderSecaoMod(mod, data, ctx, fZona, fTipo, fLim, fWork){
+  TR_MOD_RENDER = mod;
   const cor = TR_MOD_COR[mod]||'#8b949e';
   const nome = TR_MOD_NOME[mod]||mod;
   const lnome = ctx.limitador_nome||'—';
@@ -382,7 +393,7 @@ function _card(op, corMod, origemBpm){
     +'<span style="color:#6e7681;">Work</span><span>'+op.work_range+'</span>'
     +'<span style="color:#6e7681;">Recovery</span><span>'+(op.recovery_range&&op.recovery_range!=='—'?op.recovery_range:'—')+'</span>'
     +'<span style="color:#6e7681;">RPE</span><span>'+op.expected_rpe_work+'</span>'
-    +(workW?'<span style="color:#5DADE2;">WORK W</span><span style="color:#5DADE2;font-weight:600;">'+workW+'</span>':'<span style="color:#6e7681;">WORK W</span><span style="color:#484f58;">—</span>')
+    +(workW?'<span style="color:#5DADE2;">WORK W</span><span style="color:#5DADE2;font-weight:600;">'+workW+trPaceDe(workW)+'</span>':'<span style="color:#6e7681;">WORK W</span><span style="color:#484f58;">—</span>')
     +(workB?'<span style="color:#E74C3C;">FC</span><span style="color:#E74C3C;">'+workB+'</span>':'<span style="color:#6e7681;">FC</span><span style="color:#484f58;">—</span>')
     +(workB&&origemBpm?'<span style="color:#6e7681;">FC origem</span><span style="color:#8b949e;font-size:10px;">'+origemBpm+'</span>':'')
     +'</div>'

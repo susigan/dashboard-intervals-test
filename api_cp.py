@@ -262,6 +262,42 @@ def melhores_da_sessao(modalidade, data, curva_secs, curva_watts, cp, wp):
     return out
 
 
+def margem_da_sessao(modalidade, data, curva_secs, curva_watts):
+    """Esforcos desta sessao que ficam a menos de MARGEM_SEASON (5%) do valor
+    que o CP ainda usa de uma season anterior: sao os que fazem a season
+    nova passar a valer (regra 'margem'). So' as duracoes do cartao.
+    -> [{t, watts, ref, ref_season, pct, season}]"""
+    out = []
+    try:
+        from datetime import date as _d, timedelta as _td
+        sys.path.insert(0, _UTILS)
+        import perfil_metabolico as pmet
+        import cp_model as cpm
+        from config import season_de
+        ontem = (_d.fromisoformat(str(data)[:10]) - _td(days=1)).isoformat()
+        registos, _l, marcos = _registos(modalidade, ate=ontem)
+        if not registos:
+            return out
+        sea = season_de(str(data)[:10], marcos)
+        classicas = sorted(cpm.DURACOES_CLASSICAS.get(modalidade, [180, 300, 720]))
+        ext = pmet.melhores_mmp(registos, modalidade, season_activa=sea, modo='margem',
+                                duracoes=sorted(set(DURACOES_MELHORIA) | set(classicas)),
+                                chave=classicas)
+        mg = pmet.MARGEM_SEASON
+        for t in DURACOES_MELHORIA:
+            ref, ref_sea = (ext.get('mmp') or {}).get(t), (ext.get('seasons') or {}).get(t)
+            w = _potencia_em(curva_secs, curva_watts, t)
+            if not (w and ref and ref_sea) or ref_sea == sea:
+                continue
+            if ref * (1 - mg) <= w <= ref * 1.02:
+                out.append({'t': t, 'watts': round(w), 'ref': round(ref),
+                            'ref_season': ref_sea, 'season': sea,
+                            'pct': round((w / ref - 1) * 100, 1)})
+    except Exception:
+        return []
+    return out
+
+
 def cp_na_data(modalidade, data=None):
     """O CP e o W' que valiam nesta data, pela mesma regra de /api/cp/actual.
 

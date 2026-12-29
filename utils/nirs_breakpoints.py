@@ -132,6 +132,9 @@ def plato(xs, ys, janela=PLATO_JANELA_S, corte=PLATO_CORTE, hz=1.0):
         return {'ok': False, 'motivo': 'série curta para a janela'}
     planas, inicio = 0, None
     for i in range(0, len(ys) - passo, passo):
+        if ys[i + passo] is None or ys[i] is None:
+            # buraco no sensor: nao conta como plano nem quebra a contagem
+            continue
         d = abs(ys[i + passo] - ys[i])
         if d <= corte:
             if inicio is None:
@@ -396,12 +399,74 @@ def breakpoints(blocos, modalidade=None, canal='smo2_min'):
 # numero, mas um numero de outra coisa.
 # ══════════════════════════════════════════════════════════════════════════
 
+# Duas duracoes so' contam como diferentes se diferirem pelo menos isto
+# (fracao da menor). 239 s e 242 s sao a mesma duracao: a hiperbole do CER
+# precisa de 1/duracao a variar a serio, como o CP.
+CER_DIF_DURACAO = 0.20
+
+
+def duracoes_distintas(duracoes, tol=CER_DIF_DURACAO):
+    """Agrupa duracoes a menos de tol umas das outras; devolve um valor por grupo."""
+    grupos = []
+    for d in sorted(float(x) for x in duracoes if x):
+        if grupos and d <= grupos[-1][0] * (1 + tol):
+            grupos[-1].append(d)
+        else:
+            grupos.append([d])
+    return [round(sum(g) / len(g)) for g in grupos]
+
+
+def taxa_no_melhor_esforco(watts, smo2, duracao, borda=15):
+    """Janela de `duracao` s com a maior potencia media, e a taxa de SmO2 nela.
+
+    Para o CER a partir dos esforcos maximos da curva de potencia: a janela
+    e' a mesma que a Intervals.icu usa para o MMP dessa duracao. A taxa e'
+    (media dos ultimos `borda` s - media dos primeiros) / duracao, em %/s.
+    Devolve None sem dados suficientes (menos de 80% de SmO2 valido).
+    """
+    n = min(len(watts or []), len(smo2 or []))
+    d = int(duracao)
+    if d <= 2 * borda or n < d:
+        return None
+    acc = [0.0]
+    for v in watts[:n]:
+        acc.append(acc[-1] + (float(v) if v is not None else 0.0))
+    melhor_i, melhor_w = 0, -1.0
+    for i in range(0, n - d + 1):
+        m = (acc[i + d] - acc[i]) / d
+        if m > melhor_w:
+            melhor_i, melhor_w = i, m
+    seg = smo2[melhor_i:melhor_i + d]
+    validos = [v for v in seg if v is not None]
+    if len(validos) < 0.8 * d:
+        return None
+    ini = [v for v in seg[:borda] if v is not None]
+    fim = [v for v in seg[-borda:] if v is not None]
+    if not ini or not fim:
+        return None
+    a, b = sum(ini) / len(ini), sum(fim) / len(fim)
+    return {'inicio_s': melhor_i, 'watts': round(melhor_w, 1),
+            'smo2_inicio': round(a, 1), 'smo2_fim': round(b, 1),
+            'delta_smo2_por_s': round((b - a) / d, 5)}
+
+
 def cer(ensaios, ate_exaustao=False):
     """ensaios: [(delta_smo2_por_s, duracao_s)]"""
     pts = [(float(d), float(t)) for d, t in ensaios
            if d is not None and t and t > 0]
     if len(pts) < 3:
         return {'ok': False, 'motivo': f'só {len(pts)} ensaios; são precisos 3'}
+    distintas = duracoes_distintas([t for _d, t in pts])
+    if len(distintas) < 3:
+        return {'ok': False,
+                'duracoes_distintas': distintas,
+                'motivo': (
+                    f'só {len(distintas)} duração(ões) diferente(s) '
+                    f'({", ".join(f"{d} s" for d in distintas)}; durações a '
+                    f'menos de {round(CER_DIF_DURACAO * 100)}% umas das outras '
+                    'contam como iguais). O CER ajusta a taxa de dessaturação '
+                    'contra 1/duração e precisa de pelo menos 3 durações '
+                    'diferentes até à exaustão, como o CP')}
     xs = [1.0 / t for _d, t in pts]
     ys = [d for d, _t in pts]
     p = _fit(xs, ys, 0, len(xs))
@@ -636,9 +701,11 @@ def mlss_por_dessaturacao(tempo, smo2, blocos, transiente=TRANSIENTE,
                            'duracao_s': round(dur),
                            'motivo': 'poucos pontos de SmO2'})
             continue
-        # continua a descer no fim = acima do MLSS
-        continua = d_fim <= -estavel
-        estabiliza = abs(d_fim) < estavel
+        # Decide pelo declive de todo o bloco depois do transiente. So' a
+        # 2.a metade e' metade dos pontos e o ruido mandava: no VST do Bike
+        # dava 205 desce, 210 estabiliza, 215 desce, 240 estabiliza.
+        continua = d_total <= -estavel
+        estabiliza = abs(d_total) < estavel
         linhas.append({
             'watts': b.get('watts_medio'),
             'duracao_s': round(dur),
@@ -649,8 +716,10 @@ def mlss_por_dessaturacao(tempo, smo2, blocos, transiente=TRANSIENTE,
             'acima_do_mlss': continua,
         })
 
-    curtos = [x for x in linhas
-              if x.get('duracao_s') and x['duracao_s'] < DUR_IDEAL]
+    # so' os blocos que entraram na conta: um lap de 1 s ja' foi rejeitado
+    # acima e nao deve puxar a mediana do aviso para "1 s"
+    curtos = [x for x in linhas if 'padrao' in x
+              and x.get('duracao_s') and x['duracao_s'] < DUR_IDEAL]
     aviso_dur = None
     if curtos:
         med = sorted(x['duracao_s'] for x in curtos)[len(curtos) // 2]

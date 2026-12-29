@@ -955,6 +955,26 @@ function mxSessoes(){
 
 
 
+function mxCerVarios(mod){
+ const el=document.getElementById('mxCerVarios'); if(!el) return;
+ el.textContent='a calcular…';
+ fetch('/api/moxy/cer/'+encodeURIComponent(mod)).then(r=>r.json()).then(function(c){
+  const ef=c.esforcos_cp||{};
+  const lista=(c.sessoes||[]).filter(s=>s.delta_smo2_por_s!=null).map(function(s){
+   return '<li>'+(s.data||'')+' · '+(s.origem||'último degrau do teste')+' · '+Math.round(s.duracao_s)+' s'
+    +(s.watts_do_ultimo!=null?' · '+Math.round(s.watts_do_ultimo)+' W':'')
+    +(s.pct_do_modelo_cp!=null?' ('+s.pct_do_modelo_cp+'% do modelo CP)':'')
+    +' · '+(s.delta_smo2_por_s*60).toFixed(2)+' %/min</li>';}).join('');
+  let h=c.ok&&c.status==='ok'
+   ?'<b>CER '+c.cer_pct_por_s+' %/s</b> ('+(c.cer_pct_por_s*60).toFixed(2)+' %/min) · M′='+c.m_linha+' · r²='+c.r2
+   :'<span style="color:#F0883E;">'+(c.motivo||c.mensagem||'sem resultado')+'</span>';
+  if(ef.cp_w) h+='<br><span style="color:#8b949e;">Curva de potência: '+(ef.candidatos||0)+' esforços a ≥ 95% do modelo CP ('
+   +Math.round(ef.cp_w)+' W, W′ '+Math.round((ef.wp_j||0)/1000*10)/10+' kJ), '+(ef.usados||0)+' com SmO2.</span>';
+  if(lista) h+='<ul style="margin:4px 0 0 16px;padding:0;">'+lista+'</ul>';
+  el.innerHTML=h;
+ }).catch(function(e){el.textContent='erro: '+e;});
+}
+
 function mxTabelaDegraus(){
  const box=document.getElementById('mxDiag');
  if(!MXC||!box) return;
@@ -7457,6 +7477,13 @@ function mxRenderLimiares(d, id){
     ? '<br><span style="color:#8b949e;">durações dos blocos: '
       +ce.duracoes_distintas.join('s, ')+'s</span>' : '')
   +'</p>';
+ }
+ // CER com varios esforcos ate' a exaustao: ultimos degraus dos testes e
+ // esforcos maximos da curva de potencia (os do CP-model)
+ if(d.modalidade){
+  h+='<div style="margin-top:6px;"><button onclick="mxCerVarios(&quot;'+d.modalidade+'&quot;)" '
+   +'title="Junta o último degrau de cada teste Moxy e os esforços máximos da curva de potência com SmO2.">'
+   +'CER com vários esforços ('+d.modalidade+')</button><div id="mxCerVarios" style="font-size:11px;margin-top:4px;"></div></div>';
  }
  if(fecharDetalhe) h+='</div></details>';
  box.innerHTML=h;

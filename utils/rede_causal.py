@@ -80,7 +80,14 @@ SISTEMAS = {
 # ao mexer na correlacao minima.
 #
 # Ficam de fora por omissao, com opcao de os incluir.
-DERIVADOS = {'o2hb': 'smo2', 'hhb': 'smo2', 'diffhb': 'smo2'}
+DERIVADOS = {'o2hb': 'smo2', 'hhb': 'smo2', 'diffhb': 'smo2',
+             'hhb_calc': 'smo2'}
+
+# Copias do mesmo sinal, que nunca entram: o smo2_sem_filtro e' o SmO2 antes
+# do filtro. Na rede aparecia "SmO2 -> smo2_sem_filtro" com F enorme (um
+# sinal a "causar" a sua propria copia) e isso punha o limitador em
+# periferico com ~90% do controlo.
+COPIAS = ('smo2_sem_filtro',)
 #
 # So' se excluem quando a base existe: se uma sessao tiver O2Hb mas nao
 # SmO2, o O2Hb entra, porque ai nao esta a duplicar nada.
@@ -346,6 +353,7 @@ def rede(canais, controlo='watts', max_lag=MAX_LAG, corr_minima=CORR_MINIMA,
 
     Devolve as arestas com F, p, p corrigido e lag, e o grau de cada no.
     """
+    canais = {k: v for k, v in canais.items() if k not in COPIAS}
     derivados_fora = []
     if not incluir_derivados:
         for k, base in DERIVADOS.items():
@@ -454,8 +462,15 @@ def rede(canais, controlo='watts', max_lag=MAX_LAG, corr_minima=CORR_MINIMA,
     # validada -- e' uma leitura da rede, e depende de que canais existem
     # na sessao. Sem DFA-a1 gravado, o autonomico da 0% por ausencia, nao
     # por inactividade.
+    # So' contam arestas ENTRE sistemas: SmO2 -> THb (os dois perifericos)
+    # nao diz que sistema comanda o outro. Contava na percentagem e
+    # anulava-se no saldo, e o resultado dizia "cardiaco" com 88% do
+    # controlo no periferico.
+    def _entre_sistemas(e):
+        return SISTEMAS.get(e['de'], 'outro') != SISTEMAS.get(e['para'], 'outro')
+    dirigidas_x = [e for e in dirigidas if _entre_sistemas(e)]
     por_sistema = {}
-    for e in dirigidas:
+    for e in dirigidas_x:
         sis = SISTEMAS.get(e['de'])
         if not sis:
             continue
@@ -463,7 +478,7 @@ def rede(canais, controlo='watts', max_lag=MAX_LAG, corr_minima=CORR_MINIMA,
                                           'arestas': 0})
         d2['f_saida'] += e['f']
         d2['arestas'] += 1
-    for e in dirigidas:
+    for e in dirigidas_x:
         sis = SISTEMAS.get(e['para'])
         if sis:
             por_sistema.setdefault(sis, {'f_saida': 0.0, 'f_entrada': 0.0,
@@ -518,7 +533,7 @@ def rede(canais, controlo='watts', max_lag=MAX_LAG, corr_minima=CORR_MINIMA,
     # Usa-se o F e nao a contagem: uma aresta com F=169 e outra com F=17
     # nao valem o mesmo, e contar arestas trataria as duas por igual.
     peso = {}
-    for e in dirigidas:
+    for e in dirigidas_x:
         sa = SISTEMAS.get(e['de'], 'outro')
         sb = SISTEMAS.get(e['para'], 'outro')
         peso.setdefault(sa, {'emite': 0.0, 'recebe': 0.0})['emite'] += e['f']

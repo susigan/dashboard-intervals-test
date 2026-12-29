@@ -72,9 +72,17 @@ def api_full(activity_id):
     except Exception as e:
         print(f"fc_tipo: {type(e).__name__}: {e}")
         tipo_fc = None
+    # zonas pelos testes Moxy x VST (faixas de BP1 e BP2 em FC e watts)
+    try:
+        import limiares_testes
+        zonas_testes = limiares_testes.da_atividade(act, ivs, phist, hhist)
+    except Exception as e:
+        print(f"limiares_testes: {type(e).__name__}: {e}")
+        zonas_testes = None
     return jsonify({
         'run_pace': run_pace,
         'fc_tipo': tipo_fc,
+        'zonas_testes': zonas_testes,
         'status': 'OK',
         'activity': act,
         'custom_fields': custom_fields,
@@ -1434,6 +1442,11 @@ function drawHist(id,bins,col,tipo){
  g.textAlign='left';
  // VT1/VT2 da sessao: posicao pelo valor, assumindo bins de largura constante
  const v0=bins[0].min, v1=bins[bins.length-1].max+1, X=v=>PL+(v-v0)/(v1-v0)*w;
+ const zt=DATA&&DATA.zonas_testes;
+ if(zt&&tipo) [[tipo==='watts'?zt.bp1_w:zt.bp1_fc,'rgba(63,185,80,.18)','BP1'],[tipo==='watts'?zt.bp2_w:zt.bp2_fc,'rgba(248,81,73,.18)','BP2']].forEach(function(f){
+  const a0=Math.max(v0,f[0][0]),a1=Math.min(v1,f[0][1]+1); if(a1<=a0) return;
+  g.fillStyle=f[1];g.fillRect(X(a0),PT,X(a1)-X(a0),h);
+  g.fillStyle=f[2]==='BP1'?'#3FB950':'#F85149';g.font='10px sans-serif';g.textAlign='center';g.fillText(f[2],(X(a0)+X(a1))/2,PT+10);g.textAlign='left';});
  if(VT_SESSAO&&tipo) [['VT1',VT_SESSAO.vt1,LV1],['VT2',VT_SESSAO.vt2,LV2]].forEach(function(x,j){
   const v=x[1]&&(tipo==='watts'?x[1].w:x[1].bpm); if(v==null||v<v0||v>v1) return;
   // linha no grafico; rotulo na faixa de cima, fora das barras
@@ -1459,7 +1472,38 @@ function drawZones(a){
   html+=bloco('Potência (W)',limitesZonas('watts'),a.icu_zone_times.map(z=>z.secs||z.seconds||0));
  if(Array.isArray(a.icu_hr_zone_times)&&a.icu_hr_zone_times.length)
   html+=bloco('Frequência cardíaca (bpm)',limitesZonas('heartrate'),a.icu_hr_zone_times.map(s=>s||0));
- el.innerHTML=(html?'<div class="grid2">'+html+'</div>':'<div class="sub">Esta sessão não tem tempo por zonas.</div>')+blocoFcTipo();
+ el.innerHTML=(html?'<div class="grid2">'+html+'</div>':'<div class="sub">Esta sessão não tem tempo por zonas.</div>')+blocoZonasTestes()+blocoFcTipo();
+}
+
+// Zonas pelos testes Moxy x VST: leve abaixo do fundo do BP1, pesado a partir
+// do fundo do BP2. Tempo por zona pelos histogramas; tipo da sessao pelo
+// intervalo de trabalho mais duro com >= 2 min. Nao grava nada.
+function blocoZonasTestes(){
+ const z=DATA&&DATA.zonas_testes; if(!z) return '';
+ const CZ=['#3FB950','#E3B341','#F85149'],NM=['Leve','Moderado','Pesado'];
+ function tabela(tit,un,b1,b2,t){
+  const tot=t.reduce((s,x)=>s+x,0);
+  const fx=['< '+b1[0],b1[0]+'–'+(b2[0]-1),'≥ '+b2[0]];
+  return '<div><div class="legend"><span>'+tit+'</span></div>'
+   +'<div class="zhead"><span>Zona</span><span>Faixa</span><span></span><span>Tempo</span></div>'
+   +t.map(function(s,i){const p=tot?s/tot*100:0;
+    return '<div class="zrow"><span class="zl"><i style="background:'+CZ[i]+'"></i>'+NM[i]+'</span>'
+     +'<span class="zr">'+fx[i]+' '+un+'</span>'
+     +'<span class="zt"><b style="width:'+p.toFixed(1)+'%;background:'+CZ[i]+'"></b></span>'
+     +'<span class="zv">'+(tot?mmss(s)+' · '+Math.round(p)+'%':'–')+'</span></div>';}).join('')
+   +'<p class="sub" style="margin:4px 0 0">BP1 '+b1[0]+'–'+b1[1]+' '+un+' · BP2 '+b2[0]+'–'+b2[1]+' '+un+'</p></div>';
+ }
+ const iv=z.intervalo,c=z.classe;
+ let h='<div class="chartbox" style="margin-top:12px"><div class="legend"><span>Zonas pelos testes Moxy × VST ('+z.modalidade+')</span></div>';
+ if(iv&&c){
+  const t=(k,v,un)=>v==null?'':'<b style="color:'+CZ[k]+'">'+NM[k].toLowerCase()+'</b> ('+Math.round(v)+' '+un+')';
+  h+='<p style="margin:4px 0 8px">Intervalo de trabalho mais duro (≥ 2 min, '+iv.n+' na sessão): pela potência '+t(c.por_watts,iv.watts,'W')
+   +(c.por_fc!=null?' · pela FC no fim do intervalo '+t(c.por_fc,iv.fc,'bpm'):'')+'.</p>';
+ } else h+='<p class="sub" style="margin:4px 0 8px">Sem intervalos de trabalho de 2 min ou mais: a sessão não se classifica (descansos e tiros curtos ficam de fora).</p>';
+ h+='<div class="grid2">'+tabela('Potência','W',z.bp1_w,z.bp2_w,z.tempos_w)+tabela('FC','bpm',z.bp1_fc,z.bp2_fc,z.tempos_fc)+'</div>'
+  +'<p class="sub" style="margin:6px 0 0">Leve abaixo do valor mais baixo do BP1; pesado a partir do valor mais baixo do BP2. Faixas dos testes Moxy e VST de setembro de 2026'
+  +(z.modalidade==='Ski'?'; no Ski sem o SmO2 do vasto lateral a decidir':'')+'.</p></div>';
+ return h;
 }
 
 // Tipo de treino pela FC: 3 zonas em % da FC maxima de sempre da modalidade

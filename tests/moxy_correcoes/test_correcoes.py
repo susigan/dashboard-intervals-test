@@ -201,3 +201,44 @@ class TestLimiaresGravados(unittest.TestCase):
         self.assertEqual((l['hhb_independente'], l['cer_ok']), (0, 0))
         import drive_db_moxy_vst as mv
         self.assertEqual(set(l), set(mv.MOXY_LIMIARES_COLS))
+
+
+class TestRpeLigacaoEmprestada(unittest.TestCase):
+    """No Salvar da VST a base Moxy/VST esta' com uma escrita aberta: o RPE
+    tem de se ler por essa ligacao, nao por uma nova (database is locked)."""
+
+    def test_le_pela_ligacao_aberta_e_nao_a_fecha(self):
+        import sqlite3
+        import drive_db_perfil as ddp
+        cn = sqlite3.connect(':memory:')
+        cn.execute("CREATE TABLE activity_interval_rpe (activity_id TEXT, "
+                   "start_time REAL, rpe REAL)")
+        cn.execute("INSERT INTO activity_interval_rpe VALUES ('i1', 901, 3), "
+                   "('i1', 1201, 4), ('i1', 1501, 0)")
+        orig = ddp.get_conn
+        ddp.get_conn = lambda: (_ for _ in ()).throw(RuntimeError('sem perfil'))
+        am._RPE_CONN.cn = cn
+        try:
+            self.assertEqual(am._rpe_por_t0('i1'), {901.0: 3, 1201.0: 4})
+        finally:
+            am._RPE_CONN.cn = None
+            ddp.get_conn = orig
+        cn.execute("SELECT 1")     # continua aberta
+
+
+class TestCerAjuste(unittest.TestCase):
+    def test_r2_baixo_nao_e_valido(self):
+        # Row em producao: 4 ensaios, r2 0,29
+        r = nbk.cer([(-0.135, 180), (-0.142, 182), (-0.069, 720), (-0.182, 300)],
+                    ate_exaustao=True)
+        self.assertTrue(r['ok'])
+        self.assertLess(r['r2'], nbk.CER_R2_MIN)
+        self.assertFalse(r['valido'])
+        self.assertIn('ajuste fraco', r['aviso'])
+
+    def test_bom_ajuste_e_valido(self):
+        cer_v, m = -0.03, -30.0
+        r = nbk.cer([(cer_v + m / t, t) for t in (180, 300, 720)],
+                    ate_exaustao=True)
+        self.assertTrue(r['valido'])
+        self.assertIsNone(r['aviso'])

@@ -257,7 +257,10 @@ def medir(tempo, canais, blocos, fraccao_final=FRACCAO_FINAL,
         return n, round(r * 100, 1)
 
     r = {}
-    r['1A'] = {'valor': round(_media(smo2_rep), 1) if smo2_rep else None,
+    # sem "if smo2_rep" chega: uma lista so' de None (sensor a falhar)
+    # passava, e o round(None) derrubava a rota inteira
+    _m1a = _media(smo2_rep) if smo2_rep else None
+    r['1A'] = {'valor': round(_m1a, 1) if _m1a is not None else None,
                'unidade': '%'}
     minimo = min([v for v in smo2_min_on if v is not None], default=None)
     r['2A'] = {'resposta': _faixa_smo2(minimo),

@@ -227,6 +227,7 @@ _TABELAS = [
         pc_limitador        TEXT,
         fc_valida           INTEGER,
         avisos_json         TEXT,
+        metodos_json        TEXT,
         gravado_em          TEXT,
         PRIMARY KEY (activity_id, versao_analise)
     )""",
@@ -235,7 +236,10 @@ _TABELAS = [
 ]
 
 # Colunas a adicionar em tabelas existentes (migrações não destrutivas)
-_MIGRATIONS = []
+_MIGRATIONS = [
+    # bases criadas com a primeira versao de moxy_limiares (PR #130)
+    ("moxy_limiares", "metodos_json", "TEXT", "NULL"),
+]
 
 # Migrações de dados (executadas em aplicar_schema, idempotentes)
 def _migrar_v5_rpe_fisiologia(conn):

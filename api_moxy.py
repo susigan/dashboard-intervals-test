@@ -154,6 +154,112 @@ def _esforcos_maximos_com_smo2(modalidade, dias=365):
     return out
 
 
+# Ligacao a base Moxy/VST ja' aberta por quem esta' a gravar (Salvar da
+# VST). Essa gravacao tem uma transacao aberta quando recalcula os limiares
+# do teste; uma ligacao nova para ler o RPE dava "database is locked", o
+# RPE ficava de fora e o BP gravado mudava. Por thread: pedidos em paralelo
+# nao partilham a ligacao.
+import threading as _threading
+_RPE_CONN = _threading.local()
+
+
+def _rpe_por_t0(aid):
+    """RPE de cada intervalo {start_time: rpe}. So' le.
+
+    Mesma ordem do /api/moxy/rpe_degraus: activity_interval_rpe da base do
+    perfil, depois a da base Moxy/VST. rpe=0 e' "apagado" e nao entra.
+    """
+    out = {}
+    for _abrir in ('drive_db_moxy_vst', 'drive_db_perfil'):
+        try:
+            mod = __import__(_abrir)
+            emprestada = (getattr(_RPE_CONN, 'cn', None)
+                          if _abrir == 'drive_db_moxy_vst' else None)
+            cn = emprestada or (mod.get_moxy_vst_conn()
+                                if _abrir == 'drive_db_moxy_vst'
+                                else mod.get_conn())
+            try:
+                for t0, rpe in cn.execute(
+                        "SELECT start_time, rpe FROM activity_interval_rpe "
+                        "WHERE activity_id=? AND rpe IS NOT NULL",
+                        (str(aid),)).fetchall():
+                    out[float(t0)] = rpe   # a do perfil, lida depois, manda
+            finally:
+                if emprestada is None:
+                    cn.close()
+        except Exception as e:
+            print(f'[metodos_blocos] RPE de {_abrir}: {e}')
+    return {k: v for k, v in out.items() if v and float(v) > 0}
+
+
+def _metodos_por_bloco(aid, tempo, canais, blocos, mod, tipo, rpe=None,
+                       bp2_teste=None):
+    """Metodos novos (ultimo minuto de cada bloco) e confirmacao por deriva.
+
+    Num teste em degraus: BP1 e BP2 de cada sinal e o consenso (mediana).
+    Em blocos constantes (VST): se cada bloco estabiliza ou deriva, e se
+    isso confirma o BP2 dos testes.
+    """
+    import os as _o
+    import sys as _s
+    _u = _o.path.join(_o.path.dirname(_o.path.abspath(__file__)), 'utils')
+    if _u not in _s.path:
+        _s.path.insert(0, _u)
+    import metodos_blocos as mb
+    try:
+        import limiares_testes as _lt
+        ref = _lt.LIMIARES.get(mod)
+    except Exception:
+        ref = None
+    if rpe is None:
+        rpe = _rpe_por_t0(aid)
+    bl = mb.valores_por_bloco(tempo, canais, blocos, rpe)
+    # Teste em degraus = carga a subir E degraus da mesma duracao. Os VST
+    # tambem sobem de carga, mas com blocos de 6 e 4 min (cv ~0,19): sao
+    # uma verificacao, e ai le-se a deriva, nao as quebras.
+    escada = ('escada' in str((tipo or {}).get('tipo') or '')
+              and bool(((tipo or {}).get('trabalho') or {}).get('constante')))
+    out = {'ok': bool(bl), 'escada': escada, 'blocos': bl,
+           'n_blocos': len(bl), 'n_com_rpe': sum(1 for b in bl if b.get('rpe')),
+           'referencia': ({'bp1_w': list(ref['bp1_w']), 'bp2_w': list(ref['bp2_w']),
+                           'bp1_fc': list(ref['bp1_fc']), 'bp2_fc': list(ref['bp2_fc'])}
+                          if ref else None),
+           'como': ('cada bloco de trabalho com 2 min ou mais entra com a média '
+                    'do último minuto (FC, respiração, SmO2, HHb), o α1 dos '
+                    'últimos 2 min e o RPE do intervalo')}
+    if not bl:
+        out['motivo'] = 'sem blocos de trabalho com 2 min ou mais'
+        return out
+    if escada and len(bl) >= 5:
+        est = mb.metodos_degraus(bl)
+        for e in est:
+            if ref:
+                k = 'bp1' if e['limiar'] == 'BP1' else 'bp2'
+                e['avaliacao'] = mb.avaliar(e['watts'], ref[k + '_w'])
+                e['avaliacao_fc'] = mb.avaliar(e['bpm'], ref[k + '_fc'], 3)
+        out['estimativas'] = est
+        cons = mb.consenso_degraus(est, mb.passo_degraus(bl))
+        for k in ('bp1', 'bp2'):
+            c = cons[k]
+            c['avaliacao'] = mb.avaliar(c['watts'], ref[k + '_w']) if ref else None
+            c['avaliacao_fc'] = (mb.avaliar(c['bpm'], ref[k + '_fc'], 3)
+                                 if ref else None)
+        out['consenso'] = cons
+    else:
+        out['motivo_degraus'] = ('não é um teste em degraus (5 ou mais blocos da '
+                                 'mesma duração, a carga a subir): lê-se a '
+                                 'deriva de cada bloco')
+    # o BP2 a confirmar: o do teste Moxy emparelhado (Verificação VST) ou,
+    # sem ele, o inicio da faixa aprovada
+    _bp2 = bp2_teste if bp2_teste is not None else (ref['bp2_w'][0] if ref else None)
+    out['confirmacao'] = mb.confirmacao_blocos(bl, _bp2)
+    out['confirmacao']['bp2_de'] = _bp2
+    out['confirmacao']['bp2_origem'] = ('consenso do teste Moxy'
+                                        if bp2_teste is not None
+                                        else 'início da faixa aprovada')
+    return out
+
+
 def _linha_limiares(aid, lim, data, origem_bp, bps, rl, ip, versao):
     """Linha de moxy_limiares: o consenso com as faixas e as metricas."""
     bp1, bp1_bpm, bp2, bp2_bpm = bps
@@ -194,6 +300,10 @@ def _linha_limiares(aid, lim, data, origem_bp, bps, rl, ip, versao):
         'fc_valida': int(bp1_bpm is not None or bp2_bpm is not None),
         'avisos_json': json.dumps((lc.get('avisos') or []) + (co.get('avisos') or []),
                                   ensure_ascii=False),
+        # a tabela inteira: valores de cada bloco, cada metodo com a sua
+        # avaliacao contra as faixas, o consenso e a confirmacao por deriva
+        'metodos_json': json.dumps(lim.get('metodos_blocos') or {},
+                                   ensure_ascii=False),
         'gravado_em': datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
     }
 
@@ -1833,6 +1943,22 @@ def registar(app):
             blocos = ((d.get('blocos') or {}).get('blocos')) or []
             ini = request.args.get('inicio', type=float)
             fim = request.args.get('fim', type=float)
+            corte_usado = None
+            if ini is None and fim is None:
+                # Sem corte no pedido (gravar, "Gravar todas", VST): o mesmo
+                # que a pagina usa -- o guardado, senao o proposto. Antes
+                # gravava-se a sessao inteira, com o aquecimento a entrar
+                # como degrau, e o BP gravado diferia do mostrado.
+                _g = d.get('corte_guardado') or {}
+                _p = d.get('corte_proposto') or {}
+                if _g.get('inicio_s') is not None:
+                    ini, fim = _g.get('inicio_s'), _g.get('fim_s')
+                    corte_usado = 'guardado'
+                elif _p.get('ok'):
+                    ini, fim = _p.get('inicio_s'), _p.get('fim_s')
+                    corte_usado = 'proposto'
+            else:
+                corte_usado = 'pedido'
             if ini is not None or fim is not None:
                 a = ini if ini is not None else (t[0] if t else 0)
                 b = fim if fim is not None else (t[-1] if t else 0)
@@ -2319,8 +2445,20 @@ def registar(app):
                 vo2 = {'ok': False, 'erro': f'{type(e).__name__}: {e}',
                       'motivo': f'falha ao calcular: {type(e).__name__}: {e}'}
 
+            # ── metodos por bloco: ultimo minuto, 3 segmentos, deriva ──
+            try:
+                _cn_mb = dict(canais)
+                if 'heartrate' in set(d.get('canais_invalidos') or []) \
+                        or not fc_ok:
+                    _cn_mb.pop('heartrate', None)
+                metodos_bl = _metodos_por_bloco(aid, t, _cn_mb, blocos, mod, tipo)
+            except Exception as e:
+                metodos_bl = {'ok': False,
+                              'motivo': f'{type(e).__name__}: {e}'}
+
             return jsonify({
                 'status': 'ok', 'activity_id': aid, 'modalidade': mod,
+                'metodos_blocos': metodos_bl,
                 'fc_utilizavel': fcu,
                 'fc_valida': fc_ok,
                 'aviso_fc': d.get('aviso_fc'),
@@ -2343,9 +2481,12 @@ def registar(app):
                 'smo2_derivadas': deriv,
                 'vo2max_previsto': vo2,
                 'breakpoints': bp, 'plato': pl, 'cer': ce, 'hipocapnia': hp,
+                'corte': ({'origem': corte_usado, 'inicio_s': ini, 'fim_s': fim}
+                          if corte_usado else None),
                 'blocos_usados': [
                     {'watts': b.get('watts_medio'),
-                     'smo2_min': round(b['smo2_min'], 1),
+                     'smo2_min': (None if b.get('smo2_min') is None
+                                  else round(b['smo2_min'], 1)),
                      'delta_smo2': b.get('delta_smo2'),
                      'duracao_s': round(b['t1'] - b['t0'])} for b in ons]})
         except Exception as e:
@@ -2355,7 +2496,9 @@ def registar(app):
     # 2026-12-29: canal HHb/DiffHb, CER, MLSS pelo bloco inteiro, coerencia
     # com os testes e rede causal sem copias. "Gravar todas" re-grava as
     # sessoes gravadas com a versao anterior.
-    VERSAO_ANALISE = '2026-12-29'
+    # 2026-12-29b: BP pelos metodos por bloco (ultimo minuto), com o corte
+    # do aquecimento tambem na gravacao e o RPE lido no Salvar da VST.
+    VERSAO_ANALISE = '2026-12-29b'
 
     @app.route('/api/moxy/analise/<path:activity_id>', methods=['GET'])
     def api_moxy_analise_ler(activity_id):
@@ -2407,7 +2550,12 @@ def registar(app):
             import drive_db_perfil as ddp
             aid = str(activity_id).strip().strip('/').split('/')[-1]
 
-            lim = api_moxy_limiares(aid)
+            # com a canonica aberta (Salvar da VST), o RPE le-se por ela
+            _RPE_CONN.cn = canonical_conn
+            try:
+                lim = api_moxy_limiares(aid)
+            finally:
+                _RPE_CONN.cn = None
             lim = lim[0].get_json() if isinstance(lim, tuple) else lim.get_json()
             itp = api_moxy_interpretacao(aid)
             itp = itp[0].get_json() if isinstance(itp, tuple) else itp.get_json()
@@ -2471,6 +2619,15 @@ def registar(app):
                 bp1, bp1_bpm = _c1
                 bp2, bp2_bpm = _c2
                 origem_bp = origem1 = origem2 = 'consenso dos métodos (mediana)'
+            # Primeiro de tudo, num teste em degraus: os metodos por bloco
+            # (ultimo minuto, 3 segmentos, Dmax, RPE, alfa1). Sao os que
+            # batem com as faixas aprovadas nos 3 testes Moxy.
+            _mbc = ((lim.get('metodos_blocos') or {}).get('consenso')) or {}
+            if _mbc.get('ok'):
+                bp1, bp1_bpm = _mbc['bp1']['watts'], _mbc['bp1']['bpm']
+                bp2, bp2_bpm = _mbc['bp2']['watts'], _mbc['bp2']['bpm']
+                origem_bp = origem1 = origem2 = (
+                    'métodos por bloco, último minuto (mediana)')
 
             # limiares opticos das duas transicoes de Yogev
             lr = lim.get('lt1_reoxigenacao') or {}
@@ -5691,6 +5848,33 @@ def registar(app):
             lc = dia1_lim.get('limiares_consenso') or {}
             bp1_alvo = (lc.get('primeiro') or {}).get('mediana')
             bp2_alvo = (lc.get('segundo') or {}).get('mediana')
+            # o mesmo BP que se grava: o consenso dos metodos por bloco
+            # (ultimo minuto) quando existe; senao, o consenso antigo
+            _mbc1 = ((dia1_lim.get('metodos_blocos') or {}).get('consenso')) or {}
+            if _mbc1.get('ok'):
+                bp1_alvo = _mbc1['bp1']['watts']
+                bp2_alvo = _mbc1['bp2']['watts']
+
+            # Confirmacao por deriva na propria VST: cada bloco estabiliza
+            # (abaixo do BP2 do teste) ou deriva (acima)?
+            confirmacao_vst = None
+            try:
+                _c2 = api_moxy_dados(vid)
+                _d2 = _c2[0].get_json() if isinstance(_c2, tuple) else _c2.get_json()
+                _cp2 = _d2.get('corte_proposto') or {}
+                _ini2 = _cp2.get('inicio_s') if _cp2.get('ok') else None
+                _bl2 = [b for b in (((_d2.get('blocos') or {}).get('blocos')) or [])
+                        if _ini2 is None or b.get('t0', 0) >= _ini2]
+                _cn2 = dict(_d2.get('canais') or {})
+                if (_d2.get('fc_valida') is False
+                        or 'heartrate' in set(_d2.get('canais_invalidos') or [])
+                        or ((_d2.get('fc_utilizavel') or {}).get('utilizavel') is False)):
+                    _cn2.pop('heartrate', None)
+                confirmacao_vst = _metodos_por_bloco(
+                    vid, _d2.get('tempo') or [], _cn2, _bl2,
+                    dia1_lim.get('modalidade'), {}, bp2_teste=bp2_alvo)
+            except Exception as _e_cf:
+                confirmacao_vst = {'ok': False, 'motivo': f'{type(_e_cf).__name__}: {_e_cf}'}
 
             def _bloco_mais_proximo(alvo):
                 if alvo is None or not ons1:
@@ -6377,6 +6561,10 @@ def registar(app):
                            or (_lc_c.get('segundo') or {}).get('mediana'))
                 _bp1bpm_c = (dia1_lim.get('bp_moxy_sem_restricao') or {}).get('bp1_bpm')
                 _bp2bpm_c = (dia1_lim.get('bp_moxy_sem_restricao') or {}).get('bp2_bpm')
+                # o mesmo BP que se grava e que escolhe os blocos do Dia 1
+                if _mbc1.get('ok'):
+                    _bp1w_c, _bp2w_c = _mbc1['bp1']['watts'], _mbc1['bp2']['watts']
+                    _bp1bpm_c, _bp2bpm_c = _mbc1['bp1']['bpm'], _mbc1['bp2']['bpm']
                 # Métricas dos blocos do dia 2 — reutilizar dia2 já calculado
                 _bp1_m_c = (dia2.get('bp1') or {}).get('metricas') or []
                 _bp2_m_c = (dia2.get('bp2') or {}).get('metricas') or []
@@ -6694,6 +6882,7 @@ def registar(app):
                                     # Análise integrada RPE × Fisiologia × Zonas. Vai no JSON
                                     # já existente (resultado_json): sem coluna nova, sem schema.
                                     'rpe_zonas_integrado': rpe_zonas_integrado,
+                                    'confirmacao_blocos': confirmacao_vst,
                                     'run_id': _run_id,
                                 },
                                 bp1_w=_w_dia2_bp1,
@@ -6772,6 +6961,7 @@ def registar(app):
                 'rpe_fisiologia': rpe_fisiologia,
                 'rpe_d1_blocos': rpe_d1_blocos,
                 'rpe_zonas_integrado': rpe_zonas_integrado,
+                'confirmacao_blocos': confirmacao_vst,
             })
         except Exception as e:
             return jsonify({'status': 'erro', 'mensagem': str(e),

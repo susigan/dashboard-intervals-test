@@ -450,6 +450,11 @@ def taxa_no_melhor_esforco(watts, smo2, duracao, borda=15):
             'delta_smo2_por_s': round((b - a) / d, 5)}
 
 
+# r2 minimo para o CER contar: abaixo disto os ensaios nao seguem a relacao
+# DeltaSmO2 = CER + M'/duracao (com 3 ou 4 pontos, 0,8 ja' e' pouco exigente)
+CER_R2_MIN = 0.8
+
+
 def cer(ensaios, ate_exaustao=False):
     """ensaios: [(delta_smo2_por_s, duracao_s)]"""
     pts = [(float(d), float(t)) for d, t in ensaios
@@ -496,12 +501,19 @@ def cer(ensaios, ate_exaustao=False):
         'n_ensaios': len(pts),
         'ensaios': [{'delta_smo2': round(d, 4), 'duracao_s': round(t)}
                     for d, t in pts],
-        'valido': bool(ate_exaustao),
-        'aviso': (None if ate_exaustao else
-                  'os blocos não terminaram por exaustão: a duração é a do '
+        # exaustao E um ajuste que explique os pontos: com r2 baixo os
+        # ensaios nao seguem a relacao com 1/duracao e o CER nao vale
+        'valido': bool(ate_exaustao and r2 is not None and r2 >= CER_R2_MIN),
+        'aviso': ('os blocos não terminaram por exaustão: a duração é a do '
                   'protocolo, não a duração máxima sustentável nessa taxa. '
                   'O número sai, mas não é o CER — para o obter são '
-                  'precisos 3 ensaios até à falha'),
+                  'precisos 3 ensaios até à falha'
+                  if not ate_exaustao else
+                  f'ajuste fraco (r² {round(r2, 2) if r2 is not None else "—"}, '
+                  f'mínimo {CER_R2_MIN}): os ensaios não seguem a relação com '
+                  '1/duração, por isso o CER não serve. Falta um esforço até à '
+                  'exaustão noutra duração, ou um dos ensaios não foi máximo'
+                  if r2 is None or r2 < CER_R2_MIN else None),
         'nota': ('CER é a taxa de queda de SmO2 que se sustenta '
                  'indefinidamente. M\\u2032 é a reserva, o análogo do W\\u2032. '
                  'Tempo até à exaustão = M\\u2032 / (ΔSmO2 − CER)'),

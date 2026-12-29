@@ -710,7 +710,7 @@ MOXY_LIMIARES_COLS = (
     'cer_pct_por_s', 'cer_ok',
     'coerencia', 'coerencia_n_passou', 'coerencia_n_testes',
     'rede_limitador', 'us_limitador', 'pc_limitador', 'fc_valida',
-    'avisos_json', 'gravado_em')
+    'avisos_json', 'metodos_json', 'gravado_em')
 
 
 def upsert_moxy_limiares(conn, linha):

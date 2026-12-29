@@ -109,11 +109,24 @@ def _esforcos_maximos_com_smo2(modalidade, dias=365):
     linhas = _db._exec(
         f"""SELECT date, secs, watts, activity_id FROM power_curves
              WHERE type IN ({','.join('?' * len(variantes))})
-               AND date >= ? AND secs IN ({','.join('?' * len(CER_DURACOES))})
+               AND date >= ?
              ORDER BY date DESC""",
-        tuple(variantes) + (limite,) + tuple(CER_DURACOES), fetch='all') or []
+        tuple(variantes) + (limite,), fetch='all') or []
+    # secs filtrado aqui e nao no SQL: no Postgres a coluna e' texto e
+    # "secs IN (120, ...)" falhava (text = smallint), como o api_cp ja' faz
+    try:
+        fora = set(_cp.excluidos(modalidade))
+    except Exception:
+        fora = set()
+    _durs = set(CER_DURACOES)
     cand = {}
     for data, secs, w, aid in linhas:
+        try:
+            secs = int(float(secs))
+        except (TypeError, ValueError):
+            continue
+        if secs not in _durs or str(aid) in fora:
+            continue
         if not w or not secs:
             continue
         prev = cp_w + wp_j / float(secs)
@@ -2281,7 +2294,10 @@ def registar(app):
             return jsonify({'status': 'erro', 'mensagem': str(e),
                             'trace': traceback.format_exc()}), 500
 
-    VERSAO_ANALISE = '2026-08-30'
+    # 2026-12-29: canal HHb/DiffHb, CER, MLSS pelo bloco inteiro, coerencia
+    # com os testes e rede causal sem copias. "Gravar todas" re-grava as
+    # sessoes gravadas com a versao anterior.
+    VERSAO_ANALISE = '2026-12-29'
 
     @app.route('/api/moxy/analise/<path:activity_id>', methods=['GET'])
     def api_moxy_analise_ler(activity_id):
@@ -2435,15 +2451,40 @@ def registar(app):
                     canonical_conn = _own_cn
                 except Exception as _e_own:
                     print(f'[moxy_analyses][canonico] não abriu conexão: {_e_own}')
+            # Data e nome vem da base de actividades. Antes a data vinha so'
+            # da cache em memoria da lista de sessoes: depois de um
+            # reinicio do servidor, ou com "Gravar todas", gravava-se sem data.
+            _s_cache = MX_SESSOES_CACHE.get(aid, {})
+            _data_act, _nome_act = _s_cache.get('data'), _s_cache.get('nome')
+            if not _data_act:
+                try:
+                    import db as _db_dt
+                    _r_dt = _db_dt._exec(
+                        "SELECT date, name FROM activities WHERE id = ?",
+                        (aid,), fetch='one')
+                    if _r_dt:
+                        _data_act = str(_r_dt[0])[:10] if _r_dt[0] else None
+                        _nome_act = _nome_act or _r_dt[1]
+                except Exception:
+                    pass
+            # As series por segundo (smo2_derivadas) eram 93% do JSON e
+            # recalculam-se dos streams; com elas o JSON do VST do Bike
+            # passava os 400 000 caracteres e o corte deixava-o invalido.
+            lim_gravar = {k: v for k, v in lim.items() if k != 'smo2_derivadas'}
             if canonical_conn is not None:
                 try:
                     import drive_db_moxy_vst as _mvdb_an
+                    # a analise canonica so' se le juntando moxy_activities
+                    # (data e modalidade): registar a actividade aqui tambem
+                    _mvdb_an.upsert_activity(
+                        canonical_conn, aid, 'moxy', name=_nome_act,
+                        date=_data_act, sport=lim.get('modalidade'))
                     _json_canon = {
                         'rede_limitador': rl.get('sistema'),
                         'us_limitador': (ip.get('us') or {}).get('limitador'),
                         'pc_limitador': (ip.get('pc') or {}).get('limitador'),
                         'rede_controlo_pct': rl.get('controlo_pct') or {},
-                        'limiares': lim, 'i515': itp, 'rede': rd,
+                        'limiares': lim_gravar, 'i515': itp, 'rede': rd,
                     }
                     _ver_an, _nova_an = _mvdb_an.upsert_moxy_analysis(
                         canonical_conn, aid,
@@ -2474,10 +2515,16 @@ def registar(app):
                         except Exception as _e_cm2:
                             print(f'[moxy_analyses][canonico] upload: {_e_cm2}')
 
-            s2 = MX_SESSOES_CACHE.get(aid, {})
             _vo2 = lim.get('vo2max_previsto') or {}
+            _json_leg = json.dumps({'limiares': lim_gravar, 'i515': itp,
+                                    'rede': rd}, ensure_ascii=False)
+            if len(_json_leg) > 400000:
+                # nunca cortar a meio: JSON cortado nao se le
+                _json_leg = json.dumps({'limiares': lim_gravar, 'i515': itp,
+                                        'rede': {'limitador': rl}},
+                                       ensure_ascii=False)
             linha = (
-                aid, lim.get('modalidade'), s2.get('data'),
+                aid, lim.get('modalidade'), _data_act,
                 pf.get('perfil'), bp1, bp1_bpm,
                 bp2, bp2_bpm,
                 origem2,
@@ -2495,8 +2542,7 @@ def registar(app):
                 json.dumps(rl.get('controlo_pct') or {}, ensure_ascii=False),
                 ((lim.get('hipocapnia') or {}).get('z_maximo')),
                 None, None, VERSAO_ANALISE,
-                json.dumps({'limiares': lim, 'i515': itp, 'rede': rd},
-                           ensure_ascii=False)[:400000],
+                _json_leg,
                 datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
                 (_vo2.get('vo2max_estimado') if _vo2.get('ok') else None),
                 (1 if _vo2.get('plausivel') else
@@ -2695,8 +2741,17 @@ def registar(app):
                                 'mensagem': ses.get('mensagem')}), 200
 
             pontos, detalhe = [], []
+            # Mesma janela que os esforcos do CP-model: misturar um teste de
+            # 2023 com um de 2026 junta duas fisiologias diferentes.
+            _dias_cer = request.args.get('dias', type=int) or 365
+            _limite_cer = (datetime.now() - timedelta(days=_dias_cer)
+                           ).strftime('%Y-%m-%d')
             for s2 in (ses.get('sessoes') or [])[:12]:
                 aid = str(s2.get('id'))
+                if str(s2.get('data') or '') < _limite_cer:
+                    detalhe.append({'id': aid, 'data': s2.get('data'),
+                                    'motivo': f'fora da janela de {_dias_cer} dias'})
+                    continue
                 try:
                     r = api_moxy_limiares(aid)
                     d = (r[0].get_json() if isinstance(r, tuple)
@@ -2722,6 +2777,16 @@ def registar(app):
                 if delta is None or not dur:
                     detalhe.append({'id': aid, 'data': s2.get('data'),
                                     'motivo': 'último bloco sem taxa de SmO2'})
+                    continue
+                # So' o ultimo degrau de um teste em escada acaba na
+                # exaustao, e o CER usa esforcos de 2 a 20 min. Um bloco de
+                # 40 s de um intervalado entrava como ponto.
+                if 'escada' not in str(tipo or '') or dur < min(CER_DURACOES):
+                    detalhe.append({'id': aid, 'data': s2.get('data'),
+                                    'tipo_sessao': tipo, 'duracao_s': dur,
+                                    'motivo': ('não é um teste em escada até à '
+                                               'exaustão, ou o último bloco tem '
+                                               f'menos de {min(CER_DURACOES)} s')})
                     continue
                 pontos.append((delta, dur))
                 detalhe.append({

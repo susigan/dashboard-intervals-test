@@ -129,3 +129,26 @@ class TestCoerencia(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class TestEsforcosCP(unittest.TestCase):
+    """No Postgres a coluna secs vem como texto; o filtro e' em Python."""
+
+    def test_secs_em_texto_e_excluidos(self):
+        from unittest import mock
+        import api_cp
+        import db
+        linhas = [('2026-10-18', '720', '280', 'i1'),    # 96% do modelo
+                  ('2026-10-18', '721', '400', 'i1'),    # duracao fora da lista
+                  ('2026-10-01', '300', '300', 'i2'),    # marcado como erro
+                  ('2026-10-01', '480', '150', 'i3')]    # longe do modelo
+        with mock.patch.object(api_cp, 'cp_na_data',
+                               return_value={'cp_w': 250.0, 'wp_j': 18000.0}), \
+             mock.patch.object(api_cp, '_variantes', return_value=['Rowing']), \
+             mock.patch.object(api_cp, 'excluidos', return_value=['i2']), \
+             mock.patch.object(db, '_exec', return_value=linhas), \
+             mock.patch.object(db, 'get_streams', return_value=(None, None), create=True), \
+             mock.patch('api_client.icu_get', return_value=(None, 'sem rede')):
+            r = am._esforcos_maximos_com_smo2('Row')
+        self.assertNotIn('erro', r)
+        self.assertEqual(r['candidatos'], 1)

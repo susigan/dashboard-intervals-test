@@ -256,6 +256,54 @@ def mediana(vs):
     return vs[n // 2] if n % 2 else (vs[n // 2 - 1] + vs[n // 2]) / 2
 
 
+def consenso_degraus(est, passo=0.0):
+    """Mediana das estimativas de cada limiar, com a regra de ordem.
+
+    O BP1 sai primeiro. Uma estimativa de BP2 que nao fica pelo menos um
+    degrau (passo, em W) acima dele nao se distingue do BP1 -- e' a mesma
+    quebra -- e sai da mediana: marca-se com 'descartado' e continua na
+    tabela. Acontece quando o sinal fica plano e depois cai (SmO2 no remo):
+    o Dmax classico apanha o inicio da queda, que e' o BP1.
+    """
+    out = {}
+    bp1_w = None
+    passo = float(passo or 0.0)
+    for L in ('BP1', 'BP2'):
+        usar = []
+        for e in est:
+            if e['limiar'] != L:
+                continue
+            if L == 'BP2' and bp1_w is not None and e['watts'] is not None \
+                    and e['watts'] < bp1_w + passo:
+                e['descartado'] = (
+                    'a menos de um degrau (%d W) do BP1 (%d W): é a mesma '
+                    'quebra, não um 2.º limiar' % (round(passo), round(bp1_w)))
+                continue
+            usar.append(e)
+        ws = sorted(e['watts'] for e in usar if e['watts'] is not None)
+        w, bpm = mediana(ws), mediana([e['bpm'] for e in usar])
+        w = None if w is None else round(w, 1)
+        bpm = None if bpm is None else round(bpm)
+        if L == 'BP1':
+            bp1_w = w
+        out[L.lower()] = {
+            'watts': w, 'bpm': bpm, 'n': len(ws),
+            'descartados': sum(1 for e in est if e['limiar'] == L
+                               and e.get('descartado')),
+            'q1': round(float(ws[len(ws) // 4]), 1) if ws else None,
+            'q3': round(float(ws[(3 * len(ws)) // 4]), 1) if ws else None}
+    out['ok'] = bool(out['bp1']['watts'] and out['bp2']['watts']
+                     and out['bp1']['watts'] < out['bp2']['watts'])
+    return out
+
+
+def passo_degraus(blocos):
+    """Incremento tipico entre degraus (mediana das diferencas de carga)."""
+    ws = [b.get('watts') for b in blocos if b.get('watts') is not None]
+    d = [b - a for a, b in zip(ws, ws[1:]) if b > a]
+    return float(mediana(d)) if d else 0.0
+
+
 def avaliar(valor, faixa, tolerancia=10):
     """'dentro', 'perto' (a <= tolerancia) ou 'longe' de uma faixa (de, ate)."""
     if valor is None or not faixa:

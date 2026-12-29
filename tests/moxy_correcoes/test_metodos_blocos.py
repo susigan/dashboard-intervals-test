@@ -64,6 +64,25 @@ class TestDegraus(unittest.TestCase):
         self.assertAlmostEqual(est[('BP1', 'α1 = 0.75')], 202.5, places=1)
 
 
+class TestConsenso(unittest.TestCase):
+    def test_bp2_a_menos_de_um_degrau_sai(self):
+        # remo: SmO2 plano e depois a cair -- o Dmax apanha o BP1
+        est = [{'limiar': 'BP1', 'watts': w, 'bpm': 145} for w in (150, 154, 158)]
+        est += [{'limiar': 'BP2', 'watts': w, 'bpm': 160}
+                for w in (157, 160, 214, 220, 225)]
+        c = mb.consenso_degraus(est, passo=20)
+        self.assertEqual(c['bp1']['watts'], 154)
+        self.assertEqual(c['bp2']['watts'], 220)
+        self.assertEqual(c['bp2']['descartados'], 2)
+        self.assertTrue(all(e.get('descartado') for e in est
+                            if e['limiar'] == 'BP2' and e['watts'] < 174))
+        self.assertTrue(c['ok'])
+
+    def test_passo(self):
+        bl = [{'watts': w} for w in (140, 160, 180, 200, 221)]
+        self.assertEqual(mb.passo_degraus(bl), 20)
+
+
 class TestConfirmacao(unittest.TestCase):
     def test_vst_confirma_bp2(self):
         cargas = [190, 205, 215, 240, 250]

@@ -987,7 +987,7 @@ function mxTabelaMetodosHtml(d){
  // 2. teste em degraus: cada método
  if(mb.escada&&mb.estimativas){
   const lc=d.limiares_consenso||{}, linhas=[];
-  mb.estimativas.forEach(function(e){linhas.push({lim:e.limiar,met:e.sinal+' — '+e.metodo,w:e.watts,bpm:e.bpm,novo:true});});
+  mb.estimativas.forEach(function(e){linhas.push({lim:e.limiar,met:e.sinal+' — '+e.metodo,w:e.watts,bpm:e.bpm,novo:true,fora:e.descartado});});
   ((lc.primeiro||{}).estimativas||[]).forEach(function(e){linhas.push({lim:'BP1',met:e.metodo,w:e.watts,bpm:e.bpm});});
   ((lc.segundo||{}).estimativas||[]).forEach(function(e){linhas.push({lim:'BP2',met:e.metodo,w:e.watts,bpm:e.bpm});});
   if((d.bp_dmax||{}).bp_w!=null) linhas.push({lim:'BP1',met:'Dmax (Cheng), média do bloco',w:d.bp_dmax.bp_w});
@@ -1001,30 +1001,41 @@ function mxTabelaMetodosHtml(d){
   linhas.sort(function(a,b){return (a.lim>b.lim?1:a.lim<b.lim?-1:0)||(b.novo?1:0)-(a.novo?1:0);});
   h+='<table style="border-collapse:collapse;font-size:11px;margin-top:8px;"><tr style="color:#8b949e;"><th '+td+'>Limiar</th><th '+td+'>Método</th><th '+td+'>W</th><th '+td+'>FC</th><th '+td+'>vs faixa W</th><th '+td+'>vs faixa FC</th></tr>'
    +linhas.map(function(l){const k=l.lim==='BP1'?'bp1':'bp2';
-     return '<tr'+(l.novo?' style="border-left:3px solid #58A6FF;"':'')+'><td '+td+'>'+l.lim+'</td><td '+td+'>'+l.met+(l.novo?'':' <span style="color:#8b949e;">(método antigo)</span>')
+     return '<tr'+(l.novo?' style="border-left:3px solid #58A6FF;'+(l.fora?'opacity:.55;text-decoration:line-through;':'')+'"':'')+'><td '+td+'>'+l.lim+'</td><td '+td+'>'+l.met+(l.novo?'':' <span style="color:#8b949e;">(método antigo)</span>')
+      +(l.fora?' <span style="color:#F0883E;text-decoration:none;display:inline-block;">descartado: '+l.fora+'</span>':'')
       +'</td><td '+tn+'>'+mxN(l.w)+'</td><td '+tn+'>'+mxN(l.bpm)+'</td><td '+td+'>'+(ref?mxChip(mxAval(l.w,ref[k+'_w'])):'—')
       +'</td><td '+td+'>'+(ref?mxChip(mxAval(l.bpm,ref[k+'_fc'],3)):'—')+'</td></tr>';}).join('')+'</table>';
   const c=mb.consenso||{};
   ['bp1','bp2'].forEach(function(k){const x=c[k]||{};
    h+='<div style="margin-top:4px;font-size:12px;"><b>'+k.toUpperCase()+' (mediana dos métodos novos): '+mxN(x.watts)+' W · '+mxN(x.bpm)+' bpm</b> '
-    +'<span style="color:#8b949e;font-size:11px;">'+x.n+' métodos, metade entre '+mxN(x.q1)+' e '+mxN(x.q3)+' W</span> '
+    +'<span style="color:#8b949e;font-size:11px;">'+x.n+' métodos'+(x.descartados?' ('+x.descartados+' descartados)':'')+', metade entre '+mxN(x.q1)+' e '+mxN(x.q3)+' W</span> '
     +mxChip(x.avaliacao)+' / FC '+mxChip(x.avaliacao_fc)+'</div>';});
   h+='<p style="font-size:10px;color:#8b949e;">Barra azul: métodos novos (último minuto de cada bloco). É este consenso que «Gravar análise» grava quando BP1 fica abaixo do BP2.</p>';
  } else if(mb.confirmacao){
-  // 3. verificação (VST): cada bloco estabiliza ou deriva
-  const cf=mb.confirmacao, sim='<span style="color:#3FB950;">estabiliza</span>', nao='<span style="color:#F85149;">deriva</span>';
-  h+='<p style="font-size:11px;color:#8b949e;margin:6px 0 2px;">'+(mb.motivo_degraus||'')+' '+cf.criterio+'.</p>'
-   +'<table style="border-collapse:collapse;font-size:11px;"><tr style="color:#8b949e;"><th '+td+'>W</th><th '+td+'>vs BP2</th><th '+td+'>Δ SmO2</th><th '+td+'>SmO2</th><th '+td+'>Δ FC</th><th '+td+'>FC</th></tr>'
-   +cf.blocos.map(function(l){return '<tr><td '+tn+'>'+mxN(l.watts)+'</td><td '+td+'>'+(l.abaixo_do_bp2==null?'—':(l.abaixo_do_bp2?'abaixo':'acima'))
-    +'</td><td '+tn+'>'+mxN(l.smo2_deriva,2)+'</td><td '+td+'>'+(l.smo2_estavel==null?'—':(l.smo2_estavel?sim:nao))
-    +'</td><td '+tn+'>'+mxN(l.fc_deriva,2)+'</td><td '+td+'>'+(l.fc_estavel==null?'—':(l.fc_estavel?sim:nao))+'</td></tr>';}).join('')+'</table>';
-  function ml(m,nome){if(!m) return ''; return '<br>'+nome+': '+(m.entre?'entre '+mxN(m.entre[0])+' e '+mxN(m.entre[1])+' W'+(m.irregular?' (sequência irregular)':''):(m.acima_de!=null?'acima de '+mxN(m.acima_de)+' W':'abaixo de '+mxN(m.abaixo_de)+' W'))+(m.nota?' — '+m.nota:'');}
-  const co=cf.confirmacao_bp2;
-  h+='<div style="font-size:12px;margin-top:4px;"><b>MLSS pela deriva</b>'+ml(cf.mlss_smo2,'SmO2')+ml(cf.mlss_fc,'FC')
-   +(co?'<br><b style="color:'+(co.confirma?'#3FB950':'#F0883E')+';">'+(co.confirma?'Confirma o BP2 dos testes':'Não confirma o BP2 dos testes')+'</b> '
-     +'<span style="font-size:11px;color:#8b949e;">abaixo do BP2: '+co.abaixo_estaveis+' de '+co.abaixo_total+' estabilizam · acima: '+co.acima_derivam+' de '+co.acima_total+' derivam (SmO2)</span>':'')+'</div>';
+  h+=mxConfirmacaoHtml(mb.confirmacao, mb.motivo_degraus);
  }
  return h+'</details>';
+}
+
+// Blocos constantes (VST): cada bloco estabiliza ou deriva, o MLSS pela
+// deriva e se isso confirma o BP2. Usada nos Limiares e na Verificação VST.
+function mxConfirmacaoHtml(cf, motivo){
+ if(!cf) return '';
+ const td='style="padding:2px 8px;"', tn='style="padding:2px 8px;text-align:right;font-variant-numeric:tabular-nums;"';
+ const sim='<span style="color:#3FB950;">estabiliza</span>', nao='<span style="color:#F85149;">deriva</span>';
+ let h='<p style="font-size:11px;color:#8b949e;margin:6px 0 2px;">'+(motivo?motivo+' ':'')+cf.criterio+'.'
+  +(cf.bp2_de!=null?' BP2 de referência: <b>'+Math.round(cf.bp2_de)+' W</b> ('+(cf.bp2_origem||'')+').':'')+'</p>'
+  +'<table style="border-collapse:collapse;font-size:11px;"><tr style="color:#8b949e;"><th '+td+'>W</th><th '+td+'>dur.</th><th '+td+'>vs BP2</th><th '+td+'>Δ SmO2 %/min</th><th '+td+'>SmO2</th><th '+td+'>Δ FC bpm/min</th><th '+td+'>FC</th></tr>'
+  +(cf.blocos||[]).map(function(l){return '<tr><td '+tn+'>'+mxN(l.watts)+'</td><td '+tn+'>'+(l.duracao_s!=null?l.duracao_s+'s':'—')
+   +'</td><td '+td+'>'+(l.abaixo_do_bp2==null?'—':(l.abaixo_do_bp2?'abaixo':'acima'))
+   +'</td><td '+tn+'>'+mxN(l.smo2_deriva,2)+'</td><td '+td+'>'+(l.smo2_estavel==null?'—':(l.smo2_estavel?sim:nao))
+   +'</td><td '+tn+'>'+mxN(l.fc_deriva,2)+'</td><td '+td+'>'+(l.fc_estavel==null?'—':(l.fc_estavel?sim:nao))+'</td></tr>';}).join('')+'</table>';
+ function ml(m,nome){if(!m) return ''; return '<br>'+nome+': '+(m.entre?'entre '+mxN(m.entre[0])+' e '+mxN(m.entre[1])+' W'+(m.irregular?' (sequência irregular)':''):(m.acima_de!=null?'acima de '+mxN(m.acima_de)+' W':'abaixo de '+mxN(m.abaixo_de)+' W'))+(m.nota?' — '+m.nota:'');}
+ const co=cf.confirmacao_bp2;
+ h+='<div style="font-size:12px;margin-top:4px;"><b>MLSS pela deriva</b>'+ml(cf.mlss_smo2,'SmO2')+ml(cf.mlss_fc,'FC')
+  +(co?'<br><b style="color:'+(co.confirma?'#3FB950':'#F0883E')+';">'+(co.confirma?'Confirma o BP2':'Não confirma o BP2')+'</b> '
+    +'<span style="font-size:11px;color:#8b949e;">abaixo do BP2: '+co.abaixo_estaveis+' de '+co.abaixo_total+' estabilizam · acima: '+co.acima_derivam+' de '+co.acima_total+' derivam (SmO2)</span>':'')+'</div>';
+ return h;
 }
 
 function mxCerVarios(mod){
@@ -1495,7 +1506,14 @@ function mxResumo(){
 
    // plano por zona, com os números da sessão mais representativa do
    // grupo (a mesma "lei" já usada acima para a forma da curva)
-   const lc2=(lei||{}).limiares_consenso||{};
+   // a sessão mais representativa: a do perfil mais frequente. O "lei"
+   // de cima vive dentro do if(comLim.length) e aqui não existe.
+   const _cnt={};
+   comLim.forEach(x=>{ const p2=x.limiares.perfil;
+    if(p2) _cnt[p2]=(_cnt[p2]||0)+1; });
+   const _dom=Object.keys(_cnt).sort((a,b)=>_cnt[b]-_cnt[a])[0];
+   const lei2=(comLim.find(x=>x.limiares.perfil===_dom)||{}).limiares;
+   const lc2=(lei2||{}).limiares_consenso||{};
    const p1z=lc2.primeiro||{}, p2z=lc2.segundo||{};
    h+='<div id="mxPlanoZonasComp" style="margin-top:8px;"></div>';
    if(itv.limitador_mais_comum){
@@ -1572,6 +1590,9 @@ let MX_HOVER = {};
 // desenhados, e o desenho fica em branco ate' se forcar outra vez.
 let MX_ULT_LIMIARES_D = null;
 let MX_ULT_PLANO = null, MX_ULT_RPE_D = null, MX_ULT_ZONAS_D = null;
+// RPE dos blocos da última sessão aberta (teste e VST). Lidos antes de
+// existir RPE carregado: sem declaração davam ReferenceError.
+let MX_RPE_ULTIMOS = null, MX_VST_RPE_ULTIMOS = null;
 let MX_ULT_ORIGEM_BP = {bp1:'métodos existentes', bp2:'métodos existentes'};
 let MX_RESERVAS = null;  // W′ e M′ balance ao longo da sessão
 // resultados dos três métodos, para a síntese os poder cruzar
@@ -1600,7 +1621,8 @@ function mxGuardarAnalise(){
  if(!ids.length){ est.textContent='escolhe uma sessão'; return; }
  est.textContent='a gravar '+ids.length+' análise(s)...';
  Promise.all(ids.map(function(id){
-  return fetch('/api/moxy/analise/'+id, {method:'POST'})
+  // o mesmo corte que a página usa: o que se grava é o que se vê
+  return fetch('/api/moxy/analise/'+id+mxQueryCorte(id), {method:'POST'})
    .then(r=>r.json()).catch(e=>({status:'erro',mensagem:e.message}));
  })).then(function(res){
   const ok=res.filter(r=>r.status && r.status.indexOf('ok')>=0
@@ -3111,8 +3133,14 @@ function _mxVstBlocoIntegrado(d){
 function _mxVstRenderComparacao(d, vstId){
  _mxVstBlocoIntegrado(d);
  const box=document.getElementById('mxVstComparacao');
+ const _cfv=d.confirmacao_blocos||{};
  if(box) box.innerHTML=_vstTabelaComparacao('BP1', d.comparacao_bp1, d.comparacao_rpe_bp1)
-  + _vstTabelaComparacao('BP2', d.comparacao_bp2, d.comparacao_rpe_bp2);
+  + _vstTabelaComparacao('BP2', d.comparacao_bp2, d.comparacao_rpe_bp2)
+  + (_cfv.confirmacao
+     ? '<div style="border-left:3px solid #58A6FF;padding:6px 10px;margin-top:10px;">'
+       +'<b>Confirmação por deriva (último minuto de cada bloco)</b>'
+       +mxConfirmacaoHtml(_cfv.confirmacao)+'</div>'
+     : (_cfv.motivo?'<p class="sub" style="font-size:11px;">Confirmação por deriva: '+_cfv.motivo+'</p>':''));
  mxVstRpeTabela(d);
  MX_VST_ULT_COMP = d;
  if(MX_VST_ULT) mxDesenharVstHeatmap(MX_VST_ULT);
@@ -6977,6 +7005,13 @@ function mxLimVerificacaoMostrar(moxyId, lc, valores){
  }).catch(function(){ box.innerHTML=''; });
 }
 
+// O corte e a escolha de exaustão que a página usa nos limiares, para a
+// gravação calcular o mesmo que se vê.
+function mxQueryCorte(id){
+ const c=mxCorteDe(id), ex=(document.getElementById('mxExaustao')||{}).value;
+ return '?inicio='+Math.round(c[0])+'&fim='+Math.round(c[1])+(ex?'&exaustao='+ex:'');
+}
+
 function mxLimiares(onComplete){
  const ids=Object.keys(MX_DADOS);
  const est=document.getElementById('mxLimEstado');
@@ -7005,28 +7040,7 @@ function mxLimiares(onComplete){
   // Valores encontrados NESTE teste, para aparecerem dentro do dropdown
   // de intervenções em vez de só watts/paces genéricos. Sem isto, a
   // sugestão de treino não dizia a que carga a limitação apareceu.
-  const p1=lc.primeiro||{}, p2=lc.segundo||{};
-  // Escolher a estimativa mais PRÓXIMA da mediana, não a primeira com
-  // bpm. ".find(e=>e.bpm)" pegava na primeira do array, que podia ser
-  // de um método com watts bem diferentes da mediana escolhida.
-  function _bpmDaMediana(consenso){
-   const es=(consenso.estimativas||[]).filter(e=>e.bpm!=null);
-   if(!es.length || consenso.mediana==null) return null;
-   return es.reduce(function(a,b){
-     return Math.abs(a.watts-consenso.mediana)<=Math.abs(b.watts-consenso.mediana)?a:b;
-   }).bpm;
-  }
-  MX_ULT_VALORES = {
-   bp1_w: p1.mediana, bp1_bpm: _bpmDaMediana(p1),
-   bp2_w: p2.mediana, bp2_bpm: _bpmDaMediana(p2),
-   smo2_min: Math.min.apply(null,
-     (d.blocos_usados||[]).map(b=>b.smo2_min).filter(v=>v!=null)) || null,
-   fc_max_teste: null,
-   modalidade: d.modalidade,
-   limitador_fisiologico: d.limitador_fisiologico,
-   vo2max_previsto: d.vo2max_previsto,
-   smo2_derivadas: d.smo2_derivadas,
-  };
+  MX_ULT_VALORES = mxValoresDoLimiar(d);
   mxCarregarPlanoZonas(d, id, MX_ULT_VALORES);
   mxCarregarCpModel(d.modalidade);
   MX_ULT_HIPO = MX_ULT_HIPO || false;
@@ -7112,11 +7126,48 @@ function mxLimiares(onComplete){
 // mxMudarSubTab() quando MX_ULT_LIMIARES_D ja existe.
 // Recebe d = JSON completo de /api/moxy/limiares/<id>.
 // id = activity_id, necessario para mxLimVerificacaoMostrar.
+// BP1/BP2 desta sessão, para as zonas, os planos e a verificação. Usada
+// depois do cálculo e ao carregar do banco (antes, ao carregar do banco
+// ficava o objecto do consenso inteiro, sem bp1_w/bp2_w).
+// É o mesmo BP que «Gravar análise» grava: o consenso dos métodos por bloco
+// (último minuto) quando existe; senão, o consenso dos métodos antigos.
+function mxValoresDoLimiar(d){
+ const lc=d.limiares_consenso||{}, p1=lc.primeiro||{}, p2=lc.segundo||{};
+ // a estimativa mais PRÓXIMA da mediana, não a primeira com bpm
+ function _bpmDaMediana(consenso){
+  const es=(consenso.estimativas||[]).filter(e=>e.bpm!=null);
+  if(!es.length || consenso.mediana==null) return null;
+  return es.reduce(function(a,b){
+    return Math.abs(a.watts-consenso.mediana)<=Math.abs(b.watts-consenso.mediana)?a:b;
+  }).bpm;
+ }
+ const mbc=((d.metodos_blocos||{}).consenso)||{};
+ const novo=!!mbc.ok;
+ const mins=(d.blocos_usados||[]).map(b=>b.smo2_min).filter(v=>v!=null);
+ return {
+  bp1_w: novo ? mbc.bp1.watts : p1.mediana,
+  bp1_bpm: novo ? mbc.bp1.bpm : _bpmDaMediana(p1),
+  bp2_w: novo ? mbc.bp2.watts : p2.mediana,
+  bp2_bpm: novo ? mbc.bp2.bpm : _bpmDaMediana(p2),
+  origem_bp: novo ? 'métodos por bloco, último minuto (mediana)'
+                  : 'consenso dos métodos existentes',
+  smo2_min: mins.length ? Math.min.apply(null, mins) : null,
+  fc_max_teste: null,
+  modalidade: d.modalidade,
+  limitador_fisiologico: d.limitador_fisiologico,
+  vo2max_previsto: d.vo2max_previsto,
+  smo2_derivadas: d.smo2_derivadas,
+ };
+}
+
 function mxRenderLimiares(d, id){
  if(!d || d.status!=='ok') return;
  const box=document.getElementById('mxLimiares');
  if(!box) return;
  const lc=d.limiares_consenso||{};
+ // breakpoints: definidos no mxLimiares, mas esta funcao foi separada dela
+ // e ficou a usar o bp sem o declarar -- a renderizacao parava aqui
+ const bp=d.breakpoints||{}, f=bp.fiabilidade||{};
  let h='';
  if(d.fc_valida===false)
  h+='<p style="border-left:3px solid #F85149;padding-left:8px;'
@@ -7183,6 +7234,17 @@ function mxRenderLimiares(d, id){
   +'</div>';
  }
 
+ // ── o BP que se grava (e que as zonas e a verificação usam) ─────────
+ // Vem primeiro e destacado: os cartões abaixo são os métodos antigos e
+ // davam números diferentes dos gravados (Bike: 200/250 contra 189/240).
+ const _vg=mxValoresDoLimiar(d);
+ if(_vg.bp1_w!=null || _vg.bp2_w!=null)
+ h+='<div style="border:2px solid #58A6FF;border-radius:6px;padding:8px 10px;margin-bottom:10px;">'
+  +'<span style="color:#8b949e;font-size:11px;">BP que «Gravar análise» grava · '+_vg.origem_bp+'</span><br>'
+  +'<b style="font-size:16px;">BP1 '+mxN(_vg.bp1_w)+' W'+(_vg.bp1_bpm!=null?' · '+mxN(_vg.bp1_bpm)+' bpm':'')
+  +' &nbsp;·&nbsp; BP2 '+mxN(_vg.bp2_w)+' W'+(_vg.bp2_bpm!=null?' · '+mxN(_vg.bp2_bpm)+' bpm':'')+'</b>'
+  +'<br><span style="color:#8b949e;font-size:10px;">os cartões abaixo são os métodos antigos; a tabela «Todas as análises por método» mostra todos, lado a lado</span></div>';
+
  // ── dois cartoes: um por limiar ───────────────────────────────────
  // Antes era um painel por metodo -- quatro numeros soltos sem dizer qual
  // respondia a que pergunta. Agora cada limiar tem um cartao com todas as
@@ -7194,7 +7256,7 @@ function mxRenderLimiares(d, id){
  const cor = disp<10 ? par[1] : disp<20 ? '#F0883E' : '#F85149';
  h+='<div style="border:1px solid '+cor+';border-radius:6px;'
   +'padding:8px 10px;margin-bottom:10px;">'
-  +'<span style="color:#8b949e;font-size:11px;">'+r.nome+'</span><br>'
+  +'<span style="color:#8b949e;font-size:11px;">'+r.nome+' — métodos antigos</span><br>'
   +'<b style="font-size:18px;color:'+cor+';">'+Math.round(r.mediana)
   +' W</b> <span style="color:#8b949e;font-size:12px;">'
   +(r.n>1 ? '('+Math.round(r.de)+'–'+Math.round(r.ate)+' W · '
@@ -8312,7 +8374,7 @@ function mxCalcularTudo(id){
   if(MX_ULT_REDE_D) mxRenderRede(MX_ULT_REDE_D);
   // Persistir somente apos todos calcularem
   if(elStatus) elStatus.textContent = 'a gravar analise...';
-  return fetch('/api/moxy/analise/'+id, {method:'POST'})
+  return fetch('/api/moxy/analise/'+id+mxQueryCorte(id), {method:'POST'})
    .then(function(r){ return r.json(); })
    .then(function(resp){
     if(elStatus){
@@ -8342,7 +8404,7 @@ function mxCarregarDosBanco(id, onAusente){
    const jc = d.json_completo;
    if(jc.limiares && jc.limiares.status==='ok'){
     MX_ULT_LIMIARES_D = jc.limiares;
-    MX_ULT_VALORES    = jc.limiares.limiares_consenso||{};
+    MX_ULT_VALORES    = mxValoresDoLimiar(jc.limiares);
     MX_ULT_PERFIL     = (jc.limiares.perfil_resposta||{}).perfil||null;
     MX_ULT_HIPO       = !!((jc.limiares.hipocapnia||{}).suspeita);
     MX_BP             = jc.limiares.bp_moxy||null;

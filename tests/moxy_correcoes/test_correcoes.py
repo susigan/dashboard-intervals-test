@@ -138,10 +138,10 @@ class TestEsforcosCP(unittest.TestCase):
         from unittest import mock
         import api_cp
         import db
-        linhas = [('2026-10-18', '720', '280', 'i1'),    # 96% do modelo
-                  ('2026-10-18', '721', '400', 'i1'),    # duracao fora da lista
-                  ('2026-10-01', '300', '300', 'i2'),    # marcado como erro
-                  ('2026-10-01', '480', '150', 'i3')]    # longe do modelo
+        # uma linha por actividade, com as listas em JSON (texto no Postgres)
+        linhas = [('2026-10-18', '[120, 720, 721]', '[300, 280, 400]', 'i1'),  # 720 s a 96%
+                  ('2026-10-01', '[300]', '[300]', 'i2'),                      # marcado como erro
+                  ('2026-10-01', [480], [150], 'i3')]                          # longe do modelo
         with mock.patch.object(api_cp, 'cp_na_data',
                                return_value={'cp_w': 250.0, 'wp_j': 18000.0}), \
              mock.patch.object(api_cp, '_variantes', return_value=['Rowing']), \

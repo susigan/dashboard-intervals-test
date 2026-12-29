@@ -889,8 +889,6 @@ def _rpe_interval_upsert(cn, activity_id, intervals):
         if st is None or rpe_raw is None:
             continue
         rpe = _rpe_to_float(rpe_raw)
-        print(f'[RPE SAVE] activity={activity_id} start_time={st} '
-              f'received={rpe_raw!r} type={type(rpe_raw).__name__} saved={rpe}')
         cn.execute(
             "INSERT INTO activity_interval_rpe "
             "(activity_id, start_time, interval_type, elapsed_time, "
@@ -2728,8 +2726,6 @@ def registar(app):
                         analysis_version=VERSAO_ANALISE,
                         analyzed_at=datetime.now().strftime(
                             '%Y-%m-%d %H:%M:%S'))
-                    print(f'[moxy_analyses][canonico] {aid} v{_ver_an} '
-                          f'{"nova" if _nova_an else "inalterada"}')
                     _mvdb_an.upsert_moxy_limiares(
                         canonical_conn, _linha_limiares(
                             aid, lim, _data_act, origem_bp,
@@ -4292,7 +4288,6 @@ def registar(app):
                     _cn_mvr.close()
                     if _row_mv and _row_mv[1]:
                         r = _row_mv
-                        print(f'[resultado] fallback moxy_vst_historico.db: {vid}')
                     else:
                         return jsonify({'status': 'sem_resultado',
                                         'mensagem': 'sem conjunto salvo para esta sessão VST'})
@@ -4495,10 +4490,6 @@ def registar(app):
                 if _comp_bp2.get('status') != 'DADOS INSUFICIENTES':
                     resultado['comparacao_rpe_bp2'] = _comp_bp2
 
-                print(f'[vst_resultado][RPE live] bp1={_comp_bp1.get("status")} '
-                      f'bp2={_comp_bp2.get("status")} '
-                      f'd1_base={_rpe_d1_base} d1_bp1={_rpe_d1_bp1} '
-                      f'd2_bp1={_rpe_d2_bp1} d2_bp2={_rpe_d2_bp2}')
             except Exception as _e_rpe:
                 import traceback as _tb_rpe
                 print(f'[vst_resultado][RPE live] AVISO: {_e_rpe}\n{_tb_rpe.format_exc()}')
@@ -4550,10 +4541,6 @@ def registar(app):
                         except Exception:
                             _outdated = False  # erro no hash → não forçar recálculo
                     if _outdated:
-                        print(f'[vst_resultado] validacao_fisiologica outdated '
-                              f'(version={_vf_version} vs {FISIO_ANALYSIS_VERSION}, '
-                              f'hash diferente={_vf_hash != _hash_actual if "_hash_actual" in dir() else "?"}) '
-                              f'→ recalcular')
                         try:
                             _lim_od = api_moxy_limiares(moxy_id)
                             _lim_od = (_lim_od[0].get_json() if isinstance(_lim_od, tuple)
@@ -4574,8 +4561,6 @@ def registar(app):
                             # Se a API VST não retornou métricas (sessão antiga, API indisponível),
                             # não persistir um resultado vazio — usar o JSON já gravado no banco.
                             if not _bp1_mod and not _bp2_mod:
-                                print('[vst_resultado] outdated: sem métricas VST da API'
-                                      ' → manter JSON existente sem recalcular')
                                 _val_fisio_obj = _vf_parsed
                             else:
                                 _rpe_od1 = [(_rpe_interval_resolver(cn, vid, _m.get('t0') or _m.get('t0_s'))[0]
@@ -4600,23 +4585,9 @@ def registar(app):
                                 if _persistido_tem_rpe and not _novo_tem_rpe:
                                     # Não sobrescrever análise VST persistida com resultado sem RPE
                                     # quando a fonte actual não disponibilizou os RPE.
-                                    print(
-                                        f'[VST RPE PRESERVE] vid={vid} '
-                                        f'persisted_rpe_bp1='
-                                        f'{[iv.get("rpe") for iv in (_vf_parsed.get("bp1") or {}).get("intervalos", [])]} '
-                                        f'persisted_rpe_bp2='
-                                        f'{[iv.get("rpe") for iv in (_vf_parsed.get("bp2") or {}).get("intervalos", [])]} '
-                                        f'current_rpe_bp1={_rpe_od1} current_rpe_bp2={_rpe_od2} '
-                                        f'action=KEEP_PERSISTED_ANALYSIS'
-                                    )
                                     _val_fisio_obj = _vf_parsed
                                 else:
                                     # Tem RPE novo (ou análise anterior também não tinha) → recalcular.
-                                    print(
-                                        f'[VST RPE RECALCULATE] vid={vid} '
-                                        f'current_rpe_bp1={_rpe_od1} current_rpe_bp2={_rpe_od2} '
-                                        f'action=RECALCULATE'
-                                    )
                                     # Curva watts→RPE do MOXY (Dia 1) para rpe_esperado_potencia.
                                     # Mesmo mecanismo que /vst/comparar usa.
                                     _curva_od = []
@@ -4652,7 +4623,6 @@ def registar(app):
                 elif val_fisio_json is None:
                     # Sem análise fisiológica gravada — calcular agora automaticamente.
                     # bpm_vst_validacao_json também será persistido por _fisio_calcular_e_persistir.
-                    print(f'[vst_resultado] validacao_fisiologica_json ausente → calcular')
                     try:
                         _lim_new = api_moxy_limiares(moxy_id)
                         _lim_new = (_lim_new[0].get_json() if isinstance(_lim_new, tuple)
@@ -5793,7 +5763,6 @@ def registar(app):
                     _cn_cmp.close()
                     if _r_cmp:
                         r = _r_cmp
-                        print(f'[comparar] moxy_id via moxy_vst_historico.db: {r[0]}')
                     else:
                         return jsonify({'status': 'sem_dados',
                                         'mensagem': 'esta sessão VST não está sincronizada '
@@ -6036,14 +6005,12 @@ def registar(app):
 
             # ── Day1: RPE base (bloco 0 de ons1) e RPE alvo (b1_bp1 / b1_bp2) ──
             # Resolução defensiva: usa t0 do bloco, não identidade do objecto.
-            _d1_rpe_log = {'mid': mid, 'vid': vid}
             rpe_d1_base = None
             if ons1:
                 _b0_t0 = float(ons1[0].get('t0', -1))
                 rpe_d1_base, _src = _resolver_rpe_bloco(mid, _b0_t0, 0,
                                                          rpe_d1_legacy_idx,
                                                          rpe_d1_legacy_t0)
-                _d1_rpe_log['base'] = {'t0': _b0_t0, 'rpe': rpe_d1_base, 'fonte': _src}
 
             def _rpe_d1_de_bloco(bloco_alvo, idx_em_ons1):
                 """RPE de um bloco Day1 pelo t0 e índice (defensivo)."""
@@ -6067,13 +6034,6 @@ def registar(app):
             _i_bp2 = _idx_em_ons1(b1_bp2)
             rpe_d1_alvo_bp1, _src_bp1 = _rpe_d1_de_bloco(b1_bp1, _i_bp1)
             rpe_d1_alvo_bp2, _src_bp2 = _rpe_d1_de_bloco(b1_bp2, _i_bp2)
-            _d1_rpe_log.update({
-                'alvo_bp1': {'t0': float((b1_bp1 or {}).get('t0', -1)),
-                             'rpe': rpe_d1_alvo_bp1, 'fonte': _src_bp1},
-                'alvo_bp2': {'t0': float((b1_bp2 or {}).get('t0', -1)),
-                             'rpe': rpe_d1_alvo_bp2, 'fonte': _src_bp2},
-            })
-            print(f'[vst_comparar][RPE Day1] {_d1_rpe_log}')
 
             # ── rpe_d1_blocos: todos os degraus Day1 com RPE resolvido ──────────
             # Exposto no retorno para que mxVstDesenharRpePots use como fallback
@@ -6093,7 +6053,6 @@ def registar(app):
                         't0_s': round(_t0_d1),
                         'rpe': _rpe_b,
                     })
-            print(f'[vst_comparar][rpe_d1_blocos] n={len(rpe_d1_blocos)}')
 
             # ── Day2: RPE de cada WORK de BP1 e BP2 ────────────────────────────
             # Sem correspondência 1:1 com Day1. Cada bloco independente.
@@ -6105,16 +6064,12 @@ def registar(app):
                     trabalho_d2.append(bk)
 
             rpe_d2_all = []
-            _d2_rpe_log = []
             for i, bk in enumerate(trabalho_d2):
                 t0 = float(bk.get('t0', -1))
                 val, fonte = _resolver_rpe_bloco(vid, t0, i,
                                                   rpe_d2_legacy_idx,
                                                   rpe_d2_legacy_t0)
                 rpe_d2_all.append(val)
-                _d2_rpe_log.append({'i': i, 't0': t0, 'rpe': val, 'fonte': fonte})
-            print(f'[vst_comparar][RPE Day2] n_bp1={n_bp1_works} n_bp2={n_bp2_works} '
-                  f'blocos={_d2_rpe_log}')
 
             rpe_d2_bp1 = rpe_d2_all[:n_bp1_works]
             rpe_d2_bp2 = rpe_d2_all[n_bp1_works:n_bp1_works + n_bp2_works]
@@ -6122,8 +6077,6 @@ def registar(app):
             # comparar_rpe: erro de código propaga — não é mascarado como DADOS INSUFICIENTES
             comp_rpe_bp1 = vst.comparar_rpe(rpe_d1_base, rpe_d1_alvo_bp1, rpe_d2_bp1)
             comp_rpe_bp2 = vst.comparar_rpe(rpe_d1_base, rpe_d1_alvo_bp2, rpe_d2_bp2)
-            print(f'[vst_comparar][RPE comp] BP1={comp_rpe_bp1.get("status")} '
-                  f'BP2={comp_rpe_bp2.get("status")}')
 
             # Análise integrada RPE × fisiologia (v5)
             rpe_fisiologia = None
@@ -6143,8 +6096,6 @@ def registar(app):
                         'DADOS_INSUFICIENTES, SEM_DADOS_RPE.'
                     ),
                 }
-                print(f'[vst_comparar][RPE fisio] BP1={_rpe_fi_bp1.get("padrao")} '
-                      f'BP2={_rpe_fi_bp2.get("padrao")}')
             except Exception as _e_fi:
                 import traceback as _tb_fi
                 print(f'[vst_comparar][RPE fisio] ERRO (nao persiste): {_e_fi}')
@@ -6257,7 +6208,7 @@ def registar(app):
                 # smo2.media, thb.media, dfa1.media, rpe (da análise existente)
                 intervalos_d2 = []
                 for _grp_rz, _bp_lbl in (('bp1', 'bp1'), ('bp2', 'bp2')):
-                    _fi_grp = (rpe_fisiologia or {}).get(_grp_lbl if False else _grp_rz) or {}
+                    _fi_grp = (rpe_fisiologia or {}).get(_grp_rz) or {}
                     for _iv_rz in (_fi_grp.get('intervalos') or []):
                         _rpe2 = _iv_rz.get('rpe')
                         if _rpe2 is None:
@@ -6465,8 +6416,6 @@ def registar(app):
                     },
                     'limitacoes': limitacoes,
                 }
-                print(f'[vst_comparar][rpe_zonas] n_d1={n_d1} n_d2={n_d2} '
-                      f'zonas={list(zonas_stats.keys())}')
             except Exception as _e_rz:
                 import traceback as _tb_rz
                 print(f'[vst_comparar][rpe_zonas] ERRO (nao persiste): {_e_rz}')
@@ -6527,9 +6476,6 @@ def registar(app):
                         'canais_usados': _rd.get('canais_usados'),
                         'motivo_ausencia': None,
                     }
-                    print(f'[vst_comparar][Rede] sistema='
-                          f'{(_rd.get("limitador") or {}).get("sistema")} '
-                          f'pct={((_rd.get("limitador") or {}).get("pct") or "?")}')
                 else:
                     rede_causal_d1 = {
                         'status': 'sem_dados',
@@ -6751,7 +6697,6 @@ def registar(app):
                         def _sync_streams(aid_s, label):
                             agora_s = _dt_s.datetime.now().isoformat(timespec='seconds')
                             try:
-                                print(f'[MOXY_VST_STREAMS] activity_id={aid_s} ({label})')
                                 _raw, _err = _api_c.icu_get(f'/activity/{aid_s}/streams')
                                 if _err:
                                     print(f'[MOXY_VST_STREAMS] ERROR api {label}: {_err}')
@@ -6768,18 +6713,13 @@ def registar(app):
                                     return
                                 parsed = _mvdb_c._parse_streams_api(_raw)
                                 if not parsed:
-                                    print(f'[MOXY_VST_STREAMS] API retornou 0 streams ({label})')
                                     _cn_c.execute(
                                         "INSERT INTO db_metadata(key,value,updated_at)"
                                         " VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET"
                                         " value=excluded.value,updated_at=excluded.updated_at",
                                         ('stream_sync_last_status', 'api_empty', agora_s))
                                     return
-                                keys = sorted(parsed.keys())
-                                print(f'[MOXY_VST_STREAMS] API retornou {len(parsed)} streams')
-                                print(f'[MOXY_VST_STREAMS] keys={keys}')
                                 ins, upd, pres = _mvdb_c.upsert_all_streams(_cn_c, aid_s, _raw)
-                                print(f'[MOXY_VST_STREAMS] inserted={ins} updated={upd} preserved={pres}')
                                 _cn_c.execute(
                                     "INSERT INTO db_metadata(key,value,updated_at)"
                                     " VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET"
@@ -6901,7 +6841,6 @@ def registar(app):
                         _cn_c.commit()
                         _cn_c.close()
                         _ok_up_mv, _det_up_mv = _mvdb_c.upload()
-                        print(f'[MOXY_VST_STREAMS] upload={"success" if _ok_up_mv else "fail: " + str(_det_up_mv)[:80]}')
                         if _resultado_gravado and _ok_up_mv:
                             _persistido = True
                         else:

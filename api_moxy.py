@@ -156,6 +156,66 @@ def _esforcos_maximos_com_smo2(modalidade, dias=365):
     return out
 
 
+def _linha_limiares(aid, lim, data, origem_bp, bps, rl, ip, versao):
+    """Linha de moxy_limiares: o consenso com as faixas e as metricas."""
+    bp1, bp1_bpm, bp2, bp2_bpm = bps
+    lc = lim.get('limiares_consenso') or {}
+    p1, p2 = lc.get('primeiro') or {}, lc.get('segundo') or {}
+    md = lim.get('mlss_dessaturacao') or {}
+    lr = lim.get('lt1_reoxigenacao') or {}
+    hb = lim.get('bp_hhb') or {}
+    ce = lim.get('cer') or {}
+    co = lim.get('coerencia') or {}
+    _md = md.get('mlss_entre') or [None, None]
+    ind = hb.get('independente')
+    return {
+        'activity_id': str(aid), 'versao_analise': versao,
+        'modalidade': lim.get('modalidade'), 'data': data,
+        'tipo_sessao': (lim.get('tipo_sessao') or {}).get('tipo'),
+        'origem_bp': origem_bp,
+        'bp1_w': bp1, 'bp1_de': p1.get('de'), 'bp1_ate': p1.get('ate'),
+        'bp1_bpm': bp1_bpm, 'bp1_n': p1.get('n'),
+        'bp1_dispersao_pct': p1.get('dispersao_pct'),
+        'bp2_w': bp2, 'bp2_de': p2.get('de'), 'bp2_ate': p2.get('ate'),
+        'bp2_bpm': bp2_bpm, 'bp2_n': p2.get('n'),
+        'bp2_dispersao_pct': p2.get('dispersao_pct'),
+        'mlss_w': md.get('mlss_estimado') if md.get('ok') else None,
+        'mlss_de': _md[0], 'mlss_ate': _md[1],
+        'lt1_reox_w': lr.get('lt1_estimado') if lr.get('ok') else None,
+        'hhb_bp1_w': hb.get('bp1_w'), 'hhb_bp2_w': hb.get('bp2_w'),
+        'hhb_independente': None if ind is None else int(bool(ind)),
+        'thb_variacao_pct': hb.get('thb_variacao_pct'),
+        'cer_pct_por_s': ce.get('cer_pct_por_s') if ce.get('ok') else None,
+        'cer_ok': int(bool(ce.get('ok') and ce.get('valido'))),
+        'coerencia': co.get('veredicto') if co.get('ok') else None,
+        'coerencia_n_passou': co.get('n_passou'),
+        'coerencia_n_testes': co.get('n_testes'),
+        'rede_limitador': rl.get('sistema'),
+        'us_limitador': (ip.get('us') or {}).get('limitador'),
+        'pc_limitador': (ip.get('pc') or {}).get('limitador'),
+        'fc_valida': int(bp1_bpm is not None or bp2_bpm is not None),
+        'avisos_json': json.dumps((lc.get('avisos') or []) + (co.get('avisos') or []),
+                                  ensure_ascii=False),
+        'gravado_em': datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
+    }
+
+
+def _bp_do_consenso(r):
+    """(watts, bpm) de um limiar do consenso: a mediana das estimativas.
+
+    None quando o consenso nao serve: sem estimativas, ou dispersao entre
+    metodos acima de 20% (o proprio consenso diz que ai nao ha' estimativa
+    utilizavel).
+    """
+    if not (r or {}).get('ok') or r.get('mediana') is None:
+        return None
+    if (r.get('dispersao_pct') or 0) > 20:
+        return None
+    bpms = sorted(x['bpm'] for x in (r.get('estimativas') or [])
+                  if x.get('bpm') is not None and not x.get('implausivel'))
+    return r['mediana'], (bpms[len(bpms) // 2] if bpms else None)
+
+
 def _sobrepoe(a, b):
     return a[0] <= b[1] and b[0] <= a[1]
 
@@ -2395,6 +2455,25 @@ def registar(app):
                 origem2 = ('padrão de dessaturação' if ml.get('ok')
                            else 'quebra na taxa' if bt.get('ok') else None)
 
+            # O BP gravado e' o CONSENSO dos metodos (mediana), como na
+            # pagina. Antes gravava-se so' o script da Intervals.icu, e os
+            # tres conjuntos de outubro ficaram fora das faixas aprovadas.
+            # O metodo unico fica so' quando o consenso nao serve (dispersao
+            # > 20% ou BP1 acima do BP2).
+            _lc = lim.get('limiares_consenso') or {}
+            _c1 = _bp_do_consenso(_lc.get('primeiro'))
+            _c2 = _bp_do_consenso(_lc.get('segundo'))
+            _orig_u = list(dict.fromkeys(x for x in (origem1, origem2) if x))
+            origem_bp = ('método único: ' + ' / '.join(_orig_u)) if _orig_u else None
+            # mesma regra do aviso do consenso: a estimativa mais baixa do
+            # BP1 nao pode ficar acima da mais baixa do BP2
+            _ordem_ok = ((_lc.get('primeiro') or {}).get('de') or 0) <= \
+                ((_lc.get('segundo') or {}).get('de') or 0)
+            if _c1 and _c2 and _c1[0] < _c2[0] and _ordem_ok:
+                bp1, bp1_bpm = _c1
+                bp2, bp2_bpm = _c2
+                origem_bp = origem1 = origem2 = 'consenso dos métodos (mediana)'
+
             # limiares opticos das duas transicoes de Yogev
             lr = lim.get('lt1_reoxigenacao') or {}
             md = lim.get('mlss_dessaturacao') or {}
@@ -2496,6 +2575,11 @@ def registar(app):
                             '%Y-%m-%d %H:%M:%S'))
                     print(f'[moxy_analyses][canonico] {aid} v{_ver_an} '
                           f'{"nova" if _nova_an else "inalterada"}')
+                    _mvdb_an.upsert_moxy_limiares(
+                        canonical_conn, _linha_limiares(
+                            aid, lim, _data_act, origem_bp,
+                            (bp1, bp1_bpm, bp2, bp2_bpm), rl, ip,
+                            VERSAO_ANALISE))
                 except Exception as _e_can:
                     print(f'[moxy_analyses][canonico] ERRO {aid}: {_e_can}')
                     if canonical_out is not None:
@@ -2645,6 +2729,26 @@ def registar(app):
         except Exception as e:
             return jsonify({'status': 'erro', 'mensagem': str(e),
                             'trace': traceback.format_exc()}), 500
+
+    @app.route('/api/moxy/limiares_gravados')
+    def api_moxy_limiares_gravados():
+        """Limiares gravados (consenso com faixas), por data e modalidade.
+
+        ?modalidade=Bike   ?todas_versoes=1   So' le.
+        """
+        try:
+            import drive_db_moxy_vst as _mvdb_lg
+            cn = _mvdb_lg.get_moxy_vst_conn()
+            try:
+                linhas = _mvdb_lg.listar_moxy_limiares(
+                    cn, request.args.get('modalidade'),
+                    todas_versoes=request.args.get('todas_versoes') == '1')
+            finally:
+                cn.close()
+            return jsonify({'status': 'ok', 'n': len(linhas),
+                            'limiares': linhas})
+        except Exception as e:
+            return jsonify({'status': 'erro', 'mensagem': str(e)}), 500
 
     @app.route('/api/moxy/analises')
     def api_moxy_analises():

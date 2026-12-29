@@ -152,3 +152,52 @@ class TestEsforcosCP(unittest.TestCase):
             r = am._esforcos_maximos_com_smo2('Row')
         self.assertNotIn('erro', r)
         self.assertEqual(r['candidatos'], 1)
+
+
+class TestLimiaresGravados(unittest.TestCase):
+    def _conn(self):
+        import sqlite3
+        import moxy_vst_schema
+        c = sqlite3.connect(':memory:')
+        moxy_vst_schema.aplicar_schema(c)
+        return c
+
+    def test_grava_le_e_guarda_historico(self):
+        import drive_db_moxy_vst as mv
+        c = self._conn()
+        base = {'activity_id': 'i1', 'modalidade': 'Bike', 'data': '2026-09-24',
+                'bp1_w': 200.0, 'bp1_de': 198.0, 'bp1_ate': 210.0,
+                'bp2_w': 240.0, 'coerencia': 'coerente com os testes'}
+        mv.upsert_moxy_limiares(c, dict(base, versao_analise='2026-08-30', bp1_w=190.0))
+        mv.upsert_moxy_limiares(c, dict(base, versao_analise='2026-12-29'))
+        mv.upsert_moxy_limiares(c, dict(base, versao_analise='2026-12-29', bp2_w=238.0))
+        atual = mv.listar_moxy_limiares(c, 'Bike')
+        self.assertEqual(len(atual), 1)
+        self.assertEqual(atual[0]['versao_analise'], '2026-12-29')
+        self.assertEqual(atual[0]['bp2_w'], 238.0)
+        self.assertEqual(len(mv.listar_moxy_limiares(c, 'Bike', todas_versoes=True)), 2)
+        self.assertEqual(mv.listar_moxy_limiares(c, 'Row'), [])
+
+    def test_bp_do_consenso(self):
+        r = {'ok': True, 'mediana': 200.0, 'dispersao_pct': 10,
+             'estimativas': [{'watts': 195, 'bpm': 144}, {'watts': 200, 'bpm': 146},
+                             {'watts': 205, 'bpm': 190, 'implausivel': True}]}
+        self.assertEqual(am._bp_do_consenso(r), (200.0, 146))
+        self.assertIsNone(am._bp_do_consenso(dict(r, dispersao_pct=25)))
+        self.assertIsNone(am._bp_do_consenso({'ok': False}))
+
+    def test_linha_limiares(self):
+        lim = {'modalidade': 'Ski', 'tipo_sessao': {'tipo': 'escada (teste de degraus)'},
+               'limiares_consenso': {'primeiro': {'de': 140, 'ate': 160, 'n': 3},
+                                     'segundo': {'de': 185, 'ate': 205, 'n': 2},
+                                     'avisos': []},
+               'mlss_dessaturacao': {'ok': True, 'mlss_estimado': 190, 'mlss_entre': [180, 200]},
+               'bp_hhb': {'bp1_w': 150, 'independente': False, 'thb_variacao_pct': 0.5},
+               'cer': {'ok': False}, 'coerencia': {'ok': True, 'veredicto': 'coerente com os testes',
+                                                   'n_passou': 5, 'n_testes': 5, 'avisos': []}}
+        l = am._linha_limiares('i9', lim, '2026-10-07', 'consenso', (150, 145, 195, 163),
+                               {'sistema': 'cardiaco'}, {}, '2026-12-29')
+        self.assertEqual((l['bp1_de'], l['bp2_ate'], l['mlss_w']), (140, 205, 190))
+        self.assertEqual((l['hhb_independente'], l['cer_ok']), (0, 0))
+        import drive_db_moxy_vst as mv
+        self.assertEqual(set(l), set(mv.MOXY_LIMIARES_COLS))

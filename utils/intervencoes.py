@@ -594,7 +594,8 @@ def sintetizar(rede=None, us=None, pc=None, perfil=None, hipocapnia=None):
              'cardíaco': 'entrega', 'cardiaco': 'entrega',
              'fornecimento': 'entrega',
              'pulmonar': 'respiratorio',
-             'respiratório': 'respiratorio'}.get(str(chave).lower())
+             'respiratório': 'respiratorio',
+             'respiratorio': 'respiratorio'}.get(str(chave).lower())
         if k:
             votos[k] = votos.get(k, 0) + 1
             origens.setdefault(k, []).append(origem)

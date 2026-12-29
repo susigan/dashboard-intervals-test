@@ -714,11 +714,22 @@ def _vst_persistir(cn, vid, mid, comp_bp1, comp_bp2,
         pot1 = (comp_bp1 or {}).get('potencia') or {}
         pot2 = (comp_bp2 or {}).get('potencia') or {}
         agora = datetime.now().isoformat(timespec='seconds')
-        cn.execute(
-            "INSERT OR IGNORE INTO vst_conjuntos "
-            "(vst_activity_id, moxy_activity_id, criado_em, actualizado_em) "
-            "VALUES (?,?,?,?)",
-            (vid, mid, agora, agora))
+        # Uma VST tem um só par. Se já está ligada a outra Moxy, gravar aqui
+        # criaria uma 2.ª linha para a mesma VST (a UNIQUE é moxy+vst) e o
+        # UPDATE abaixo, por vst_activity_id, escreveria nas duas. Trocar o
+        # par é só por /vst/conjunto com forcar_vinculo.
+        _par = cn.execute(
+            "SELECT moxy_activity_id FROM vst_conjuntos WHERE vst_activity_id=?",
+            (vid,)).fetchall()
+        if any(str(r[0] or '') != str(mid) for r in _par):
+            return False, (f'a VST {vid} está ligada a outra Moxy; '
+                           'use «Trocar par» antes de salvar')
+        if not _par:
+            cn.execute(
+                "INSERT INTO vst_conjuntos "
+                "(vst_activity_id, moxy_activity_id, criado_em, actualizado_em) "
+                "VALUES (?,?,?,?)",
+                (vid, mid, agora, agora))
         # Actualizar modalidade se fornecida (e não já preenchida)
         if modalidade:
             cn.execute(
@@ -2832,6 +2843,18 @@ def registar(app):
                 cn.close()
             except Exception:
                 pass
+            # Só salta quando a versão actual está nos DOIS bancos: o
+            # painel lê o canónico (moxy_limiares); se faltar lá, grava.
+            no_canon = set()
+            try:
+                import drive_db_moxy_vst as _mv_gt
+                cm = _mv_gt.get_moxy_vst_conn()
+                no_canon = {str(r[0]) for r in cm.execute(
+                    'SELECT activity_id FROM moxy_limiares WHERE versao_analise=?',
+                    (VERSAO_ANALISE,)).fetchall()}
+                cm.close()
+            except Exception:
+                pass
 
             feitas, saltadas, erros = [], [], []
             for mod in mods:
@@ -2841,7 +2864,7 @@ def registar(app):
                 for s2 in (ses.get('sessoes') or []):
                     aid = str(s2.get('id'))
                     versao = ja.get(aid)
-                    if versao == VERSAO_ANALISE and not forcar:
+                    if versao == VERSAO_ANALISE and aid in no_canon and not forcar:
                         saltadas.append({'id': aid, 'data': s2.get('data'),
                                          'modalidade': mod,
                                          'motivo': 'já na versão actual'})
@@ -4793,8 +4816,17 @@ def registar(app):
                     'moxy_activity_id_atual': mid_atual,
                 }), 409
 
+            # O resultado gravado era do par antigo: não pode ficar a parecer
+            # do novo. Fica vazio até ao próximo Salvar. As versões antigas
+            # continuam no moxy_vst_historico.db (vst_results do par antigo).
             cn.execute(
-                "UPDATE vst_conjuntos SET moxy_activity_id=?, actualizado_em=? "
+                "UPDATE vst_conjuntos SET moxy_activity_id=?, actualizado_em=?, "
+                "bp1_status=NULL, bp2_status=NULL, "
+                "recovery_bp1_status=NULL, recovery_bp2_status=NULL, "
+                "dia1_bp1_w=NULL, dia2_bp1_w=NULL, dia1_bp2_w=NULL, "
+                "dia2_bp2_w=NULL, resultado_json=NULL, "
+                "validacao_fisiologica_json=NULL, bpm_vst_validacao_json=NULL, "
+                "analisado_em=NULL "
                 "WHERE vst_activity_id=?", (mid, agora, vid))
             cn.commit()
             ok_up, det_up = ddp.upload()
@@ -7218,6 +7250,275 @@ def registar(app):
             cn.close()
             return jsonify({'status': 'ok' if ok else 'gravado_sem_upload',
                             'activity_id': aid, 'drive': det})
+        except Exception as e:
+            return jsonify({'status': 'erro', 'mensagem': str(e),
+                            'trace': traceback.format_exc()}), 500
+
+    # ── Painel (sub-abas Limiares, Comparar, VST, Perfil, DFA) ────────────
+    # Rotas SÓ DE LEITURA: abrir a tab não grava nada. Gravar e apagar são
+    # botões explícitos (rotas POST abaixo).
+
+    def _json_de(resp):
+        return resp[0].get_json() if isinstance(resp, tuple) else resp.get_json()
+
+    @app.route('/api/moxy/painel/teste/<path:activity_id>')
+    def api_moxy_painel_teste(activity_id):
+        """Resumo compacto de um teste Moxy. Só lê.
+
+        Corre o mesmo cálculo de /limiares (corte guardado, senão o
+        proposto) e diz o que está gravado para este teste e em que versão.
+        """
+        try:
+            aid = str(activity_id).strip().strip('/').split('/')[-1]
+            d = _json_de(api_moxy_limiares(aid)) or {}
+            if d.get('status') != 'ok':
+                return jsonify({'status': d.get('status') or 'sem_dados',
+                                'activity_id': aid,
+                                'mensagem': d.get('mensagem')})
+            m = d.get('metodos_blocos') or {}
+            c = m.get('consenso') or {}
+            b1, b2 = c.get('bp1') or {}, c.get('bp2') or {}
+            lim = (d.get('dfa1') or {}).get('limiares') or {}
+
+            def _hrvt(k):
+                x = lim.get(k) or {}
+                w, h = x.get('watts') or {}, x.get('heartrate') or {}
+                return {'w': w.get('valor') if w.get('ok') else None,
+                        'bpm': h.get('valor') if h.get('ok') else None}
+
+            rl = d.get('rede_limitador') or {}
+            pr = d.get('perfil_resposta') or {}
+            ml = d.get('mlss_dessaturacao') or {}
+            gravado = None
+            try:
+                import drive_db_moxy_vst as _mv_p
+                cn = _mv_p.get_moxy_vst_conn()
+                try:
+                    r = cn.execute(
+                        "SELECT versao_analise, gravado_em, bp1_w, bp2_w "
+                        "FROM moxy_limiares WHERE activity_id=? "
+                        "ORDER BY versao_analise DESC LIMIT 1", (aid,)).fetchone()
+                finally:
+                    cn.close()
+                if r:
+                    gravado = {'versao': r[0], 'em': r[1], 'bp1_w': r[2],
+                               'bp2_w': r[3], 'actual': r[0] == VERSAO_ANALISE}
+            except Exception as _e_g:
+                gravado = {'erro': str(_e_g)}
+            # Faixas aprovadas (limiares_testes): só valem para o teste
+            # onde foram medidas, não para um teste mais novo.
+            faixa = None
+            try:
+                import limiares_testes as _lt
+                fx = (_lt.LIMIARES or {}).get(d.get('modalidade')) or {}
+                if fx.get('moxy') == aid:
+                    faixa = {'bp1_w': fx.get('bp1_w'), 'bp2_w': fx.get('bp2_w'),
+                             'bp1_fc': fx.get('bp1_fc'), 'bp2_fc': fx.get('bp2_fc')}
+            except Exception:
+                faixa = None
+            return jsonify({
+                'status': 'ok', 'activity_id': aid,
+                'modalidade': d.get('modalidade'),
+                'versao_analise': VERSAO_ANALISE,
+                'faixa': faixa,
+                'corte': d.get('corte'),
+                'bp1': {'w': b1.get('watts'), 'bpm': b1.get('bpm')},
+                'bp2': {'w': b2.get('watts'), 'bpm': b2.get('bpm')},
+                'consenso_ok': bool(b1.get('watts') and b2.get('watts')),
+                'escada': m.get('escada'),
+                'blocos': [{'w': x.get('watts'), 'smo2': x.get('smo2_fim'),
+                            'bpm': x.get('heartrate_fim'), 'rpe': x.get('rpe'),
+                            'dfa': x.get('dfa_a1')}
+                           for x in (m.get('blocos') or [])],
+                'estimativas': [{'limiar': e.get('limiar'),
+                                 'sinal': e.get('sinal'),
+                                 'metodo': e.get('metodo'),
+                                 'w': e.get('watts'), 'bpm': e.get('bpm'),
+                                 'descartado': bool(e.get('descartado'))}
+                                for e in (m.get('estimativas') or [])],
+                'hrvt1c': _hrvt('HRVT1c'), 'hrvt1s': _hrvt('HRVT1s'),
+                'hrvt2': _hrvt('HRVT2'),
+                'rede': {'sistema': rl.get('sistema'),
+                         'leitura': rl.get('leitura'),
+                         'controlo_pct': rl.get('controlo_pct') or {}},
+                'peikon': (d.get('limitador_fisiologico') or {}).get('candidatos'),
+                'perfil': pr.get('perfil'),
+                'mlss_w': ml.get('mlss_estimado'),
+                'gravado': gravado,
+            })
+        except Exception as e:
+            return jsonify({'status': 'erro', 'mensagem': str(e),
+                            'trace': traceback.format_exc()}), 500
+
+    @app.route('/api/moxy/painel/vst/<path:vst_activity_id>')
+    def api_moxy_painel_vst(vst_activity_id):
+        """Blocos de uma VST para os gráficos. Só lê.
+
+        Cada bloco é classificado com o MESMO critério do MLSS da tab
+        (nirs_breakpoints): declive do SmO2 depois do transiente; estável
+        se |declive| < 0,5 %/min, desce até ao fim se <= -0,5.
+        """
+        try:
+            import os as _os
+            import sys as _sys
+            _sys.path.insert(0, _os.path.join(
+                _os.path.dirname(_os.path.abspath(__file__)), 'utils'))
+            import nirs_breakpoints as nbk
+            vid = str(vst_activity_id).strip().strip('/').split('/')[-1]
+            d = _json_de(api_moxy_dados(vid)) or {}
+            if d.get('status') != 'ok':
+                return jsonify({'status': d.get('status') or 'sem_dados',
+                                'activity_id': vid,
+                                'mensagem': d.get('mensagem')})
+            t = d.get('tempo') or []
+            cn_ = d.get('canais') or {}
+            sm = cn_.get('smo2_sem_filtro') or cn_.get('smo2') or []
+            sm_f = cn_.get('smo2') or sm
+            hr = cn_.get('heartrate') or []
+            w_ = cn_.get('watts') or []
+            ons = [b for b in ((d.get('blocos') or {}).get('blocos') or [])
+                   if b.get('on')]
+            try:
+                rp = _json_de(api_moxy_vst_rpe_ver(vid)) or {}
+            except Exception:
+                rp = {}
+            rpe_por_t0 = {int(x.get('t0_s') or -1): x
+                          for x in (rp.get('blocos') or [])}
+
+            def _media(serie, a, b):
+                v = [serie[i] for i in range(min(len(t), len(serie)))
+                     if a <= t[i] <= b and serie[i] is not None]
+                return round(sum(v) / len(v), 1) if v else None
+
+            blocos = []
+            for b in ons:
+                t0, t1 = float(b['t0']), float(b['t1'])
+                dur = t1 - t0
+                dec = None
+                padrao = None
+                if dur >= nbk.DUR_MINIMA:
+                    dec = nbk._declive_por_min(t, sm, t0 + dur * nbk.TRANSIENTE, t1)
+                    if dec is not None:
+                        padrao = ('desce até ao fim' if dec <= -nbk.ESTAVEL_POR_MIN
+                                  else 'estabiliza' if abs(dec) < nbk.ESTAVEL_POR_MIN
+                                  else 'sobe')
+                r = rpe_por_t0.get(int(t0)) or {}
+                blocos.append({
+                    't0': t0, 't1': t1, 'duracao_s': round(dur),
+                    'w': b.get('watts_medio_bloco_inteiro') or b.get('watts_medio'),
+                    'smo2_ini': _media(sm, t0 + 30, t0 + 60),
+                    'smo2_fim': _media(sm, t1 - 60, t1),
+                    'declive': round(dec, 2) if dec is not None else None,
+                    'padrao': padrao,
+                    'bpm_fim': _media(hr, t1 - 60, t1),
+                    'rpe': r.get('rpe'), 'grupo': r.get('grupo'),
+                })
+            ini = ((d.get('corte_proposto') or {}).get('inicio_s') or 0) - 120
+            serie = [[int(t[i]),
+                      round(w_[i]) if i < len(w_) and w_[i] is not None else None,
+                      round(sm_f[i], 1) if i < len(sm_f) and sm_f[i] is not None else None,
+                      round(hr[i]) if i < len(hr) and hr[i] is not None else None]
+                     for i in range(0, len(t), 10) if t[i] >= ini]
+            ml = nbk.mlss_por_dessaturacao(t, sm, ons) if sm else {}
+            return jsonify({
+                'status': 'ok', 'activity_id': vid, 'blocos': blocos,
+                'serie': serie,
+                'mlss': {k: ml.get(k) for k in ('ok', 'mlss_estimado',
+                         'mlss_entre', 'motivo', 'limite_superior',
+                         'aviso_duracao')},
+                'criterio': {'transiente_pct': round(nbk.TRANSIENTE * 100),
+                             'estavel_abaixo_de': nbk.ESTAVEL_POR_MIN},
+            })
+        except Exception as e:
+            return jsonify({'status': 'erro', 'mensagem': str(e),
+                            'trace': traceback.format_exc()}), 500
+
+    # ── Apagar (botão explícito, com confirmação) ──────────────────────────
+    # Recalcular e gravar de novo não duplica: moxy_limiares é uma linha por
+    # (teste, versão) e o resultado da VST só ganha versão nova quando muda.
+    # Apagar serve para tirar uma análise errada; o RPE marcado e o corte
+    # NÃO são apagados (são entradas tuas, não resultados).
+
+    def _confirmado():
+        return (request.get_json(silent=True) or {}).get('confirmar') is True
+
+    @app.route('/api/moxy/apagar_analise/<path:activity_id>', methods=['POST'])
+    def api_moxy_apagar_analise(activity_id):
+        """Apaga a análise gravada de um teste, na versão actual do método.
+
+        Corpo: {"confirmar": true}. Versões anteriores ficam (histórico).
+        """
+        try:
+            if not _confirmado():
+                return jsonify({'status': 'erro',
+                                'mensagem': 'falta confirmar'}), 400
+            aid = str(activity_id).strip().strip('/').split('/')[-1]
+            import drive_db_perfil as ddp
+            import drive_db_moxy_vst as _mv_a
+            cn = ddp.get_conn()
+            n_leg = cn.execute("DELETE FROM moxy_analises WHERE activity_id=?",
+                               (aid,)).rowcount
+            cn.commit()
+            cn.close()
+            ok1, det1 = ddp.upload() if n_leg else (True, None)
+            cm = _mv_a.get_moxy_vst_conn()
+            n_lim = cm.execute(
+                "DELETE FROM moxy_limiares WHERE activity_id=? AND versao_analise=?",
+                (aid, VERSAO_ANALISE)).rowcount
+            n_an = cm.execute(
+                "DELETE FROM moxy_analyses WHERE activity_id=? AND analysis_version=?",
+                (aid, VERSAO_ANALISE)).rowcount
+            cm.commit()
+            cm.close()
+            ok2, det2 = _mv_a.upload() if (n_lim or n_an) else (True, None)
+            return jsonify({'status': 'ok' if ok1 and ok2 else 'apagado_sem_upload',
+                            'activity_id': aid, 'versao': VERSAO_ANALISE,
+                            'apagados': {'moxy_analises': n_leg,
+                                         'moxy_limiares': n_lim,
+                                         'moxy_analyses': n_an},
+                            'upload_detalhe': det1 or det2})
+        except Exception as e:
+            return jsonify({'status': 'erro', 'mensagem': str(e),
+                            'trace': traceback.format_exc()}), 500
+
+    @app.route('/api/moxy/apagar_vst/<path:vst_activity_id>', methods=['POST'])
+    def api_moxy_apagar_vst(vst_activity_id):
+        """Apaga o par e as verificações gravadas de uma VST.
+
+        Corpo: {"confirmar": true}. Depois emparelhas e salvas de novo, a
+        começar na versão 1. O RPE dos blocos fica.
+        """
+        try:
+            if not _confirmado():
+                return jsonify({'status': 'erro',
+                                'mensagem': 'falta confirmar'}), 400
+            vid = str(vst_activity_id).strip().strip('/').split('/')[-1]
+            import drive_db_perfil as ddp
+            import drive_db_moxy_vst as _mv_a
+            cn = ddp.get_conn()
+            n_leg = cn.execute("DELETE FROM vst_conjuntos WHERE vst_activity_id=?",
+                               (vid,)).rowcount
+            cn.commit()
+            cn.close()
+            ok1, det1 = ddp.upload() if n_leg else (True, None)
+            cm = _mv_a.get_moxy_vst_conn()
+            ids = [r[0] for r in cm.execute(
+                "SELECT id FROM vst_conjuntos WHERE vst_activity_id=?", (vid,))]
+            n_res = 0
+            for i in ids:
+                n_res += cm.execute("DELETE FROM vst_results WHERE vst_conjunto_id=?",
+                                    (i,)).rowcount
+            n_cj = cm.execute("DELETE FROM vst_conjuntos WHERE vst_activity_id=?",
+                              (vid,)).rowcount
+            cm.commit()
+            cm.close()
+            ok2, det2 = _mv_a.upload() if (n_res or n_cj) else (True, None)
+            return jsonify({'status': 'ok' if ok1 and ok2 else 'apagado_sem_upload',
+                            'vst_activity_id': vid,
+                            'apagados': {'vst_conjuntos_legado': n_leg,
+                                         'vst_conjuntos': n_cj,
+                                         'vst_results': n_res},
+                            'upload_detalhe': det1 or det2})
         except Exception as e:
             return jsonify({'status': 'erro', 'mensagem': str(e),
                             'trace': traceback.format_exc()}), 500

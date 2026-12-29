@@ -34,7 +34,11 @@ CANAIS = {
     'smo2': ['smo2', 'SmO2', 'smo2_1', 'Smo2'],
     'thb': ['thb', 'THb', 'thb_1'],
     'o2hb': ['O2Hb', 'o2hb'],
-    'hhb': ['HHb', 'hhb', 'DiffHb'],
+    # O DiffHb do sensor e' O2Hb - HHb, NAO o HHb: estava aqui como
+    # sinonimo e entrava como deoxy-Hb (na Row chegava a ser negativo).
+    # Sem HHb medido, o mnirs.hhb_disponivel calcula-o de SmO2 e THb.
+    'hhb': ['HHb', 'hhb'],
+    'diffhb': ['DiffHb', 'diffhb'],
 }
 
 
@@ -63,6 +67,159 @@ def _remover_orfa(aid):
         except Exception as e:
             fora[tabela] = f'{type(e).__name__}: {e}'
     return fora
+
+
+# CER pelos esforcos maximos da curva de potencia (os do CP-model): um
+# esforco conta como ate' a exaustao se ficar a >= CER_FRACAO_MODELO da
+# potencia que o CP e o W' preveem para essa duracao.
+CER_FRACAO_MODELO = 0.95
+CER_DURACOES = (120, 180, 300, 480, 720, 1200)
+CER_MAX_SESSOES = 12
+
+
+def _esforcos_maximos_com_smo2(modalidade, dias=365):
+    """Esforcos da curva de potencia perto do maximo, em sessoes com SmO2.
+
+    Le as power_curves da modalidade, guarda os esforcos a >= 95% do que o
+    CP e o W' actuais preveem, e em cada sessao com SmO2 mede a taxa de
+    dessaturacao na mesma janela do MMP. So' le: streams da base, ou da
+    Intervals.icu como a pagina da atividade.
+    """
+    import os as _o
+    import sys as _s
+    import db as _db
+    import api_cp as _cp
+    from api_client import icu_get, parse_streams
+    _u = _o.path.join(_o.path.dirname(_o.path.abspath(__file__)), 'utils')
+    if _u not in _s.path:
+        _s.path.insert(0, _u)
+    import nirs_breakpoints as nbk
+
+    cpd = _cp.cp_na_data(modalidade) or {}
+    cp_w, wp_j = cpd.get('cp_w'), cpd.get('wp_j')
+    out = {'cp_w': cp_w, 'wp_j': wp_j, 'usados': [], 'sem_smo2': 0,
+           'candidatos': 0}
+    if not cp_w or not wp_j:
+        out['motivo'] = 'sem CP e W′ da modalidade'
+        return out
+    variantes = _cp._variantes(modalidade)
+    if not variantes:
+        return out
+    limite = (datetime.now() - timedelta(days=int(dias))).strftime('%Y-%m-%d')
+    linhas = _db._exec(
+        f"""SELECT date, secs, watts, activity_id FROM power_curves
+             WHERE type IN ({','.join('?' * len(variantes))})
+               AND date >= ? AND secs IN ({','.join('?' * len(CER_DURACOES))})
+             ORDER BY date DESC""",
+        tuple(variantes) + (limite,) + tuple(CER_DURACOES), fetch='all') or []
+    cand = {}
+    for data, secs, w, aid in linhas:
+        if not w or not secs:
+            continue
+        prev = cp_w + wp_j / float(secs)
+        if float(w) >= CER_FRACAO_MODELO * prev:
+            cand.setdefault(str(aid), []).append(
+                {'data': str(data)[:10], 'duracao_s': int(secs),
+                 'watts_mmp': float(w), 'pct_modelo': round(float(w) / prev * 100)})
+    out['candidatos'] = sum(len(v) for v in cand.values())
+    for aid in list(cand)[:CER_MAX_SESSOES]:
+        streams, _meta = _db.get_streams(aid)
+        if not streams:
+            sdata, err = icu_get(f"/activity/{aid}/streams",
+                                 {"includeDefaults": "true"})
+            streams = parse_streams(sdata)[0] if not err else None
+        streams = streams or {}
+        sm = next((streams[k] for k in CANAIS['smo2'] if streams.get(k)), None)
+        wt = streams.get('watts')
+        if not sm or not wt:
+            out['sem_smo2'] += len(cand[aid])
+            continue
+        for c in cand[aid]:
+            r = nbk.taxa_no_melhor_esforco(wt, sm, c['duracao_s'])
+            if r:
+                c.update(r)
+                c['id'] = aid
+                out['usados'].append(c)
+    return out
+
+
+def _sobrepoe(a, b):
+    return a[0] <= b[1] and b[0] <= a[1]
+
+
+def _coerencia_com_testes(lim_cons, mod):
+    """O BP1/BP2 desta sessao contra as faixas dos testes Moxy x VST.
+
+    Mesmo formato que a pagina ja' desenha: veredicto, testes [{ok,
+    detalhe}], n_passou, n_testes, avisos, nota.
+    """
+    try:
+        import limiares_testes as _lt
+        ref = _lt.LIMIARES.get(mod)
+    except Exception:
+        ref = None
+    if not ref:
+        return {'ok': False,
+                'motivo': (f'sem faixas de referência dos testes Moxy × VST '
+                           f'para {mod or "esta modalidade"}')}
+    p1 = (lim_cons or {}).get('primeiro') or {}
+    p2 = (lim_cons or {}).get('segundo') or {}
+    testes = []
+
+    def _faixa(nome, r, ref_w, ref_fc):
+        if not r.get('ok'):
+            testes.append({'ok': False, 'detalhe': f'{nome}: sem estimativa nesta sessão'})
+            return
+        s_w = (r['de'], r['ate'])
+        ok = _sobrepoe(s_w, ref_w)
+        if ok:
+            txt = 'sobrepõe-se à faixa dos testes'
+        elif s_w[0] > ref_w[1]:
+            txt = f'{round(s_w[0] - ref_w[1])} W acima da faixa dos testes'
+        else:
+            txt = f'{round(ref_w[0] - s_w[1])} W abaixo da faixa dos testes'
+        testes.append({'ok': ok, 'detalhe': (
+            f'{nome}: {round(s_w[0])}–{round(s_w[1])} W nesta sessão, '
+            f'{ref_w[0]}–{ref_w[1]} W nos testes — {txt}')})
+        bpms = sorted(x['bpm'] for x in r.get('estimativas') or []
+                      if x.get('bpm') is not None)
+        if bpms:
+            m = bpms[len(bpms) // 2]
+            ok_fc = ref_fc[0] - 3 <= m <= ref_fc[1] + 3
+            testes.append({'ok': ok_fc, 'detalhe': (
+                f'{nome}: FC {m} bpm (mediana das estimativas), '
+                f'{ref_fc[0]}–{ref_fc[1]} bpm nos testes'
+                + ('' if ok_fc else ' — fora por mais de 3 bpm'))})
+
+    _faixa('BP1', p1, ref['bp1_w'], ref['bp1_fc'])
+    _faixa('BP2', p2, ref['bp2_w'], ref['bp2_fc'])
+    if p1.get('ok') and p2.get('ok'):
+        ordem = p1['de'] < p2['de']
+        testes.append({'ok': ordem, 'detalhe': (
+            'o BP1 fica abaixo do BP2' if ordem else
+            'o BP1 mais baixo fica acima do BP2 mais baixo: os métodos '
+            'trocaram os limiares')})
+    n_ok = sum(1 for t in testes if t['ok'])
+    avisos = [t['detalhe'] for t in testes if not t['ok']]
+    return {
+        'ok': True,
+        'veredicto': ('coerente com os testes' if not avisos else
+                      'parcialmente coerente' if n_ok else 'incoerente'),
+        'n_passou': n_ok, 'n_testes': len(testes),
+        'testes': testes, 'avisos': avisos,
+        'referencia': {'modalidade': mod, 'bp1_w': list(ref['bp1_w']),
+                       'bp2_w': list(ref['bp2_w']), 'bp1_fc': list(ref['bp1_fc']),
+                       'bp2_fc': list(ref['bp2_fc']),
+                       'testes': {'moxy': ref.get('moxy'), 'vst': ref.get('vst')}},
+        'nota': ('referência: as faixas de BP1 e BP2 dos testes Moxy × VST '
+                 '(limiares_testes.py), as mesmas das zonas da página da '
+                 'atividade'),
+    }
+
+
+# Variacao minima do THb entre degraus (% da media) para o HHb contar como
+# via independente do SmO2.
+HHB_THB_MIN_PCT = 3.0
 
 
 def _consenso_limiares(mlss, bp_mx, bp_livre, bp_taxa, perfil,
@@ -103,10 +260,14 @@ def _consenso_limiares(mlss, bp_mx, bp_livre, bp_taxa, perfil,
              (bp_livre.get('bp1_fc_origem') or {}).get('nota'))
     # o breakpoint do deoxy-Hb aproxima o FatMax, que fica no dominio
     # moderado -- entra no PRIMEIRO limiar
-    if (bp_hhb or {}).get('bp1_w') is not None:
+    # So' entra quando e' uma segunda via a serio: com o THb parado o HHb
+    # e' o SmO2 espelhado e repetia o mesmo breakpoint, contando-o duas vezes.
+    _hhb_conta = bool((bp_hhb or {}).get('ok')) and \
+        (bp_hhb or {}).get('independente') is not False
+    if _hhb_conta and bp_hhb.get('bp1_w') is not None:
         _add(p1, 'BP1 do deoxy-Hb (≈ FatMax)', bp_hhb['bp1_w'],
              'HHb calculado de SmO2 e THb', bp_hhb.get('bp1_bpm'))
-    if (bp_hhb or {}).get('bp2_w') is not None:
+    if _hhb_conta and bp_hhb.get('bp2_w') is not None:
         _add(p2, 'BP2 do deoxy-Hb', bp_hhb['bp2_w'],
              'HHb calculado de SmO2 e THb', bp_hhb.get('bp2_bpm'))
 
@@ -584,11 +745,22 @@ def registar(app):
                 return jsonify({'status': 'sem_dados',
                                 'mensagem': f'Modalidade "{modalidade}" não reconhecida.'}), 200
             ph = ','.join('?' * len(variantes))
+            # So' testes com a tag Moxy, como a lista de sessoes: antes
+            # pegava as ultimas 20 atividades da modalidade com dados e
+            # devolvia o limitador de um treino qualquer.
             linhas = _db._exec(
-                f"SELECT id FROM activities WHERE raw IS NOT NULL "
-                f"AND type IN ({ph}) ORDER BY date DESC LIMIT 20",
+                f"SELECT id, raw FROM activities WHERE raw IS NOT NULL "
+                f"AND type IN ({ph}) ORDER BY date DESC LIMIT 300",
                 variantes, fetch='all') or []
-            for (aid,) in linhas:
+            _com_tag = []
+            for aid, raw in linhas:
+                try:
+                    j = json.loads(raw) if isinstance(raw, str) else raw
+                except Exception:
+                    j = None
+                if _tem_tag_moxy(j):
+                    _com_tag.append(aid)
+            for aid in _com_tag[:20]:
                 try:
                     itp_resp = api_moxy_interpretacao(aid)
                     itp_data = (itp_resp[0].get_json() if isinstance(itp_resp, tuple)
@@ -1724,8 +1896,8 @@ def registar(app):
             # deoxy-Hb cai no FatMax, o que da' uma segunda via para o
             # PRIMEIRO limiar -- que e' onde temos menos medicoes.
             bp_hhb = {'ok': False, 'motivo': 'sem canal de HHb'}
-            _hhb = (d.get('canais') or {}).get('hhb_calc') or \
-                   (d.get('canais') or {}).get('HHb')
+            _cn = d.get('canais') or {}
+            _hhb = _cn.get('hhb') or _cn.get('hhb_calc')
             if _hhb:
                 _ons_h = []
                 for b in blocos:
@@ -1742,6 +1914,26 @@ def registar(app):
                         _ons_h, t, _hhb, _hr,
                         modalidade=mod, degraus_por_troco=1)
                     bp_hhb['canal'] = 'HHb (deoxy-hemoglobina)'
+                    # HHb = (1 - SmO2) x THb: se o THb quase nao varia
+                    # entre degraus, o HHb nao traz nada que o SmO2 nao
+                    # tenha e o breakpoint sai igual ao dele.
+                    _th = (d.get('canais') or {}).get('thb') or []
+                    _mth = []
+                    for b in _ons_h:
+                        vs = [_th[i] for i in range(min(len(t), len(_th)))
+                              if b['t0'] <= t[i] <= b['t1'] and _th[i] is not None]
+                        if vs:
+                            _mth.append(sum(vs) / len(vs))
+                    if len(_mth) >= 3 and sum(_mth) > 0:
+                        _amp = (max(_mth) - min(_mth)) / (sum(_mth) / len(_mth)) * 100
+                        bp_hhb['thb_variacao_pct'] = round(_amp, 1)
+                        bp_hhb['independente'] = _amp >= HHB_THB_MIN_PCT
+                        if not bp_hhb['independente']:
+                            bp_hhb['nota_independencia'] = (
+                                f'o THb variou só {_amp:.1f}% entre degraus: '
+                                'o HHb é o SmO2 espelhado e o breakpoint sai '
+                                'igual ao do SmO2. Não entra no consenso como '
+                                'segunda via')
                     bp_hhb['leitura_bp1'] = (
                         'Zurbuchen 2020: o breakpoint do deoxy-Hb cai no '
                         'FatMax, à mesma percentagem do VO2pico. Serve como '
@@ -1843,7 +2035,7 @@ def registar(app):
                 ce['de_um_total_de'] = len(ensaios)
             else:
                 ce = nbk.cer(ensaios, ate_exaustao=False)
-                _durs = sorted({round(t) for _d, t in ensaios})
+                _durs = nbk.duracoes_distintas([t for _d, t in ensaios])
                 ce['possivel_com_estes_blocos'] = len(_durs) >= 3
                 ce['duracoes_distintas'] = _durs
                 ce['como_activar'] = (
@@ -1864,26 +2056,13 @@ def registar(app):
             else:
                 hp = nbk.hipocapnia(blocos, t, canais)
 
-            # ── coerencia PARADA a pedido ────────────────────────────
-            # Estava a passar lt1_campos=None e lt2_campos=None, portanto
-            # os dois testes de concordancia com os campos NUNCA corriam
-            # com dados reais. Os avisos de "+86%" e "+20%" que apareceram
-            # numa demonstracao vinham de valores escritos a mao num teste
-            # meu, nao da base de dados. Fica desligada ate' a fonte estar
-            # ligada a serio -- melhor nenhum veredicto do que um veredicto
-            # sobre numeros inventados.
-            coer = {
-                'ok': False,
-                'motivo': ('verificação de coerência desligada: a comparação '
-                           'com os campos da Intervals.icu ainda não está '
-                           'ligada à fonte de dados'),
-                'o_que_falta': ('passar lt1_campos e lt2_campos a partir do '
-                                'limiares_externos_dados, em vez de None'),
-            }
-
             lim_cons = _consenso_limiares(
                 mlss, bp_mx, bp_mx_livre, bp_taxa, perfil, bp_hhb, lt1_reox,
                 blocos)
+            # Coerencia: antes comparava com campos da Intervals.icu que
+            # nunca foram ligados (estava desligada). Agora compara com as
+            # faixas dos testes Moxy x VST da modalidade.
+            coer = _coerencia_com_testes(lim_cons, mod)
 
             # ── reservas: W' em qualquer sessao, M' so' com SmO2 ──
             reservas = {}
@@ -2550,19 +2729,44 @@ def registar(app):
                     'watts_do_ultimo': ult.get('watts'),
                     'duracao_s': dur, 'delta_smo2_por_s': delta})
 
+            # Esforcos maximos da curva de potencia (os mesmos do CP-model):
+            # sao por tempo e ate' a exaustao, e dao as duracoes diferentes
+            # que os testes em escada nao dao.
+            try:
+                esf = _esforcos_maximos_com_smo2(
+                    modalidade, request.args.get('dias', type=int) or 365)
+            except Exception as e:
+                esf = {'usados': [], 'erro': f'{type(e).__name__}: {e}'}
+            for c in esf.get('usados') or []:
+                pontos.append((c['delta_smo2_por_s'], c['duracao_s']))
+                detalhe.append({
+                    'id': c['id'], 'data': c['data'],
+                    'origem': 'esforço máximo da curva de potência',
+                    'watts_do_ultimo': c.get('watts'),
+                    'pct_do_modelo_cp': c.get('pct_modelo'),
+                    'duracao_s': c['duracao_s'],
+                    'delta_smo2_por_s': c['delta_smo2_por_s']})
+            _resumo_esf = {k: esf.get(k) for k in
+                           ('cp_w', 'wp_j', 'candidatos', 'sem_smo2', 'erro',
+                            'motivo') if esf.get(k) is not None}
+            _resumo_esf['usados'] = len(esf.get('usados') or [])
+
             minimo = request.args.get('min_pontos', type=int) or 3
             if len(pontos) < minimo:
                 return jsonify({
                     'status': 'sem_dados', 'modalidade': modalidade,
                     'n_pontos': len(pontos), 'minimo': minimo,
                     'sessoes': detalhe,
-                    'motivo': (f'só {len(pontos)} sessões deram um último '
-                               f'degrau utilizável; são precisas {minimo}'),
+                    'esforcos_cp': _resumo_esf,
+                    'motivo': (f'só {len(pontos)} esforços até à exaustão com '
+                               f'SmO2 (últimos degraus dos testes e esforços '
+                               f'máximos da curva de potência); são precisos '
+                               f'{minimo}'),
                     'nota': ('cada sessão contribui com UM ponto — o último '
                              'degrau, que é o único que termina por '
                              'exaustão')}), 200
 
-            durs = sorted({round(d) for _x, d in pontos})
+            durs = nbk.duracoes_distintas([d for _x, d in pontos])
             res = nbk.cer(pontos, ate_exaustao=True)
             res.update({
                 'status': 'ok', 'modalidade': modalidade,
@@ -2573,10 +2777,13 @@ def registar(app):
                     f'só {len(durs)} duração(ões) distinta(s) ({durs} s). O '
                     'ajuste precisa de durações diferentes para ter '
                     'inclinação — com todas iguais o r² é enganador'),
+                'esforcos_cp': _resumo_esf,
                 'como_foi_feito': (
-                    'último degrau de cada sessão, que é o que termina por '
-                    'exaustão. Os degraus anteriores acabam pelo relógio e '
-                    'não servem'),
+                    'último degrau de cada teste Moxy, que é o que termina por '
+                    'exaustão, mais os esforços máximos da curva de potência '
+                    f'(≥ {round(CER_FRACAO_MODELO * 100)}% do que o CP e o W′ '
+                    'preveem para a duração) em sessões com SmO2. Os degraus '
+                    'anteriores acabam pelo relógio e não servem'),
             })
             return jsonify(res)
         except Exception as e:

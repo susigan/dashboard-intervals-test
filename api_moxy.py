@@ -109,11 +109,24 @@ def _esforcos_maximos_com_smo2(modalidade, dias=365):
     linhas = _db._exec(
         f"""SELECT date, secs, watts, activity_id FROM power_curves
              WHERE type IN ({','.join('?' * len(variantes))})
-               AND date >= ? AND secs IN ({','.join('?' * len(CER_DURACOES))})
+               AND date >= ?
              ORDER BY date DESC""",
-        tuple(variantes) + (limite,) + tuple(CER_DURACOES), fetch='all') or []
+        tuple(variantes) + (limite,), fetch='all') or []
+    # secs filtrado aqui e nao no SQL: no Postgres a coluna e' texto e
+    # "secs IN (120, ...)" falhava (text = smallint), como o api_cp ja' faz
+    try:
+        fora = set(_cp.excluidos(modalidade))
+    except Exception:
+        fora = set()
+    _durs = set(CER_DURACOES)
     cand = {}
     for data, secs, w, aid in linhas:
+        try:
+            secs = int(float(secs))
+        except (TypeError, ValueError):
+            continue
+        if secs not in _durs or str(aid) in fora:
+            continue
         if not w or not secs:
             continue
         prev = cp_w + wp_j / float(secs)
@@ -141,6 +154,66 @@ def _esforcos_maximos_com_smo2(modalidade, dias=365):
                 c['id'] = aid
                 out['usados'].append(c)
     return out
+
+
+def _linha_limiares(aid, lim, data, origem_bp, bps, rl, ip, versao):
+    """Linha de moxy_limiares: o consenso com as faixas e as metricas."""
+    bp1, bp1_bpm, bp2, bp2_bpm = bps
+    lc = lim.get('limiares_consenso') or {}
+    p1, p2 = lc.get('primeiro') or {}, lc.get('segundo') or {}
+    md = lim.get('mlss_dessaturacao') or {}
+    lr = lim.get('lt1_reoxigenacao') or {}
+    hb = lim.get('bp_hhb') or {}
+    ce = lim.get('cer') or {}
+    co = lim.get('coerencia') or {}
+    _md = md.get('mlss_entre') or [None, None]
+    ind = hb.get('independente')
+    return {
+        'activity_id': str(aid), 'versao_analise': versao,
+        'modalidade': lim.get('modalidade'), 'data': data,
+        'tipo_sessao': (lim.get('tipo_sessao') or {}).get('tipo'),
+        'origem_bp': origem_bp,
+        'bp1_w': bp1, 'bp1_de': p1.get('de'), 'bp1_ate': p1.get('ate'),
+        'bp1_bpm': bp1_bpm, 'bp1_n': p1.get('n'),
+        'bp1_dispersao_pct': p1.get('dispersao_pct'),
+        'bp2_w': bp2, 'bp2_de': p2.get('de'), 'bp2_ate': p2.get('ate'),
+        'bp2_bpm': bp2_bpm, 'bp2_n': p2.get('n'),
+        'bp2_dispersao_pct': p2.get('dispersao_pct'),
+        'mlss_w': md.get('mlss_estimado') if md.get('ok') else None,
+        'mlss_de': _md[0], 'mlss_ate': _md[1],
+        'lt1_reox_w': lr.get('lt1_estimado') if lr.get('ok') else None,
+        'hhb_bp1_w': hb.get('bp1_w'), 'hhb_bp2_w': hb.get('bp2_w'),
+        'hhb_independente': None if ind is None else int(bool(ind)),
+        'thb_variacao_pct': hb.get('thb_variacao_pct'),
+        'cer_pct_por_s': ce.get('cer_pct_por_s') if ce.get('ok') else None,
+        'cer_ok': int(bool(ce.get('ok') and ce.get('valido'))),
+        'coerencia': co.get('veredicto') if co.get('ok') else None,
+        'coerencia_n_passou': co.get('n_passou'),
+        'coerencia_n_testes': co.get('n_testes'),
+        'rede_limitador': rl.get('sistema'),
+        'us_limitador': (ip.get('us') or {}).get('limitador'),
+        'pc_limitador': (ip.get('pc') or {}).get('limitador'),
+        'fc_valida': int(bp1_bpm is not None or bp2_bpm is not None),
+        'avisos_json': json.dumps((lc.get('avisos') or []) + (co.get('avisos') or []),
+                                  ensure_ascii=False),
+        'gravado_em': datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
+    }
+
+
+def _bp_do_consenso(r):
+    """(watts, bpm) de um limiar do consenso: a mediana das estimativas.
+
+    None quando o consenso nao serve: sem estimativas, ou dispersao entre
+    metodos acima de 20% (o proprio consenso diz que ai nao ha' estimativa
+    utilizavel).
+    """
+    if not (r or {}).get('ok') or r.get('mediana') is None:
+        return None
+    if (r.get('dispersao_pct') or 0) > 20:
+        return None
+    bpms = sorted(x['bpm'] for x in (r.get('estimativas') or [])
+                  if x.get('bpm') is not None and not x.get('implausivel'))
+    return r['mediana'], (bpms[len(bpms) // 2] if bpms else None)
 
 
 def _sobrepoe(a, b):
@@ -2281,7 +2354,10 @@ def registar(app):
             return jsonify({'status': 'erro', 'mensagem': str(e),
                             'trace': traceback.format_exc()}), 500
 
-    VERSAO_ANALISE = '2026-08-30'
+    # 2026-12-29: canal HHb/DiffHb, CER, MLSS pelo bloco inteiro, coerencia
+    # com os testes e rede causal sem copias. "Gravar todas" re-grava as
+    # sessoes gravadas com a versao anterior.
+    VERSAO_ANALISE = '2026-12-29'
 
     @app.route('/api/moxy/analise/<path:activity_id>', methods=['GET'])
     def api_moxy_analise_ler(activity_id):
@@ -2379,6 +2455,25 @@ def registar(app):
                 origem2 = ('padrão de dessaturação' if ml.get('ok')
                            else 'quebra na taxa' if bt.get('ok') else None)
 
+            # O BP gravado e' o CONSENSO dos metodos (mediana), como na
+            # pagina. Antes gravava-se so' o script da Intervals.icu, e os
+            # tres conjuntos de outubro ficaram fora das faixas aprovadas.
+            # O metodo unico fica so' quando o consenso nao serve (dispersao
+            # > 20% ou BP1 acima do BP2).
+            _lc = lim.get('limiares_consenso') or {}
+            _c1 = _bp_do_consenso(_lc.get('primeiro'))
+            _c2 = _bp_do_consenso(_lc.get('segundo'))
+            _orig_u = list(dict.fromkeys(x for x in (origem1, origem2) if x))
+            origem_bp = ('método único: ' + ' / '.join(_orig_u)) if _orig_u else None
+            # mesma regra do aviso do consenso: a estimativa mais baixa do
+            # BP1 nao pode ficar acima da mais baixa do BP2
+            _ordem_ok = ((_lc.get('primeiro') or {}).get('de') or 0) <= \
+                ((_lc.get('segundo') or {}).get('de') or 0)
+            if _c1 and _c2 and _c1[0] < _c2[0] and _ordem_ok:
+                bp1, bp1_bpm = _c1
+                bp2, bp2_bpm = _c2
+                origem_bp = origem1 = origem2 = 'consenso dos métodos (mediana)'
+
             # limiares opticos das duas transicoes de Yogev
             lr = lim.get('lt1_reoxigenacao') or {}
             md = lim.get('mlss_dessaturacao') or {}
@@ -2435,15 +2530,40 @@ def registar(app):
                     canonical_conn = _own_cn
                 except Exception as _e_own:
                     print(f'[moxy_analyses][canonico] não abriu conexão: {_e_own}')
+            # Data e nome vem da base de actividades. Antes a data vinha so'
+            # da cache em memoria da lista de sessoes: depois de um
+            # reinicio do servidor, ou com "Gravar todas", gravava-se sem data.
+            _s_cache = MX_SESSOES_CACHE.get(aid, {})
+            _data_act, _nome_act = _s_cache.get('data'), _s_cache.get('nome')
+            if not _data_act:
+                try:
+                    import db as _db_dt
+                    _r_dt = _db_dt._exec(
+                        "SELECT date, name FROM activities WHERE id = ?",
+                        (aid,), fetch='one')
+                    if _r_dt:
+                        _data_act = str(_r_dt[0])[:10] if _r_dt[0] else None
+                        _nome_act = _nome_act or _r_dt[1]
+                except Exception:
+                    pass
+            # As series por segundo (smo2_derivadas) eram 93% do JSON e
+            # recalculam-se dos streams; com elas o JSON do VST do Bike
+            # passava os 400 000 caracteres e o corte deixava-o invalido.
+            lim_gravar = {k: v for k, v in lim.items() if k != 'smo2_derivadas'}
             if canonical_conn is not None:
                 try:
                     import drive_db_moxy_vst as _mvdb_an
+                    # a analise canonica so' se le juntando moxy_activities
+                    # (data e modalidade): registar a actividade aqui tambem
+                    _mvdb_an.upsert_activity(
+                        canonical_conn, aid, 'moxy', name=_nome_act,
+                        date=_data_act, sport=lim.get('modalidade'))
                     _json_canon = {
                         'rede_limitador': rl.get('sistema'),
                         'us_limitador': (ip.get('us') or {}).get('limitador'),
                         'pc_limitador': (ip.get('pc') or {}).get('limitador'),
                         'rede_controlo_pct': rl.get('controlo_pct') or {},
-                        'limiares': lim, 'i515': itp, 'rede': rd,
+                        'limiares': lim_gravar, 'i515': itp, 'rede': rd,
                     }
                     _ver_an, _nova_an = _mvdb_an.upsert_moxy_analysis(
                         canonical_conn, aid,
@@ -2455,6 +2575,11 @@ def registar(app):
                             '%Y-%m-%d %H:%M:%S'))
                     print(f'[moxy_analyses][canonico] {aid} v{_ver_an} '
                           f'{"nova" if _nova_an else "inalterada"}')
+                    _mvdb_an.upsert_moxy_limiares(
+                        canonical_conn, _linha_limiares(
+                            aid, lim, _data_act, origem_bp,
+                            (bp1, bp1_bpm, bp2, bp2_bpm), rl, ip,
+                            VERSAO_ANALISE))
                 except Exception as _e_can:
                     print(f'[moxy_analyses][canonico] ERRO {aid}: {_e_can}')
                     if canonical_out is not None:
@@ -2474,10 +2599,16 @@ def registar(app):
                         except Exception as _e_cm2:
                             print(f'[moxy_analyses][canonico] upload: {_e_cm2}')
 
-            s2 = MX_SESSOES_CACHE.get(aid, {})
             _vo2 = lim.get('vo2max_previsto') or {}
+            _json_leg = json.dumps({'limiares': lim_gravar, 'i515': itp,
+                                    'rede': rd}, ensure_ascii=False)
+            if len(_json_leg) > 400000:
+                # nunca cortar a meio: JSON cortado nao se le
+                _json_leg = json.dumps({'limiares': lim_gravar, 'i515': itp,
+                                        'rede': {'limitador': rl}},
+                                       ensure_ascii=False)
             linha = (
-                aid, lim.get('modalidade'), s2.get('data'),
+                aid, lim.get('modalidade'), _data_act,
                 pf.get('perfil'), bp1, bp1_bpm,
                 bp2, bp2_bpm,
                 origem2,
@@ -2495,8 +2626,7 @@ def registar(app):
                 json.dumps(rl.get('controlo_pct') or {}, ensure_ascii=False),
                 ((lim.get('hipocapnia') or {}).get('z_maximo')),
                 None, None, VERSAO_ANALISE,
-                json.dumps({'limiares': lim, 'i515': itp, 'rede': rd},
-                           ensure_ascii=False)[:400000],
+                _json_leg,
                 datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
                 (_vo2.get('vo2max_estimado') if _vo2.get('ok') else None),
                 (1 if _vo2.get('plausivel') else
@@ -2600,6 +2730,26 @@ def registar(app):
             return jsonify({'status': 'erro', 'mensagem': str(e),
                             'trace': traceback.format_exc()}), 500
 
+    @app.route('/api/moxy/limiares_gravados')
+    def api_moxy_limiares_gravados():
+        """Limiares gravados (consenso com faixas), por data e modalidade.
+
+        ?modalidade=Bike   ?todas_versoes=1   So' le.
+        """
+        try:
+            import drive_db_moxy_vst as _mvdb_lg
+            cn = _mvdb_lg.get_moxy_vst_conn()
+            try:
+                linhas = _mvdb_lg.listar_moxy_limiares(
+                    cn, request.args.get('modalidade'),
+                    todas_versoes=request.args.get('todas_versoes') == '1')
+            finally:
+                cn.close()
+            return jsonify({'status': 'ok', 'n': len(linhas),
+                            'limiares': linhas})
+        except Exception as e:
+            return jsonify({'status': 'erro', 'mensagem': str(e)}), 500
+
     @app.route('/api/moxy/analises')
     def api_moxy_analises():
         """Análises gravadas.  ?modalidade=Row"""
@@ -2695,8 +2845,17 @@ def registar(app):
                                 'mensagem': ses.get('mensagem')}), 200
 
             pontos, detalhe = [], []
+            # Mesma janela que os esforcos do CP-model: misturar um teste de
+            # 2023 com um de 2026 junta duas fisiologias diferentes.
+            _dias_cer = request.args.get('dias', type=int) or 365
+            _limite_cer = (datetime.now() - timedelta(days=_dias_cer)
+                           ).strftime('%Y-%m-%d')
             for s2 in (ses.get('sessoes') or [])[:12]:
                 aid = str(s2.get('id'))
+                if str(s2.get('data') or '') < _limite_cer:
+                    detalhe.append({'id': aid, 'data': s2.get('data'),
+                                    'motivo': f'fora da janela de {_dias_cer} dias'})
+                    continue
                 try:
                     r = api_moxy_limiares(aid)
                     d = (r[0].get_json() if isinstance(r, tuple)
@@ -2722,6 +2881,16 @@ def registar(app):
                 if delta is None or not dur:
                     detalhe.append({'id': aid, 'data': s2.get('data'),
                                     'motivo': 'último bloco sem taxa de SmO2'})
+                    continue
+                # So' o ultimo degrau de um teste em escada acaba na
+                # exaustao, e o CER usa esforcos de 2 a 20 min. Um bloco de
+                # 40 s de um intervalado entrava como ponto.
+                if 'escada' not in str(tipo or '') or dur < min(CER_DURACOES):
+                    detalhe.append({'id': aid, 'data': s2.get('data'),
+                                    'tipo_sessao': tipo, 'duracao_s': dur,
+                                    'motivo': ('não é um teste em escada até à '
+                                               'exaustão, ou o último bloco tem '
+                                               f'menos de {min(CER_DURACOES)} s')})
                     continue
                 pontos.append((delta, dur))
                 detalhe.append({

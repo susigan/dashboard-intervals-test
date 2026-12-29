@@ -184,6 +184,54 @@ _TABELAS = [
         analyzed_at         TEXT,
         PRIMARY KEY (activity_id, version)
     )""",
+
+    # ──────────────────────────────────────────────────────────────
+    # Limiares gravados: o CONSENSO de cada analise, com as faixas, por
+    # data e modalidade. Uma linha por actividade e versao do metodo, para
+    # nao se comparar um valor de hoje com um de um metodo antigo.
+    # ──────────────────────────────────────────────────────────────
+    """CREATE TABLE IF NOT EXISTS moxy_limiares (
+        activity_id         TEXT    NOT NULL,
+        versao_analise      TEXT    NOT NULL,
+        modalidade          TEXT,
+        data                TEXT,
+        tipo_sessao         TEXT,
+        origem_bp           TEXT,
+        bp1_w               REAL,
+        bp1_de              REAL,
+        bp1_ate             REAL,
+        bp1_bpm             REAL,
+        bp1_n               INTEGER,
+        bp1_dispersao_pct   REAL,
+        bp2_w               REAL,
+        bp2_de              REAL,
+        bp2_ate             REAL,
+        bp2_bpm             REAL,
+        bp2_n               INTEGER,
+        bp2_dispersao_pct   REAL,
+        mlss_w              REAL,
+        mlss_de             REAL,
+        mlss_ate            REAL,
+        lt1_reox_w          REAL,
+        hhb_bp1_w           REAL,
+        hhb_bp2_w           REAL,
+        hhb_independente    INTEGER,
+        thb_variacao_pct    REAL,
+        cer_pct_por_s       REAL,
+        cer_ok              INTEGER,
+        coerencia           TEXT,
+        coerencia_n_passou  INTEGER,
+        coerencia_n_testes  INTEGER,
+        rede_limitador      TEXT,
+        us_limitador        TEXT,
+        pc_limitador        TEXT,
+        fc_valida           INTEGER,
+        avisos_json         TEXT,
+        gravado_em          TEXT,
+        PRIMARY KEY (activity_id, versao_analise)
+    )""",
+    """CREATE INDEX IF NOT EXISTS ix_moxy_limiares_mod_data
+    ON moxy_limiares (modalidade, data)""",
 ]
 
 # Colunas a adicionar em tabelas existentes (migrações não destrutivas)

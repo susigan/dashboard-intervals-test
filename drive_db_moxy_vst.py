@@ -700,6 +700,53 @@ def upsert_moxy_analysis(conn, activity_id, bp1_w=None, bp1_bpm=None,
     return next_version, True
 
 
+MOXY_LIMIARES_COLS = (
+    'activity_id', 'versao_analise', 'modalidade', 'data', 'tipo_sessao',
+    'origem_bp',
+    'bp1_w', 'bp1_de', 'bp1_ate', 'bp1_bpm', 'bp1_n', 'bp1_dispersao_pct',
+    'bp2_w', 'bp2_de', 'bp2_ate', 'bp2_bpm', 'bp2_n', 'bp2_dispersao_pct',
+    'mlss_w', 'mlss_de', 'mlss_ate', 'lt1_reox_w',
+    'hhb_bp1_w', 'hhb_bp2_w', 'hhb_independente', 'thb_variacao_pct',
+    'cer_pct_por_s', 'cer_ok',
+    'coerencia', 'coerencia_n_passou', 'coerencia_n_testes',
+    'rede_limitador', 'us_limitador', 'pc_limitador', 'fc_valida',
+    'avisos_json', 'gravado_em')
+
+
+def upsert_moxy_limiares(conn, linha):
+    """Grava os limiares de uma analise (dict com MOXY_LIMIARES_COLS).
+
+    Uma linha por (activity_id, versao_analise): gravar de novo com a mesma
+    versao substitui; com versao nova acrescenta, e o historico fica.
+    """
+    cols = MOXY_LIMIARES_COLS
+    vals = [linha.get(c) for c in cols]
+    if not vals[0] or not vals[1]:
+        raise ValueError('moxy_limiares: activity_id e versao_analise obrigatorios')
+    upd = ', '.join(f'{c} = excluded.{c}' for c in cols[2:])
+    conn.execute(
+        f"INSERT INTO moxy_limiares ({', '.join(cols)}) "
+        f"VALUES ({', '.join('?' * len(cols))}) "
+        f"ON CONFLICT(activity_id, versao_analise) DO UPDATE SET {upd}",
+        vals)
+
+
+def listar_moxy_limiares(conn, modalidade=None, todas_versoes=False):
+    """Limiares gravados, do mais recente para o mais antigo. So' le."""
+    cond, args = [], []
+    if modalidade:
+        cond.append('modalidade = ?')
+        args.append(modalidade)
+    if not todas_versoes:
+        cond.append("versao_analise = (SELECT MAX(m2.versao_analise) "
+                    "FROM moxy_limiares m2 WHERE m2.activity_id = moxy_limiares.activity_id)")
+    w = ('WHERE ' + ' AND '.join(cond)) if cond else ''
+    cur = conn.execute(
+        f"SELECT {', '.join(MOXY_LIMIARES_COLS)} FROM moxy_limiares {w} "
+        "ORDER BY data DESC, activity_id", args)
+    return [dict(zip(MOXY_LIMIARES_COLS, r)) for r in cur.fetchall()]
+
+
 def get_resultado_atual(conn, moxy_activity_id, vst_activity_id):
     """Devolve o resultado mais recente (maior version) para um conjunto.
     Retorna dict ou None.

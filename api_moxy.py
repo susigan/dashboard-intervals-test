@@ -112,28 +112,26 @@ def _esforcos_maximos_com_smo2(modalidade, dias=365):
                AND date >= ?
              ORDER BY date DESC""",
         tuple(variantes) + (limite,), fetch='all') or []
-    # secs filtrado aqui e nao no SQL: no Postgres a coluna e' texto e
-    # "secs IN (120, ...)" falhava (text = smallint), como o api_cp ja' faz
+    # Cada linha da power_curves e' UMA actividade, com secs e watts em
+    # listas JSON (texto no Postgres). Le-se a potencia de cada duracao com
+    # o mesmo _potencia_em do CP-model.
     try:
         fora = set(_cp.excluidos(modalidade))
     except Exception:
         fora = set()
-    _durs = set(CER_DURACOES)
     cand = {}
-    for data, secs, w, aid in linhas:
-        try:
-            secs = int(float(secs))
-        except (TypeError, ValueError):
+    for data, secs, watts, aid in linhas:
+        if str(aid) in fora:
             continue
-        if secs not in _durs or str(aid) in fora:
-            continue
-        if not w or not secs:
-            continue
-        prev = cp_w + wp_j / float(secs)
-        if float(w) >= CER_FRACAO_MODELO * prev:
-            cand.setdefault(str(aid), []).append(
-                {'data': str(data)[:10], 'duracao_s': int(secs),
-                 'watts_mmp': float(w), 'pct_modelo': round(float(w) / prev * 100)})
+        for t in CER_DURACOES:
+            w = _cp._potencia_em(secs, watts, t)
+            if not w:
+                continue
+            prev = cp_w + wp_j / float(t)
+            if w >= CER_FRACAO_MODELO * prev:
+                cand.setdefault(str(aid), []).append(
+                    {'data': str(data)[:10], 'duracao_s': int(t),
+                     'watts_mmp': float(w), 'pct_modelo': round(w / prev * 100)})
     out['candidatos'] = sum(len(v) for v in cand.values())
     for aid in list(cand)[:CER_MAX_SESSOES]:
         streams, _meta = _db.get_streams(aid)

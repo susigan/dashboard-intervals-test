@@ -588,6 +588,8 @@ def insert_resultado(conn, conjunto_id, resultado_json=None,
     """Insere uma NOVA versão do resultado — nunca sobrescreve versões anteriores.
 
     O número de versão é calculado automaticamente como MAX(version)+1.
+    Se os valores forem iguais aos da última versão (o run_id não conta),
+    não insere nada e devolve o número da última versão.
     Regra anti-destruição: campo None nesta versão herda o valor da versão
     anterior. Versões antigas nunca são alteradas.
     """
@@ -620,6 +622,27 @@ def insert_resultado(conn, conjunto_id, resultado_json=None,
         for _k, _v in zip(list(campos), prev):
             if campos[_k] is None:
                 campos[_k] = _v
+
+    # Salvar de novo o MESMO resultado não cria versão nova. O run_id muda a
+    # cada Salvar e não conta: só os valores calculados decidem.
+    if prev is not None:
+        def _sem_run(v):
+            try:
+                d = json.loads(v) if isinstance(v, str) else v
+            except Exception:
+                return v
+            if isinstance(d, dict):
+                d = {k: x for k, x in d.items() if k != 'run_id'}
+            # o banco devolve 240.0 para o 240 gravado (coluna REAL)
+            if isinstance(d, (int, float)) and not isinstance(d, bool):
+                d = float(d)
+            return json.dumps(d, ensure_ascii=False, sort_keys=True, default=str)
+        ant = dict(zip(list(campos), prev))
+        if all(_sem_run(campos[k]) == _sem_run(ant[k]) for k in campos):
+            ultima = conn.execute(
+                "SELECT MAX(version) FROM vst_results WHERE vst_conjunto_id=?",
+                (conjunto_id,)).fetchone()
+            return ultima[0]
 
     # Calcular próxima versão
     row = conn.execute(

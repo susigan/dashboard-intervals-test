@@ -6,6 +6,7 @@ inválidos e outliers, filtrar, e opcionalmente normalizar.
 """
 
 from tabs.base import page
+from tabs.tab_moxy_painel import PAINEL_CSS, PAINEL_SUBTABS, PAINEL_JS
 
 SLUG = 'moxy'
 
@@ -14,28 +15,9 @@ BODY = """
 
   <h1>Moxy</h1>
 
-  <div style="display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap;">
-    <button id="mxSubBtnPrincipal" onclick="mxMudarSubTab('principal')"
-      style="background:#1c2331;border:1px solid #5DADE2;color:#5DADE2;
-      padding:6px 14px;border-radius:6px;cursor:pointer;font-size:13px">
-      Principal</button>
-    <button id="mxSubBtnLimiares" onclick="mxMudarSubTab('limiares')"
-      style="background:#161b22;border:1px solid #30363d;color:#8b949e;
-      padding:6px 14px;border-radius:6px;cursor:pointer;font-size:13px">
-      Limiares</button>
-    <button id="mxSubBtnIntervencoes" onclick="mxMudarSubTab('intervencoes')"
-      style="background:#161b22;border:1px solid #30363d;color:#8b949e;
-      padding:6px 14px;border-radius:6px;cursor:pointer;font-size:13px">
-      Intervenções</button>
-    <button id="mxSubBtnRede" onclick="mxMudarSubTab('rede')"
-      style="background:#161b22;border:1px solid #30363d;color:#8b949e;
-      padding:6px 14px;border-radius:6px;cursor:pointer;font-size:13px">
-      Rede causal</button>
-    <button id="mxSubBtnVerificacao" onclick="mxMudarSubTab('verificacao')"
-      style="background:#161b22;border:1px solid #30363d;color:#8b949e;
-      padding:6px 14px;border-radius:6px;cursor:pointer;font-size:13px">
-      Verificação</button>
-  </div>
+  <style>"""+PAINEL_CSS+"""</style>
+"""+PAINEL_SUBTABS+"""
+  <div id="mxCtlSessao" style="display:none">
 
   <div class="controls">
     <label class="sel">Modalidade
@@ -82,6 +64,8 @@ BODY = """
       </select>
     </label>
   </div>
+
+  </div><!-- /mxCtlSessao -->
 
   <div id="mxSubPrincipalA">
   <div class="chartbox" style="position:relative;">
@@ -806,32 +790,32 @@ let MX_CORTE = null;   // [inicio_s, fim_s]
 // blocos de Limiares/Intervencoes/Rede tem id's proprios -- escondem-se
 // por omissao; a Principal e' so' "o que sobra visivel" quando os
 // outros tres estao escondidos.
+// Sub-abas: o resumo novo (tab_moxy_painel) em cima; as análises
+// detalhadas que já existiam por baixo, na sub-aba a que pertencem.
 const MX_SUBTAB_IDS = {
- principal: ['mxSubPrincipalA', 'mxSubPrincipalB'],
- limiares: ['mxLimiaresBloco', 'mxSub515A'],
- intervencoes: ['mxSubIntervencoesA'],
- rede: ['mxSubRedeA'],
+ limiares: [],
+ sessao: ['mxCtlSessao', 'mxSubPrincipalA', 'mxSubPrincipalB',
+          'mxLimiaresBloco', 'mxSub515A'],
+ comparar: [],
  verificacao: ['mxSubVerificacao'],
+ perfil: ['mxSubRedeA', 'mxSubIntervencoesA'],
+ dfa: [],
 };
+const MX_TODOS_IDS = [...new Set(Object.values(MX_SUBTAB_IDS).flat())];
 function mxMudarSubTab(nome){
- Object.keys(MX_SUBTAB_IDS).forEach(function(k){
-  MX_SUBTAB_IDS[k].forEach(function(id){
-   const el=document.getElementById(id);
-   if(el) el.style.display = (k===nome) ? '' : 'none';
-  });
+ const vis=MX_SUBTAB_IDS[nome]||[];
+ MX_TODOS_IDS.forEach(function(id){
+  const el=document.getElementById(id);
+  if(el) el.style.display = vis.indexOf(id)>=0 ? '' : 'none';
  });
- const btns={principal:'mxSubBtnPrincipal', limiares:'mxSubBtnLimiares',
-            intervencoes:'mxSubBtnIntervencoes', rede:'mxSubBtnRede',
-            verificacao:'mxSubBtnVerificacao'};
- Object.keys(btns).forEach(function(k){
-  const b=document.getElementById(btns[k]);
-  if(!b) return;
-  if(k===nome){
-   b.style.background='#1c2331'; b.style.borderColor='#5DADE2'; b.style.color='#5DADE2';
-  } else {
-   b.style.background='#161b22'; b.style.borderColor='#30363d'; b.style.color='#8b949e';
-  }
- });
+ pnMostrar(nome);
+ // só as sub-abas com conteúdo antigo precisam de o redesenhar
+ ({sessao: ['principal', 'limiares'], verificacao: ['verificacao'],
+   perfil: ['rede', 'intervencoes']}[nome] || []).forEach(_mxMudarSubTabAntiga);
+}
+// O que cada sub-aba antiga fazia ao ser aberta (redesenhar canvas, ler do
+// banco, carregar a lista da VST). Continua igual, só mudou quem a chama.
+function _mxMudarSubTabAntiga(nome){
  // Redesenhar DEPOIS de o display:none ter sido tirado -- os canvas
  // so' teem largura real com o contentor ja visivel. Sem isto, o
  // grafico ficava em branco ate' o utilizador clicar "actualizar
@@ -889,13 +873,14 @@ function mxMudarSubTab(nome){
 
 let MX_VST_LISTA_CARREGADA = false;
 
-const MX_CORES = {smo2:'#F85149', thb:'#58A6FF', o2hb:'#3FB950',
-                  hhb:'#A371F7', watts:'#6e7681', heartrate:'#E3B341',
-                  respiration:'#79C0FF', dfa_a1:'#D2A8FF',
-                  cadence:'#F0883E', velocity_smooth:'#3FB950',
-                  torque:'#8b949e',
-                  wprime:'#E3B341', mprime:'#F85149',
-                  hhb_calc:'#A371F7'};
+// Paleta validada (CVD e contraste no fundo escuro): uma cor por canal,
+// sem repetições. Potência, binário e velocidade são contexto: cinzentos.
+const MX_CORES = {smo2:'#338ced', heartrate:'#e76624', thb:'#00a888',
+                  respiration:'#d28e05', hhb:'#e24d8b', o2hb:'#0aac23',
+                  dfa_a1:'#9887ef', cadence:'#eb6263',
+                  watts:'#6e7681', torque:'#8b949e', velocity_smooth:'#a9a69e',
+                  wprime:'#c9c4b8', mprime:'#ece6da',
+                  hhb_calc:'#e24d8b'};
 // Escalas muito diferentes no mesmo grafico ficariam ilegiveis: o SmO2 anda
 // nos 60, a potencia nos 250 e o DFA-a1 abaixo de 2. Cada canal e' normalizado
 // ao seu proprio intervalo para o desenho, e o hover mostra sempre o valor
@@ -2956,6 +2941,25 @@ function mxVstSincronizar(){
   method:'POST', headers:{'Content-Type':'application/json'},
   body: JSON.stringify({vst_activity_id:vstId, moxy_activity_id:moxyId})
  }).then(r=>r.json()).then(function(d){
+  if(d.status==='vinculo_existente'){
+   if(!confirm('Esta VST já está ligada a outra sessão Moxy ('+d.moxy_activity_id_atual+'). Trocar o par? O resultado salvo do par antigo deixa de aparecer; as versões antigas ficam no histórico.')){
+    if(box) box.innerHTML='<p class="sub">par mantido</p>';
+    return;
+   }
+   return fetch('/api/moxy/vst/conjunto', {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({vst_activity_id:vstId, moxy_activity_id:moxyId, forcar_vinculo:true})
+   }).then(r=>r.json()).then(function(d2){
+    if(d2.status!=='ok'&&d2.status!=='gravado_sem_upload'){
+     if(box) box.innerHTML='<p class="sub">erro: '+(d2.mensagem||'desconhecido')+'</p>';
+     return;
+    }
+    for(const k in MX_VST_VERIF_CACHE) delete MX_VST_VERIF_CACHE[k];
+    if(typeof pnInvalidarVst==='function') pnInvalidarVst(vstId);
+    mxVstCarregarComparacao(vstId);
+    if(typeof mxVstCarregarConjuntosSalvos==='function') mxVstCarregarConjuntosSalvos();
+   });
+  }
   if(d.status!=='ok'&&d.status!=='gravado_sem_upload'){
    if(box) box.innerHTML='<p class="sub">erro: '+(d.mensagem||'desconhecido')+'</p>';
    return;
@@ -8270,10 +8274,9 @@ function mxAlternarSessao(id, on){
  mxCarregar();
 }
 
-// ── Orquestradora automática — cálculo completo + persistência ─────────────
-// Chamada por mxCarregar() ao seleccionar 1 sessão.
-// Garante que limiares, 5-1-5/interpretação e rede causal são calculados
-// em paralelo e que a persistência só acontece depois de TODOS terminarem.
+// ── Orquestradora — cálculo completo, sem gravar ──────────────────────────
+// Chamada por mxCarregar() ao seleccionar 1 sessão. Calcula limiares,
+// 5-1-5/interpretação e rede causal em paralelo; não grava.
 function mxCalcularTudo(id){
  const elStatus = document.getElementById('mxLimEstado');
  if(elStatus) elStatus.textContent = 'a calcular analise completa...';
@@ -8289,19 +8292,9 @@ function mxCalcularTudo(id){
   if(MX_ULT_LIMIARES_D) mxRenderLimiares(MX_ULT_LIMIARES_D, id);
   if(MX_ULT_515_D) mxRender515(MX_ULT_515_D);
   if(MX_ULT_REDE_D) mxRenderRede(MX_ULT_REDE_D);
-  // Persistir somente apos todos calcularem
-  if(elStatus) elStatus.textContent = 'a gravar analise...';
-  return fetch('/api/moxy/analise/'+id+mxQueryCorte(id), {method:'POST'})
-   .then(function(r){ return r.json(); })
-   .then(function(resp){
-    if(elStatus){
-     if(resp.status && (resp.status==='ok'||resp.status==='gravado_sem_upload'))
-      elStatus.textContent = '✓ analise gravada' + (resp.versao?' · v'+resp.versao:'');
-     else
-      elStatus.textContent = 'erro ao gravar: '+(resp.mensagem||resp.status||'desconhecido');
-    }
-   })
-   .catch(function(e){ if(elStatus) elStatus.textContent = 'erro ao gravar: '+e.message; });
+  // Abrir uma sessão só calcula. Gravar é o botão «Gravar análise» (ou
+  // «Gravar todas»): nada é gravado sem uma acção explícita.
+  if(elStatus) elStatus.textContent = 'calculado agora · ainda não gravado — usa «Gravar análise» para guardar';
  }).catch(function(e){
   if(elStatus) elStatus.textContent = 'erro no calculo: '+e.message;
  });
@@ -9309,7 +9302,7 @@ mxLigarHoverZonas();
 mxLigarHoverVstTemporal();
 mxLigarHoverVstFisiologico();
 mxLigarHoverRedeGrafo();
-mxMudarSubTab('principal');
+mxMudarSubTab('limiares');
 mxSessoes();
 // ── Salvar verificação (ÚNICO caminho de gravação final) ─────────────────
 // Chama /api/moxy/vst/comparar/<vid>?persistir=1: o servidor calcula em
@@ -9340,6 +9333,9 @@ function mxVstSalvar(){
      ? '✓ Verificação salva com sucesso'
      : '⚠ Salvo no banco canónico, mas o legado NÃO foi gravado ou enviado ('+(d.erro_legado||'sem detalhe')+'). A análise integrada pode ficar indisponível até nova comparação.';
     _mxVstRenderComparacao(d, vstId);
+    // o resultado mudou: a verificação em cache e o painel têm de reler
+    for(const k in MX_VST_VERIF_CACHE) delete MX_VST_VERIF_CACHE[k];
+    if(typeof pnInvalidarVst==='function'){ pnInvalidarVst(vstId); pnCarregarPares().then(pnAgendar); }
     if(typeof mxVstCarregarConjuntosSalvos==='function') mxVstCarregarConjuntosSalvos();
    } else {
     st.style.color='#f78166';
@@ -9368,4 +9364,4 @@ window.addEventListener('resize', function(){
 
 def render():
     # a página não tem marcas de template: não é preciso passar pelo Jinja
-    return page('Moxy', SLUG, BODY, JS)
+    return page('Moxy', SLUG, BODY, PAINEL_JS + JS)

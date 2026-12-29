@@ -969,6 +969,18 @@ function mxChip(a){
  const txt=a.estado==='dentro'?'dentro':((a.diferenca>0?'+':'')+a.diferenca);
  return '<span style="color:'+cor+';font-weight:600;">'+txt+'</span>';
 }
+// cores partilhadas: limitador por sistema e marcas BP1/BP2
+const MX_COR_SISTEMA={periferico:'#F85149',cardiaco:'#58A6FF',respiratorio:'#3FB950',autonomico:'#A371F7'};
+function corBP(bp){ return bp==='BP1'?'#5DADE2':(bp==='BP2'?'#F0883E':'#8b949e'); }
+// /api/moxy/intervencoes depende só da query: a síntese e os planos pedem a
+// mesma várias vezes por cálculo, por isso guarda-se a resposta na página.
+const MX_INTERV_CACHE=new Map();
+function mxIntervencoesJson(qs){
+ if(!MX_INTERV_CACHE.has(qs))
+  MX_INTERV_CACHE.set(qs, fetch('/api/moxy/intervencoes'+qs).then(r=>r.json())
+   .catch(function(e){ MX_INTERV_CACHE.delete(qs); throw e; }));
+ return MX_INTERV_CACHE.get(qs).then(d=>structuredClone(d));
+}
 function mxN(v,c){return v==null?'—':(c==null?Math.round(v):Number(v).toFixed(c));}
 function mxTabelaMetodosHtml(d){
  const mb=d.metodos_blocos||{};
@@ -1058,43 +1070,6 @@ function mxCerVarios(mod){
  }).catch(function(e){el.textContent='erro: '+e;});
 }
 
-function mxTabelaDegraus(){
- const box=document.getElementById('mxDiag');
- if(!MXC||!box) return;
- const pares=MXC.degraus_emparelhados||[];
- if(!pares.length) return;
- const canal=(MX.canais_nirs||[]).find(k=>k.indexOf('smo2')===0)
-   ? 'smo2' : (MX.canais_nirs[0]||'').split('_')[0];
- let h='<h3 style="font-size:13px;color:#8b949e;margin:12px 0 4px 0;">'
-  +'Degraus emparelhados por potência</h3>'
-  +'<table style="border-collapse:collapse;font-size:11px;">'
-  +'<tr style="color:#8b949e;text-align:left;"><th style="padding-right:14px;">Watts</th>'
-  + MXC.sessoes.map(function(s){
-     return '<th style="padding-right:14px;">#'+s.indice+' '+canal+'</th>'; }).join('')
-  +'<th>Δ</th></tr>';
- pares.forEach(function(p){
-  const vs=MXC.sessoes.map(function(s){
-   const d=p.por_sessao[String(s.indice-1)];
-   return d ? d[canal] : null; });
-  const validos=vs.filter(v=>v!=null);
-  const delta=validos.length>1
-   ? Math.round((validos[validos.length-1]-validos[0])*10)/10 : null;
-  h+='<tr><td style="padding-right:14px;">'+p.watts_centro+' W'
-   +(p.watts_min!==p.watts_max
-     ? ' <span style="color:#6e7681;">('+p.watts_min+'–'+p.watts_max+')</span>'
-     : '')+'</td>'
-   + vs.map(function(v){ return '<td style="padding-right:14px;">'
-       +(v!=null?v:'—')+'</td>'; }).join('')
-   +'<td style="color:'+(delta==null?'#8b949e':delta>0?'#3FB950':'#F85149')+';">'
-   +(delta==null?'—':(delta>0?'+':'')+delta)+'</td></tr>';
- });
- h+='</table><p style="color:#8b949e;font-size:11px;">Média de cada degrau, '
-  +'descartando os primeiros 30 s: o SmO2 leva tempo a responder a uma '
-  +'mudança de carga, e incluir a transição mistura o degrau novo com o '
-  +'anterior. Δ = última sessão menos a primeira.</p>';
- box.innerHTML = h + box.innerHTML;
-}
-
 // MX_SEL: ids escolhidos. MX_DADOS: {id: resposta}. MX_OFF: desvio manual
 // em segundos por id. Com uma sessao so', tudo funciona como antes.
 let MX_SEL = [], MX_DADOS = {}, MX_OFF = {}, MX_ALINHA_AVISO = {};
@@ -1167,9 +1142,7 @@ function mxCardRede(d){
   return '<p style="color:#F0883E;font-size:11px;">rede: '
    +((d&&(d.motivo||d.mensagem))||'sem dados')+'</p>'; }
  const L=d.limitador||{};
- const cores={periferico:'#F85149',cardiaco:'#58A6FF',
-              respiratorio:'#3FB950',autonomico:'#A371F7'};
- const cor=cores[L.sistema]||'#8b949e';
+ const cor=MX_COR_SISTEMA[L.sistema]||'#8b949e';
  const cp=L.controlo_pct||{};
  const ks=Object.keys(cp).sort(function(a,b){ return cp[b]-cp[a]; });
  return '<div style="border-left:3px solid '+cor+';padding:5px 9px;'
@@ -1592,9 +1565,8 @@ let MX_ULT_LIMIARES_D = null;
 let MX_ULT_PLANO = null, MX_ULT_RPE_D = null, MX_ULT_ZONAS_D = null;
 // RPE dos blocos da última sessão aberta (teste e VST). Lidos antes de
 // existir RPE carregado: sem declaração davam ReferenceError.
-let MX_RPE_ULTIMOS = null, MX_VST_RPE_ULTIMOS = null;
+let MX_RPE_ULTIMOS = null;
 let MX_ULT_ORIGEM_BP = {bp1:'métodos existentes', bp2:'métodos existentes'};
-let MX_RESERVAS = null;  // W′ e M′ balance ao longo da sessão
 // resultados dos três métodos, para a síntese os poder cruzar
 let MX_ULT_REDE=null, MX_ULT_REDE_D=null, MX_ULT_US=null, MX_ULT_PC=null,
     MX_ULT_PERFIL=null, MX_ULT_HIPO=false, MX_ULT_515_D=null;
@@ -1933,12 +1905,7 @@ function mxDesenharDmax(d){
 // por cor (verde/amarelo/vermelho), com o RPE observado em cada uma.
 function mxCarregarPlanoZonas(d, id, valores){
  const rl=d.rede_limitador||{};
- // A rede causal fala em periferico/cardiaco/respiratorio/autonomico
- // (SISTEMAS, rede_causal.py); o PLANO_ZONAS fala em
- // entrega/utilizacao/respiratorio (intervencoes.py). Sem esta ponte,
- // "cardiaco" nunca batia com nenhuma chave do plano -- era por isso
- // que nada aparecia: o pedido saia, o backend respondia "sem plano
- // para 'cardiaco'", e a mensagem ficava escondida.
+ // sistema da rede causal (rede_causal.py) -> chave do plano (intervencoes.py)
  const MAPA_SISTEMA_PLANO = {
   cardiaco: 'entrega', periferico: 'utilizacao', respiratorio: 'respiratorio',
  };
@@ -1964,8 +1931,8 @@ function mxCarregarPlanoZonas(d, id, valores){
           'bp1_w='+vOp.bp1_w, 'bp2_w='+vOp.bp2_w];
   if(vOp.bp1_bpm!=null) q.push('bp1_bpm='+vOp.bp1_bpm);
   if(vOp.bp2_bpm!=null) q.push('bp2_bpm='+vOp.bp2_bpm);
-  fetch('/api/moxy/intervencoes?'+q.join('&'))
-  .then(r=>r.json()).then(function(plano){
+  mxIntervencoesJson('?'+q.join('&'))
+  .then(function(plano){
    if(plano.status!=='ok'){
     if(box) box.innerHTML='<p class="sub" style="font-size:12px;">'+
      (plano.motivo||'sem plano para este limitador')+'</p>';
@@ -2213,7 +2180,6 @@ function mxVstToggleTemporal(chave, visivel){
 let MX_VST_CONJUNTOS_SALVOS = [];  // ultima lista de /api/moxy/vst/conjuntos_salvos, para o botao ABRIR por indice
 let MX_VST_MODALIDADE_POR_VST = {};  // vst_activity_id -> modalidade, vinda de conjuntos_salvos (nunca inventada)
 let MX_VID = null;  // vst_activity_id activo (para botão Gravar análise)
-let MX_MID = null;  // moxy_activity_id activo (para botão Gravar análise)
 const DEBUG_VST_VERIFICACAO = false;  // true mostra a revisao completa (so' para desenvolvimento)
 
 
@@ -2661,7 +2627,6 @@ function mxVstAbrirVerificacao(ix){
  if(!c) return;
  // Setar globais antes de qualquer fetch
  MX_VID = c.vst_activity_id;
- MX_MID = c.moxy_activity_id;
  // Garante a opção nos selects (cria se faltar) e seleciona o par.
  // mxVstCarregar lê o <select>, por isso ele precisa estar certo antes.
  mxVstGarantirOpcao(document.getElementById('mxVstSelect'), c.vst_activity_id, 'VST '+c.vst_activity_id);
@@ -2923,7 +2888,6 @@ function mxVstCarregarConjunto(vstId){
   if(cached.status==='ok'){
    // resultado já em BD — usar directamente, sem recalcular
    if(selMoxy&&cached.dia1_activity_id) mxVstGarantirOpcao(selMoxy, cached.dia1_activity_id, 'Moxy '+cached.dia1_activity_id);
-   if(cached.dia1_activity_id) MX_MID=cached.dia1_activity_id;
    const ts=cached.analisado_em?(cached.analisado_em||'').slice(0,16):'';
    box.innerHTML='<div style="border-left:3px solid #3FB950;padding:6px 10px;">'\
     +'<b>CONJUNTO DE VERIFICAÇÃO</b><br>'\
@@ -3623,7 +3587,6 @@ function mxProfilageMostrar(d){
   const m=Math.floor(s/60), sec=Math.round(s%60);
   return m+':'+String(sec).padStart(2,'0');
  }
- function corBP(bp){ return bp==='BP1'?'#5DADE2':(bp==='BP2'?'#F0883E':'#8b949e'); }
 
  // 1) auditoria da estrutura
  let h1='<b style="font-size:12px;">Estrutura dos WORKs</b>';
@@ -3689,7 +3652,6 @@ function mxProfilageDriftMostrar(d){
 
  const canais=[['hr','HR'],['respiracao','RF'],['smo2','SmO2'],
               ['thb','THb'],['dfa1','DFA-α1']];
- function corBP(bp){ return bp==='BP1'?'#5DADE2':(bp==='BP2'?'#F0883E':'#8b949e'); }
  function fmtCelula(l, chave){
   const en=l.entry[chave], ex=l.exit[chave], dir=l.direccao[chave];
   if(en==null || ex==null) return '<span style="color:#8b949e;">dados insuficientes</span>';
@@ -4238,7 +4200,6 @@ function mxVstRecoveryTabela(d){
    individuais.forEach(function(c2, i){
     if(!c2) return;
     const frac=fracoes[i];
-    const completude = (typeof _vstCompletudeTexto==='function') ? '' : '';
     linhas++;
     h+='<tr style="border-top:1px solid #21262d;'+(m.peso==='complementar'?'opacity:0.7;':'')+'">'
      +'<td style="padding:3px 10px 3px 0;">'+bloco+'</td>'
@@ -5203,8 +5164,8 @@ function mxVstDashboard(d){
 
  // ── G+H. ALVO + TREINO + MONITORAMENTO — via intervencoes ────────
  if(ivKey){
-  fetch('/api/moxy/intervencoes?limitador='+encodeURIComponent(ivKey))
-  .then(r=>r.json()).then(function(iv){
+  mxIntervencoesJson('?limitador='+encodeURIComponent(ivKey))
+  .then(function(iv){
    if(!iv||iv.status!=='ok'||!iv.intervencao){
     ivDiv.innerHTML='<div style="font-size:10px;color:#8b949e;margin-bottom:8px;">Alvo/formato: não mapeado para "'+ivKey+'".</div>'; return;
    }
@@ -5303,8 +5264,8 @@ function mxVstMostrarLimitadorDay1(d){
   // Busca o nome legível via /api/moxy/intervencoes?limitador=<chave>
   // — mesmo endpoint que a aba Intervenções usa
   if(!chave){ _render('Sem limitador identificado pela rede causal',null,bps); return; }
-  fetch('/api/moxy/intervencoes?limitador='+encodeURIComponent(chave))
-  .then(r=>r.json()).then(function(iv){
+  mxIntervencoesJson('?limitador='+encodeURIComponent(chave))
+  .then(function(iv){
    if(iv.status==='ok'&&iv.intervencao){
     const nome=iv.intervencao.nome||chave;
     const desc=iv.intervencao.o_que_e?(iv.intervencao.o_que_e.split('.')[0]+'.'):null;
@@ -5396,7 +5357,6 @@ function mxVstRenderRpeZonas(d){
  const COR_REG_G='#e3b341'; const COR_REG_D1='#58a6ff'; const COR_REG_D2='#bc8cff';
 
  function fv(v,dec){ return v==null?'—':(+v).toFixed(dec==null?1:dec); }
- function fvNull(v,dec){ return v==null?null:(+v).toFixed(dec==null?1:dec); }
 
  // ── Cards de limiares ────────────────────────────────────────────────────
  (function(){
@@ -6100,7 +6060,6 @@ let MX_FP_RZ=null;          // último rz desenhado, para redesenhar ao mudar co
 const MX_FP_MIN_N=3;        // amostras mínimas por faixa para mediana
 const MX_FP_MIN_ROL=2;      // amostras mínimas dentro da janela da média móvel
 const MX_FP_FAIXAS=[10,20,30,40]; // larguras de faixa de potência configuráveis (W); padrão em MX_FP_PADRAO.faixa
-const MX_FP_FAIXA_W=MX_FP_PADRAO.faixa; // valor padrão (referência para testes); a faixa ativa é MX_FP_ESTADO.faixa
 const MX_FP_JANELAS=[10,20,30,50];
 const MX_FP_SESSOES=[{k:'d1',nome:'MOXY · Dia 1',rot:'D1',dash:[]},{k:'d2',nome:'VST · Dia 2',rot:'D2',dash:[5,3]}];
 const MX_FP_DEC={hr:0,smo2:1,rf:1,rpe:1,dfa1:2};
@@ -7017,36 +6976,24 @@ function mxLimiares(onComplete){
  const est=document.getElementById('mxLimEstado');
  const box=document.getElementById('mxLimiares');
  if(!ids.length){ est.textContent='escolhe uma sessão'; return; }
- const id=ids[0], c=mxCorteDe(id);
+ const id=ids[0];
  est.textContent='a calcular...';
- fetch('/api/moxy/limiares/'+id+'?inicio='+Math.round(c[0])
-       +'&fim='+Math.round(c[1])
-       +(document.getElementById('mxExaustao').value
-         ? '&exaustao='+document.getElementById('mxExaustao').value : ''))
+ fetch('/api/moxy/limiares/'+id+mxQueryCorte(id))
  .then(r=>r.json()).then(function(d){
   if(d.status!=='ok'){ est.textContent=d.mensagem||'sem dados';
    box.innerHTML=''; MX_BP=null; mxDraw(); return; }
   const bp=d.breakpoints||{}, f=bp.fiabilidade||{};
-  // declarado AQUI, antes do primeiro uso: estava mais abaixo e o MX_BP
-  // lia-o na zona morta temporal, ficando sempre nulo -- era por isso que
-  // o BP2 nao aparecia no grafico
   const lc=d.limiares_consenso||{};
   MX_ULT_LIMIARES_D = d;
-  mxDesenharLimiaresSmo2(d);
-  mxDesenharDmax(d);
-  mxMostrarDfa1(d.dfa1);
-  mxDesenharDfa1(d.dfa1);
-  mxMostrarCartoesSimples(d);
+  // gráficos e cartões: desenhados por mxRenderLimiares, mais abaixo
   // Valores encontrados NESTE teste, para aparecerem dentro do dropdown
   // de intervenções em vez de só watts/paces genéricos. Sem isto, a
   // sugestão de treino não dizia a que carga a limitação apareceu.
   MX_ULT_VALORES = mxValoresDoLimiar(d);
   mxCarregarPlanoZonas(d, id, MX_ULT_VALORES);
   mxCarregarCpModel(d.modalidade);
-  MX_ULT_HIPO = MX_ULT_HIPO || false;
   mxDerivadasEVo2(d);
   mxEstilosRecentes();
-  MX_RPE_EDITAR=false;
   mxRpe(d.activity_id);
   est.textContent=(d.modalidade||'')+' · '+(f.n_degraus||0)+' degraus';
   // No grafico vai o resultado do SCRIPT do Intervals.icu, para bater
@@ -7055,12 +7002,7 @@ function mxLimiares(onComplete){
   // comum entre as duas ferramentas.
   const bl0=d.bp_moxy_sem_restricao||{};
   const c1=(lc.primeiro||{}), c2=(lc.segundo||{});
-  // MX_BP tem de ficar atribuído ANTES do mxDraw() mais abaixo (dentro do
-  // bloco das reservas). Estava DEPOIS, e por isso a primeira vez que o
-  // gráfico desenhava — logo a seguir a carregar os limiares — fazia-o
-  // sem os marcadores de BP1/BP2, porque MX_BP ainda tinha o valor
-  // anterior (ou null). Só apareciam depois de qualquer outra interacção
-  // que chamasse mxDraw() de novo.
+  // MX_BP antes do mxDraw(): é ele que põe as marcas BP1/BP2 no gráfico
   MX_BP = (bl0.bp1_w!=null || bl0.bp2_w!=null) ? {
     bp1: bl0.bp1_w, bp2: bl0.bp2_w,
     bp1_bpm: bl0.bp1_bpm, bp2_bpm: bl0.bp2_bpm,
@@ -7074,7 +7016,6 @@ function mxLimiares(onComplete){
     bp1_disp: c1.dispersao_pct, bp2_disp: c2.dispersao_pct,
     fonte: 'mediana dos métodos', fiavel: !(lc.avisos||[]).length
   } : null);
-  MX_RESERVAS = d.reservas || {};
   MX_ULT_PERFIL=(d.perfil_resposta||{}).perfil||null;
   MX_ULT_HIPO=!!((d.hipocapnia||{}).suspeita);
   if(typeof mxSintese==='function') mxSintese();
@@ -7112,7 +7053,6 @@ function mxLimiares(onComplete){
     }
    });
    mxCanaisEdit();
-   mxDraw();
   }
 
    mxRenderLimiares(d, id);
@@ -7126,10 +7066,8 @@ function mxLimiares(onComplete){
 // mxMudarSubTab() quando MX_ULT_LIMIARES_D ja existe.
 // Recebe d = JSON completo de /api/moxy/limiares/<id>.
 // id = activity_id, necessario para mxLimVerificacaoMostrar.
-// BP1/BP2 desta sessão, para as zonas, os planos e a verificação. Usada
-// depois do cálculo e ao carregar do banco (antes, ao carregar do banco
-// ficava o objecto do consenso inteiro, sem bp1_w/bp2_w).
-// É o mesmo BP que «Gravar análise» grava: o consenso dos métodos por bloco
+// BP1/BP2 desta sessão, para as zonas, os planos e a verificação, depois
+// do cálculo e ao carregar do banco. É o mesmo BP que «Gravar análise» grava: o consenso dos métodos por bloco
 // (último minuto) quando existe; senão, o consenso dos métodos antigos.
 function mxValoresDoLimiar(d){
  const lc=d.limiares_consenso||{}, p1=lc.primeiro||{}, p2=lc.segundo||{};
@@ -7245,10 +7183,7 @@ function mxRenderLimiares(d, id){
   +' &nbsp;·&nbsp; BP2 '+mxN(_vg.bp2_w)+' W'+(_vg.bp2_bpm!=null?' · '+mxN(_vg.bp2_bpm)+' bpm':'')+'</b>'
   +'<br><span style="color:#8b949e;font-size:10px;">os cartões abaixo são os métodos antigos; a tabela «Todas as análises por método» mostra todos, lado a lado</span></div>';
 
- // ── dois cartoes: um por limiar ───────────────────────────────────
- // Antes era um painel por metodo -- quatro numeros soltos sem dizer qual
- // respondia a que pergunta. Agora cada limiar tem um cartao com todas as
- // suas estimativas, e o detalhe de cada metodo fica recolhido.
+ // ── dois cartoes: um por limiar, com todas as suas estimativas ─────
  [['primeiro','#A371F7'],['segundo','#3FB950']].forEach(function(par){
  const r=lc[par[0]];
  if(!r || !r.ok) return;
@@ -7685,9 +7620,6 @@ function mxDerivadasEVo2(d){
 // atleta que só faz contínuo não precisa de ouvir "faz D1 contínuo".
 // RPE (1-10) por bloco de trabalho. Se algum bloco ainda não tem RPE,
 // mostra a caixa para escrever; se JÁ TODOS têm, mostra só "re-gravar" e
-// esconde as caixas até se clicar — para não ficar sempre a mostrar
-// inputs de algo que já está gravado.
-let MX_RPE_EDITAR = false;
 
 function mxRpe(id){
  // FASE B: RPE somente-leitura. O utilizador regista na aba da atividade.
@@ -7738,7 +7670,6 @@ function mxVstRpe(vid){
    box.innerHTML='<p class="sub" style="font-size:11px;">sem WORKs de BP1/BP2 identificados.</p>';
    return;
   }
-  MX_VST_RPE_ULTIMOS=d.blocos;
   const rotulo=b=>b.grupo.toUpperCase()+' #'+b.numero;
   const temRpe=d.blocos.some(function(b){ return b.rpe!=null; });
   let h='<div style="border:1px solid #30363d;border-radius:6px;padding:8px 10px;">'
@@ -7763,14 +7694,6 @@ function mxVstRpe(vid){
   }
   box.innerHTML=h+'</div>';
  }).catch(function(){ box.innerHTML=''; });
-}
-function mxVstRpeGravar(vid){
- // FASE B: gravação de RPE por aqui foi desactivada.
- // O RPE e' registado na aba da atividade (tab_detalhe).
-}
-function mxRpeGravar(id){
- // FASE B: gravação de RPE por aqui foi desactivada.
- // O RPE e' registado na aba da atividade (tab_detalhe).
 }
 function mxEstilosRecentes(){
  const box=document.getElementById('mxEstilosRecentes');
@@ -7811,7 +7734,7 @@ function mxPlanoPorZona(limitador, valores, destino){
  ['bp1_w','bp2_w','bp1_bpm','bp2_bpm','smo2_min'].forEach(function(k){
   if(vv[k]!=null) q.push(k+'='+vv[k]);
  });
- fetch('/api/moxy/intervencoes?'+q.join('&')).then(r=>r.json())
+ mxIntervencoesJson('?'+q.join('&'))
  .then(function(d){
   if(d.status!=='ok'){ box.innerHTML=''; return; }
   let h='';
@@ -7879,7 +7802,7 @@ function mxSintese(){
  if(MX_ULT_PERFIL) q.push('perfil='+encodeURIComponent(MX_ULT_PERFIL));
  if(MX_ULT_HIPO) q.push('hipocapnia=1');
  if(!q.length){ box.innerHTML=''; return; }
- fetch('/api/moxy/intervencoes?'+q.join('&')).then(r=>r.json())
+ mxIntervencoesJson('?'+q.join('&'))
  .then(function(d){
   if(!d.ok){
    box.innerHTML='<p style="color:#8b949e;font-size:11px;">'
@@ -7974,8 +7897,6 @@ function mxDesenharRedeGrafo(d){
  const graus = d.graus||{};
  // layout de forcas -- mesma tecnica ja usada no PhysioNexus, adaptada
  // ao canvas 2D directo (sem paper coords)
- let seed=42;
- function rnd(){ seed=(seed*9301+49297)%233280; return seed/233280; }
  const PAD=50;
  const pos={};
  nos.forEach(function(n,i){
@@ -8096,7 +8017,7 @@ function mxDesenharRedePCR(d){
  const g=o.g, W=o.W, H=o.H;
  const pcr = d.pcr||{};
  const sistemas=['periferico','cardiaco','respiratorio','autonomico'];
- const cores={periferico:'#F85149',cardiaco:'#58A6FF',respiratorio:'#3FB950',autonomico:'#A371F7'};
+ const cores=MX_COR_SISTEMA;
  const presentes = sistemas.filter(s=>pcr[s] && pcr[s].canais_presentes);
  if(!presentes.length){ noData(g,W,H,'Sem sistemas suficientes'); return; }
  g.clearRect(0,0,W,H);
@@ -8155,9 +8076,7 @@ function mxRenderRede(d){
  let h='';
  const L=d.limitador||{};
  if(L.sistema||L.leitura){
- const cores={periferico:'#F85149',cardiaco:'#58A6FF',
-              respiratorio:'#3FB950',autonomico:'#A371F7'};
- const cor=cores[L.sistema]||'#8b949e';
+ const cor=MX_COR_SISTEMA[L.sistema]||'#8b949e';
  h+='<div style="border-left:3px solid '+cor+';padding:6px 10px;'
   +'margin-bottom:10px;">'
   +'<b style="color:'+cor+';">LIMITADOR: '
@@ -8245,8 +8164,6 @@ function mxRenderRede(d){
  // mxRede, mas o mxSintese corre a partir do mx515, que pode terminar
  // ANTES da rede -- e nessa altura o elemento ainda não existia, portanto
  // o cartão nunca aparecia numa sessão única
- MX_ULT_REDE=(d.limitador||{}).sistema||null;
- MX_ULT_REDE_D=d; // JSON completo para redesenho ao entrar na aba
  if(typeof mxSintese==='function') mxSintese();
  const dg=d.diagnostico||{};
  const dif=Object.keys(dg).filter(k=>dg[k] && dg[k].diferenciada);
@@ -8487,7 +8404,11 @@ function mxCarregar(){
    mxModoUnico(true); mxCalcularTudo(Object.keys(MX_DADOS)[0]);
   }
   else if(ids.length > 1){ mxModoUnico(false); mxResumo(); }
-  mxAnalises();
+  // com uma só sessão, mxCalcularTudo já corre a rede e a 5-1-5
+  if(ids.length === 1){
+   const uni=document.getElementById('mxAnaliseUnica'); if(uni) uni.style.display='';
+   const res=document.getElementById('mxResumo'); if(res) res.innerHTML='';
+  } else mxAnalises();
  });
 }
 
@@ -8679,17 +8600,6 @@ function mxGuardarCorte(){
  }).catch(e=>{ est.textContent='erro: '+e.message; });
 }
 
-// indices dentro do corte
-function mxJanela(){
- const t=(MX&&MX.tempo)||[];
- if(!t.length) return [0,0];
- if(!MX_CORTE) return [0,t.length-1];
- let a=0,b=t.length-1;
- for(let i=0;i<t.length;i++){ if(t[i]>=MX_CORTE[0]){ a=i; break; } }
- for(let i=t.length-1;i>=0;i--){ if(t[i]<=MX_CORTE[1]){ b=i; break; } }
- return [a,b];
-}
-
 function mxDraw(){
  const o = ctx('chMoxy', 380); if(!o) return;
  const g=o.g, W=o.W, H=o.H;
@@ -8739,14 +8649,7 @@ function mxDraw(){
   const d=MX_DADOS[id], t=d.tempo||[], v=d.canais.watts;
   if(!v) return;
   const corte=mxCorteDe(id), ref=mxRefAlinhamento(id)+(MX_OFF[id]||0);
-  // Guardar os NULOS em vez de os saltar.
-  //
-  // Antes fazia-se 'continue' nos valores nulos, o que os removia da
-  // lista. A linha ligava então o fim de um degrau directamente ao início
-  // do seguinte, sem passar pelo descanso — e os degraus apareciam
-  // "grudados", sem descer a zero. A tab Atividades não tem este problema
-  // porque percorre a série toda e QUEBRA o traço quando encontra um
-  // nulo, em vez de o filtrar.
+  // os nulos ficam: partem o traço nos descansos entre degraus
   const pts=[];
   for(let n=0;n<t.length;n++){
    if(t[n]<corte[0]||t[n]>corte[1]) continue;
@@ -8754,13 +8657,8 @@ function mxDraw(){
   }
   if(pts.some(p=>p[1]!==null)) wsers.push({si:si, pts:pts});
  });
- // Normalizar do MINIMO ao MAXIMO da série, como a tab Atividades faz.
- //
- // Antes dividia-se pelo máximo absoluto e usava-se 42% da altura:
- //   y = PT + h - (v/wmax) * h * 0.42
- // Com degraus de 117 a 251 W, isso dava 86 px de amplitude num gráfico
- // de 380 — os degraus ficavam esmagados no fundo e pareciam planos.
- // De min a max são os 380 px todos, e a escada vê-se.
+ // Normalizar do MINIMO ao MAXIMO da série (como a tab Atividades), para
+ // a escada ocupar a altura toda do gráfico
  let wmin=null, wmax=null;
  wsers.forEach(function(ws){ ws.pts.forEach(function(p){
   if(p[1]===null) return;
@@ -8936,18 +8834,8 @@ function mxDraw(){
  });
 
  // breakpoints como riscas verticais, quando calculados
- //
- // Antes procurava-se a AMOSTRA BRUTA (segundo a segundo) mais próxima do
- // valor do BP. Num desporto não-ergo, com um pico logo no início do
- // bloco (o atleta empurra forte no arranque), essa amostra passava perto
- // do valor do BP tanto a SUBIR no início como depois a ESTABILIZAR — e
- // ficava-se com a PRIMEIRA encontrada, normalmente a transitória do
- // início. A marca aparecia antes de o SmO2 sequer começar a cair.
- //
- // Agora procura-se o BLOCO (não a amostra) cujo watts_medio — já a média
- // da parte ESTÁVEL, sem o transitório inicial — está mais perto do valor
- // do BP, e a marca fica no MEIO desse bloco. É onde a medição realmente
- // aconteceu.
+ // A marca fica no MEIO do bloco cujo watts_medio (parte estável, sem o
+ // arranque) está mais perto do BP; uma amostra solta apanhava o pico inicial.
  const wserBP = wsers.find(function(w){ return w.si===0; }) || wsers[0];
  if(MX_BP && wserBP){
   // 'ref' (o ponto de alinhamento entre sessões) está declarado dentro
@@ -9414,172 +9302,6 @@ function mxBlocosTabela(){
  box.innerHTML=h;
 }
 
-function mxEscolher(id){
- mxAlternarSessao(id, MX_SEL.indexOf(String(id))<0);
-}
-
-// ══════════════════════════════════════════════════════════════════════
-// SECÇÃO DE INTERVENÇÕES
-//
-// Independente da análise acima. Lê as análises JÁ GRAVADAS, o que
-// permite cruzar modalidades diferentes sem recalcular nada.
-// ══════════════════════════════════════════════════════════════════════
-let IV_SESSOES = [], IV_SEL = {};
-
-function ivSessoes(){
- const elMod=document.getElementById('ivMod');
- if(!elMod) return;   // seccao removida -- ver nota no arranque
- const mod=elMod.value;
- const est=document.getElementById('ivEstado');
- est.textContent='a carregar...';
- fetch('/api/moxy/analises'+(mod?'?modalidade='+mod:''))
- .then(r=>r.json()).then(function(d){
-  if(d.status!=='ok'){ est.textContent=d.mensagem||'erro'; return; }
-  IV_SESSOES=d.analises||[];
-  est.textContent=IV_SESSOES.length+' análise(s) gravada(s)'
-   +(IV_SESSOES.length?'':' — grava na secção acima primeiro');
-  const box=document.getElementById('ivLista');
-  box.innerHTML=IV_SESSOES.map(function(x,i){
-   // Por omissão só a MAIS RECENTE fica seleccionada (i===0, porque
-   // /api/moxy/analises devolve por 'data DESC'), não todas. Antes
-   // "!==false" marcava tudo como ligado enquanto não houvesse uma
-   // escolha explícita — com muitas sessões gravadas, isso juntava-as
-   // todas na análise sem o utilizador ter pedido.
-   if(IV_SEL[x.activity_id] === undefined) IV_SEL[x.activity_id] = (i === 0);
-   const on=IV_SEL[x.activity_id]===true;
-   return '<button class="ivS" data-id="'+x.activity_id+'" '
-    +'style="border:1px solid '+(on?'#3FB950':'#30363d')+';border-radius:14px;'
-    +'padding:3px 11px;background:transparent;color:'+(on?'#3FB950':'#6e7681')
-    +';font-size:11px;cursor:pointer;">'+(on?'● ':'○ ')
-    +(x.data||x.activity_id)+' · '+(x.modalidade||'')+'</button>';
-  }).join('');
-  Array.prototype.forEach.call(box.querySelectorAll('.ivS'), function(b){
-   b.addEventListener('click', function(){
-    const id=b.getAttribute('data-id');
-    IV_SEL[id]=!IV_SEL[id];
-    ivSessoes();
-   });
-  });
- }).catch(e=>{ est.textContent='erro: '+e.message; });
-}
-
-function ivAnalisar(){
- const est=document.getElementById('ivEstado');
- const box=document.getElementById('ivResultado');
- const sel=IV_SESSOES.filter(x=>IV_SEL[x.activity_id]);
- if(!sel.length){ est.textContent='nenhuma sessão seleccionada'; return; }
- // as análises gravadas trazem os limitadores de cada método
- const payload=sel.map(function(x){
-  return {id:x.activity_id, data:x.data, modalidade:x.modalidade,
-          rede:x.rede_limitador, us:x.us_limitador, pc:x.pc_limitador,
-          perfil:x.perfil};
- });
- est.textContent='a cruzar '+payload.length+' sessões...';
- fetch('/api/moxy/intervencoes?sessoes='
-       +encodeURIComponent(JSON.stringify(payload)))
- .then(r=>r.json()).then(function(d){
-  if(!d.ok){
-   est.textContent='';
-   box.innerHTML='<p style="color:#8b949e;font-size:12px;">'
-    +(d.motivo||'sem limitador nas sessões escolhidas')+'</p>';
-   return;
-  }
-  est.textContent=d.de+' sessões cruzadas';
-  const iv=d.intervencao||{};
-  const cor=d.estavel?'#3FB950':'#F0883E';
-  // modalidades envolvidas: cruzar modalidades é intencional, mas o
-  // utilizador tem de ver que o fez
-  const mods=[...new Set(sel.map(x=>x.modalidade).filter(Boolean))];
-  let h='<div style="border:1px solid '+cor+';border-radius:6px;'
-   +'padding:10px 12px;">'
-   +'<b style="font-size:17px;color:'+cor+';">'+(iv.nome||d.limitador_mais_comum)
-   +'</b> <span style="color:#8b949e;font-size:12px;">'+d.n+' de '+d.de
-   +' sessões ('+d.concordancia_pct+'%)'+(d.unanime?' · unânime':'')+'</span>'
-   +(mods.length>1
-     ? '<br><span style="color:#F0883E;font-size:11px;">a cruzar '
-       +mods.join(', ')+' — o limitador pode ser específico da modalidade, '
-       +'porque o gesto e a massa muscular envolvida são diferentes</span>'
-     : '')
-   +'<br><span style="font-size:12px;">'+(iv.o_que_e||'')+'</span>'
-   +'<br><span style="font-size:12px;color:'+cor+';"><b>'+d.o_que_fazer
-   +'</b></span>';
-  if(d.partilhado)
-   h+='<p style="color:#F0883E;font-size:11px;">⚠ '+d.partilhado+'</p>';
-  h+='<table style="border-collapse:collapse;font-size:11px;margin-top:8px;">'
-   +'<tr style="color:#8b949e;text-align:left;">'
-   +'<th style="padding-right:14px;">Sessão</th><th style="padding-right:14px;">'
-   +'Modalidade</th><th style="padding-right:14px;">Limitador</th>'
-   +'<th>Concordância</th></tr>'
-   +(d.sessoes||[]).map(function(x,i){
-     const m=(sel[i]||{}).modalidade||'';
-     return '<tr><td style="padding-right:14px;">'+(x.data||'—')+'</td>'
-      +'<td style="padding-right:14px;color:#8b949e;">'+m+'</td>'
-      +'<td style="padding-right:14px;">'+(x.limitador||'—')+'</td>'
-      +'<td style="color:#8b949e;">'+(x.concordancia||'—')+'</td></tr>';
-    }).join('')
-   +'</table></div>';
-
-  // plano por zona — a sessão mais recente do grupo cruzado dá os números
-  const lc3=((sel[0]||{}).limiares||{}).limiares_consenso||{};
-  const p1c=lc3.primeiro||{}, p2c=lc3.segundo||{};
-  h+='<div id="mxPlanoZonasIv" style="margin-top:8px;"></div>';
-  if(d.limitador_mais_comum){
-   setTimeout(function(){
-    mxPlanoPorZona(d.limitador_mais_comum, {
-     bp1_w: p1c.mediana, bp2_w: p2c.mediana,
-     bp1_bpm: (p1c.estimativas||[]).find(e=>e.bpm) ?
-       (p1c.estimativas||[]).find(e=>e.bpm).bpm : null,
-     bp2_bpm: (p2c.estimativas||[]).find(e=>e.bpm) ?
-       (p2c.estimativas||[]).find(e=>e.bpm).bpm : null,
-    }, 'mxPlanoZonasIv');
-   }, 0);
-  }
-  h+='<p style="color:#8b949e;font-size:11px;margin-top:8px;">'
-   +(d.nota||'')+'</p>';
-  box.innerHTML=h;
- }).catch(e=>{ est.textContent='erro: '+e.message; });
-}
-
-function ivGlossario(){
- const box=document.getElementById('ivGlossario');
- if(!box || box.innerHTML) return;
- fetch('/api/moxy/intervencoes').then(r=>r.json()).then(function(d){
-  if(d.status!=='ok') return;
-  let h='';
-  Object.keys(d.intervencoes||{}).forEach(function(k){
-   const v=d.intervencoes[k];
-   h+='<div style="border-left:3px solid #58A6FF;padding:6px 10px;'
-    +'margin-bottom:10px;">'
-    +'<b style="font-size:14px;">'+v.nome+'</b>'
-    +'<br><span style="font-size:12px;">'+v.o_que_e+'</span>'
-    +(v.sinais?'<br><span style="font-size:11px;color:#8b949e;">'
-      +'<b>Sinais:</b> '+v.sinais.join(' · ')+'</span>':'')
-    +(v.causas_possiveis?'<br><span style="font-size:11px;color:#8b949e;">'
-      +'<b>Causas:</b> '+v.causas_possiveis.join(' · ')+'</span>':'')
-    +(v.nao_fazer?'<br><span style="font-size:11px;color:#F0883E;">'
-      +'<b>Não fazer:</b> '+v.nao_fazer+'</span>':'')
-    +'</div>';
-  });
-  h+='<h3 style="font-size:13px;">Fundações — antes de qualquer '
-   +'intervenção</h3>'
-   +(d.fundacoes||[]).map(function(f){
-     return '<p style="font-size:11px;color:#8b949e;"><b>'+f.item+'</b>: '
-      +f.porque+'</p>'; }).join('')
-   +'<h3 style="font-size:13px;">Zonas por SmO2</h3>'
-   +'<table style="width:100%;border-collapse:collapse;font-size:11px;">'
-   +'<tr style="color:#8b949e;text-align:left;border-bottom:1px solid #21262d;">'
-   +'<th style="padding:5px;">Zona</th><th>Sinal</th><th>Usar para</th></tr>'
-   +(d.zonas_smo2||[]).map(function(z){
-     return '<tr style="border-bottom:1px solid #161b22;">'
-      +'<td style="padding:5px;"><b>'+z.zona+'</b></td>'
-      +'<td style="color:#3FB950;">'+z.sinal+'</td>'
-      +'<td style="color:#8b949e;">'+z.usar_para+'</td></tr>'; }).join('')
-   +'</table>'
-   +'<p style="color:#8b949e;font-size:10px;">'+(d.fonte_zonas||'')+'</p>'
-   +'<p style="color:#8b949e;font-size:11px;">'+(d.principio||'')+'</p>';
-  box.innerHTML=h;
- });
-}
 
 mxLigarHoverPontos('chMxLimiares','mxTipLimiares');
 mxLigarHoverPontos('chMxDfa1','mxTipDfa1');
@@ -9589,10 +9311,6 @@ mxLigarHoverVstFisiologico();
 mxLigarHoverRedeGrafo();
 mxMudarSubTab('principal');
 mxSessoes();
-// ivSessoes()/ivGlossario() ja nao sao chamadas aqui -- a seccao que
-// as precisava ("Intervenções — o que treinar") foi removida, o fluxo
-// por sessao ja mostra tudo sozinho. As duas funcoes ficam protegidas
-// contra elementos em falta, para o caso de ainda serem chamadas
 // ── Salvar verificação (ÚNICO caminho de gravação final) ─────────────────
 // Chama /api/moxy/vst/comparar/<vid>?persistir=1: o servidor calcula em
 // memória e faz UMA escrita canónica (vst_results). O sucesso só é mostrado
@@ -9635,31 +9353,7 @@ function mxVstSalvar(){
   .finally(function(){ if(btn) btn.disabled=false; });
 }
 
-// Badge inline na aba MOXY para avisar sobre DB local
-function mxVstDbBadgeLimpar(){
- const b=document.getElementById('mxVstDbBadge'); if(b) b.innerHTML='';
-}
 
-function mxVstDbBadgeMostrar(msg){
- const badgeDiv=document.getElementById('mxVstDbBadge');
- if(badgeDiv){
-  badgeDiv.innerHTML='<div style="border:1px solid #F0883E;border-radius:6px;'
-   +'padding:10px 14px;background:#1c2331;margin:4px 0;">'
-   +'<div style="color:#F0883E;font-weight:600;font-size:12px;margin-bottom:4px;">⚠ Drive indisponível</div>'
-   +'<div style="font-size:11px;color:#8b949e;margin-bottom:8px;">'+(msg||'Dados gravados localmente — efémeros.')+'</div>'
-   +'<a href="/api/admin/download-db" download="perfil_historico.db" '
-   +'style="padding:5px 14px;background:#1c2331;border:1px solid #F0883E;color:#F0883E;'
-   +'border-radius:6px;font-size:12px;text-decoration:none;font-weight:600;display:inline-block;">'
-   +'⬇ Baixar perfil_historico.db</a>'
-   +'<button onclick="mxVstDbBadgeLimpar()" '
-   +'style="margin-left:8px;padding:5px 10px;background:none;border:1px solid #30363d;'
-   +'color:#8b949e;border-radius:6px;font-size:11px;cursor:pointer;">Fechar</button>'
-   +'</div>';
- }
-}
-
-
-// de outro sitio (ex.: depois de gravar uma analise).
 window.addEventListener('resize', function(){
  mxDraw();
  if(MX_ULT_LIMIARES_D){
@@ -9673,5 +9367,5 @@ window.addEventListener('resize', function(){
 
 
 def render():
-    from flask import render_template_string
-    return render_template_string(page('Moxy', SLUG, BODY, JS))
+    # a página não tem marcas de template: não é preciso passar pelo Jinja
+    return page('Moxy', SLUG, BODY, JS)

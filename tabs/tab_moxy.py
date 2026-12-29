@@ -955,6 +955,78 @@ function mxSessoes(){
 
 
 
+// ── tabela de todas as análises, por método, contra as faixas aprovadas ──
+function mxAval(v,f,tol){
+ if(v==null||!f) return {estado:null};
+ tol=tol==null?10:tol;
+ if(v>=f[0]&&v<=f[1]) return {estado:'dentro',diferenca:0};
+ const dd=v>f[1]?v-f[1]:v-f[0];
+ return {estado:Math.abs(dd)<=tol?'perto':'longe',diferenca:Math.round(dd)};
+}
+function mxChip(a){
+ if(!a||!a.estado) return '<span style="color:#8b949e;">—</span>';
+ const cor={dentro:'#3FB950',perto:'#D29922',longe:'#F85149'}[a.estado];
+ const txt=a.estado==='dentro'?'dentro':((a.diferenca>0?'+':'')+a.diferenca);
+ return '<span style="color:'+cor+';font-weight:600;">'+txt+'</span>';
+}
+function mxN(v,c){return v==null?'—':(c==null?Math.round(v):Number(v).toFixed(c));}
+function mxTabelaMetodosHtml(d){
+ const mb=d.metodos_blocos||{};
+ if(!mb.ok) return mb.motivo?'<p style="font-size:11px;color:#8b949e;">Métodos por bloco: '+mb.motivo+'</p>':'';
+ const ref=mb.referencia, td='style="padding:2px 8px;"', tn='style="padding:2px 8px;text-align:right;font-variant-numeric:tabular-nums;"';
+ let h='<details open style="margin-top:10px;"><summary style="cursor:pointer;font-weight:600;">Todas as análises por método'
+  +(ref?' — faixas aprovadas: BP1 '+ref.bp1_w[0]+'–'+ref.bp1_w[1]+' W · BP2 '+ref.bp2_w[0]+'–'+ref.bp2_w[1]+' W':'')+'</summary>'
+  +'<p style="font-size:11px;color:#8b949e;margin:4px 0;">'+mb.como+'. '+mb.n_com_rpe+' de '+mb.n_blocos+' blocos com RPE.</p>';
+ // 1. valores de cada bloco
+ h+='<div style="overflow-x:auto;"><table style="border-collapse:collapse;font-size:11px;"><tr style="color:#8b949e;">'
+  +['W','dur.','FC fim','fR fim','SmO2 fim','HHb fim','α1','RPE','Δ SmO2 %/min','Δ FC bpm/min'].map(x=>'<th '+td+'>'+x+'</th>').join('')+'</tr>'
+  +(mb.blocos||[]).map(function(b){return '<tr><td '+tn+'>'+mxN(b.watts)+'</td><td '+tn+'>'+b.duracao_s+'s</td><td '+tn+'>'+mxN(b.heartrate_fim)
+   +'</td><td '+tn+'>'+mxN(b.respiration_fim,1)+'</td><td '+tn+'>'+mxN(b.smo2_fim,1)+'</td><td '+tn+'>'+mxN(b.hhb_fim,2)
+   +'</td><td '+tn+'>'+mxN(b.dfa_a1,2)+'</td><td '+tn+'>'+(b.rpe==null?'—':b.rpe)+'</td><td '+tn+'>'+mxN(b.smo2_deriva,2)
+   +'</td><td '+tn+'>'+mxN(b.heartrate_deriva,2)+'</td></tr>';}).join('')+'</table></div>';
+ // 2. teste em degraus: cada método
+ if(mb.escada&&mb.estimativas){
+  const lc=d.limiares_consenso||{}, linhas=[];
+  mb.estimativas.forEach(function(e){linhas.push({lim:e.limiar,met:e.sinal+' — '+e.metodo,w:e.watts,bpm:e.bpm,novo:true});});
+  ((lc.primeiro||{}).estimativas||[]).forEach(function(e){linhas.push({lim:'BP1',met:e.metodo,w:e.watts,bpm:e.bpm});});
+  ((lc.segundo||{}).estimativas||[]).forEach(function(e){linhas.push({lim:'BP2',met:e.metodo,w:e.watts,bpm:e.bpm});});
+  if((d.bp_dmax||{}).bp_w!=null) linhas.push({lim:'BP1',met:'Dmax (Cheng), média do bloco',w:d.bp_dmax.bp_w});
+  if((d.bp_taxa||{}).ok) linhas.push({lim:'BP2',met:'Quebra da taxa de dessaturação',w:d.bp_taxa.bp_watts});
+  const hb=d.bp_hhb||{};
+  if(hb.bp1_w!=null) linhas.push({lim:'BP1',met:'HHb (breakpoint)'+(hb.independente===false?' — repete o SmO2':''),w:hb.bp1_w});
+  if(hb.bp2_w!=null) linhas.push({lim:'BP2',met:'HHb (breakpoint)'+(hb.independente===false?' — repete o SmO2':''),w:hb.bp2_w});
+  const df=((d.dfa1||{}).limiares)||{};
+  if(((df.HRVT1c||{}).watts||{}).valor!=null) linhas.push({lim:'BP1',met:'DFA-α1 HRVT1c (sessão inteira)',w:df.HRVT1c.watts.valor,bpm:((df.HRVT1c.heartrate||{}).valor)});
+  if(((df.HRVT2||{}).watts||{}).valor!=null) linhas.push({lim:'BP2',met:'DFA-α1 HRVT2 (sessão inteira)',w:df.HRVT2.watts.valor,bpm:((df.HRVT2.heartrate||{}).valor)});
+  linhas.sort(function(a,b){return (a.lim>b.lim?1:a.lim<b.lim?-1:0)||(b.novo?1:0)-(a.novo?1:0);});
+  h+='<table style="border-collapse:collapse;font-size:11px;margin-top:8px;"><tr style="color:#8b949e;"><th '+td+'>Limiar</th><th '+td+'>Método</th><th '+td+'>W</th><th '+td+'>FC</th><th '+td+'>vs faixa W</th><th '+td+'>vs faixa FC</th></tr>'
+   +linhas.map(function(l){const k=l.lim==='BP1'?'bp1':'bp2';
+     return '<tr'+(l.novo?' style="border-left:3px solid #58A6FF;"':'')+'><td '+td+'>'+l.lim+'</td><td '+td+'>'+l.met+(l.novo?'':' <span style="color:#8b949e;">(método antigo)</span>')
+      +'</td><td '+tn+'>'+mxN(l.w)+'</td><td '+tn+'>'+mxN(l.bpm)+'</td><td '+td+'>'+(ref?mxChip(mxAval(l.w,ref[k+'_w'])):'—')
+      +'</td><td '+td+'>'+(ref?mxChip(mxAval(l.bpm,ref[k+'_fc'],3)):'—')+'</td></tr>';}).join('')+'</table>';
+  const c=mb.consenso||{};
+  ['bp1','bp2'].forEach(function(k){const x=c[k]||{};
+   h+='<div style="margin-top:4px;font-size:12px;"><b>'+k.toUpperCase()+' (mediana dos métodos novos): '+mxN(x.watts)+' W · '+mxN(x.bpm)+' bpm</b> '
+    +'<span style="color:#8b949e;font-size:11px;">'+x.n+' métodos, metade entre '+mxN(x.q1)+' e '+mxN(x.q3)+' W</span> '
+    +mxChip(x.avaliacao)+' / FC '+mxChip(x.avaliacao_fc)+'</div>';});
+  h+='<p style="font-size:10px;color:#8b949e;">Barra azul: métodos novos (último minuto de cada bloco). É este consenso que «Gravar análise» grava quando BP1 fica abaixo do BP2.</p>';
+ } else if(mb.confirmacao){
+  // 3. verificação (VST): cada bloco estabiliza ou deriva
+  const cf=mb.confirmacao, sim='<span style="color:#3FB950;">estabiliza</span>', nao='<span style="color:#F85149;">deriva</span>';
+  h+='<p style="font-size:11px;color:#8b949e;margin:6px 0 2px;">'+(mb.motivo_degraus||'')+' '+cf.criterio+'.</p>'
+   +'<table style="border-collapse:collapse;font-size:11px;"><tr style="color:#8b949e;"><th '+td+'>W</th><th '+td+'>vs BP2</th><th '+td+'>Δ SmO2</th><th '+td+'>SmO2</th><th '+td+'>Δ FC</th><th '+td+'>FC</th></tr>'
+   +cf.blocos.map(function(l){return '<tr><td '+tn+'>'+mxN(l.watts)+'</td><td '+td+'>'+(l.abaixo_do_bp2==null?'—':(l.abaixo_do_bp2?'abaixo':'acima'))
+    +'</td><td '+tn+'>'+mxN(l.smo2_deriva,2)+'</td><td '+td+'>'+(l.smo2_estavel==null?'—':(l.smo2_estavel?sim:nao))
+    +'</td><td '+tn+'>'+mxN(l.fc_deriva,2)+'</td><td '+td+'>'+(l.fc_estavel==null?'—':(l.fc_estavel?sim:nao))+'</td></tr>';}).join('')+'</table>';
+  function ml(m,nome){if(!m) return ''; return '<br>'+nome+': '+(m.entre?'entre '+mxN(m.entre[0])+' e '+mxN(m.entre[1])+' W'+(m.irregular?' (sequência irregular)':''):(m.acima_de!=null?'acima de '+mxN(m.acima_de)+' W':'abaixo de '+mxN(m.abaixo_de)+' W'))+(m.nota?' — '+m.nota:'');}
+  const co=cf.confirmacao_bp2;
+  h+='<div style="font-size:12px;margin-top:4px;"><b>MLSS pela deriva</b>'+ml(cf.mlss_smo2,'SmO2')+ml(cf.mlss_fc,'FC')
+   +(co?'<br><b style="color:'+(co.confirma?'#3FB950':'#F0883E')+';">'+(co.confirma?'Confirma o BP2 dos testes':'Não confirma o BP2 dos testes')+'</b> '
+     +'<span style="font-size:11px;color:#8b949e;">abaixo do BP2: '+co.abaixo_estaveis+' de '+co.abaixo_total+' estabilizam · acima: '+co.acima_derivam+' de '+co.acima_total+' derivam (SmO2)</span>':'')+'</div>';
+ }
+ return h+'</details>';
+}
+
 function mxCerVarios(mod){
  const el=document.getElementById('mxCerVarios'); if(!el) return;
  el.textContent='a calcular…';
@@ -7458,6 +7530,7 @@ function mxRenderLimiares(d, id){
   +'<br><span style="font-size:10px;color:#8b949e;">'+hp.limite
   +'</span></div>';
  }
+ h+=mxTabelaMetodosHtml(d);
  const ce=d.cer||{};
  if(ce.ok){
  h+='<div style="border-left:3px solid '+(ce.valido?'#3FB950':'#F0883E')

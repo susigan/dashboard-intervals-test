@@ -154,6 +154,104 @@ def _esforcos_maximos_com_smo2(modalidade, dias=365):
     return out
 
 
+def _rpe_por_t0(aid):
+    """RPE de cada intervalo {start_time: rpe}. So' le.
+
+    Mesma ordem do /api/moxy/rpe_degraus: activity_interval_rpe da base do
+    perfil, depois a da base Moxy/VST. rpe=0 e' "apagado" e nao entra.
+    """
+    out = {}
+    for _abrir in ('drive_db_moxy_vst', 'drive_db_perfil'):
+        try:
+            mod = __import__(_abrir)
+            cn = (mod.get_moxy_vst_conn() if _abrir == 'drive_db_moxy_vst'
+                  else mod.get_conn())
+            try:
+                for t0, rpe in cn.execute(
+                        "SELECT start_time, rpe FROM activity_interval_rpe "
+                        "WHERE activity_id=? AND rpe IS NOT NULL",
+                        (str(aid),)).fetchall():
+                    out[float(t0)] = rpe   # a do perfil, lida depois, manda
+            finally:
+                cn.close()
+        except Exception as e:
+            print(f'[metodos_blocos] RPE de {_abrir}: {e}')
+    return {k: v for k, v in out.items() if v and float(v) > 0}
+
+
+def _metodos_por_bloco(aid, tempo, canais, blocos, mod, tipo, rpe=None):
+    """Metodos novos (ultimo minuto de cada bloco) e confirmacao por deriva.
+
+    Num teste em degraus: BP1 e BP2 de cada sinal e o consenso (mediana).
+    Em blocos constantes (VST): se cada bloco estabiliza ou deriva, e se
+    isso confirma o BP2 dos testes.
+    """
+    import os as _o
+    import sys as _s
+    _u = _o.path.join(_o.path.dirname(_o.path.abspath(__file__)), 'utils')
+    if _u not in _s.path:
+        _s.path.insert(0, _u)
+    import metodos_blocos as mb
+    try:
+        import limiares_testes as _lt
+        ref = _lt.LIMIARES.get(mod)
+    except Exception:
+        ref = None
+    if rpe is None:
+        rpe = _rpe_por_t0(aid)
+    bl = mb.valores_por_bloco(tempo, canais, blocos, rpe)
+    # Teste em degraus = carga a subir E degraus da mesma duracao. Os VST
+    # tambem sobem de carga, mas com blocos de 6 e 4 min (cv ~0,19): sao
+    # uma verificacao, e ai le-se a deriva, nao as quebras.
+    escada = ('escada' in str((tipo or {}).get('tipo') or '')
+              and bool(((tipo or {}).get('trabalho') or {}).get('constante')))
+    out = {'ok': bool(bl), 'escada': escada, 'blocos': bl,
+           'n_blocos': len(bl), 'n_com_rpe': sum(1 for b in bl if b.get('rpe')),
+           'referencia': ({'bp1_w': list(ref['bp1_w']), 'bp2_w': list(ref['bp2_w']),
+                           'bp1_fc': list(ref['bp1_fc']), 'bp2_fc': list(ref['bp2_fc'])}
+                          if ref else None),
+           'como': ('cada bloco de trabalho com 2 min ou mais entra com a média '
+                    'do último minuto (FC, respiração, SmO2, HHb), o α1 dos '
+                    'últimos 2 min e o RPE do intervalo')}
+    if not bl:
+        out['motivo'] = 'sem blocos de trabalho com 2 min ou mais'
+        return out
+    if escada and len(bl) >= 5:
+        est = mb.metodos_degraus(bl)
+        for e in est:
+            if ref:
+                k = 'bp1' if e['limiar'] == 'BP1' else 'bp2'
+                e['avaliacao'] = mb.avaliar(e['watts'], ref[k + '_w'])
+                e['avaliacao_fc'] = mb.avaliar(e['bpm'], ref[k + '_fc'], 3)
+        out['estimativas'] = est
+        cons = {}
+        for L in ('BP1', 'BP2'):
+            ws = [e['watts'] for e in est if e['limiar'] == L]
+            bs = [e['bpm'] for e in est if e['limiar'] == L]
+            w, bpm = mb.mediana(ws), mb.mediana(bs)
+            # avalia-se o valor que se mostra e grava (arredondado)
+            w = None if w is None else round(w, 1)
+            bpm = None if bpm is None else round(bpm)
+            cons[L.lower()] = {
+                'watts': None if w is None else round(w, 1),
+                'bpm': None if bpm is None else round(bpm),
+                'n': len(ws),
+                'q1': round(float(sorted(ws)[len(ws) // 4]), 1) if ws else None,
+                'q3': round(float(sorted(ws)[(3 * len(ws)) // 4]), 1) if ws else None,
+                'avaliacao': (mb.avaliar(w, ref[L.lower() + '_w']) if ref else None),
+                'avaliacao_fc': (mb.avaliar(bpm, ref[L.lower() + '_fc'], 3) if ref else None)}
+        cons['ok'] = bool(cons['bp1']['watts'] and cons['bp2']['watts']
+                          and cons['bp1']['watts'] < cons['bp2']['watts'])
+        out['consenso'] = cons
+    else:
+        out['motivo_degraus'] = ('não é um teste em degraus (5 ou mais blocos da '
+                                 'mesma duração, a carga a subir): lê-se a '
+                                 'deriva de cada bloco')
+    out['confirmacao'] = mb.confirmacao_blocos(
+        bl, ref['bp2_w'][0] if ref else None)
+    return out
+
+
 def _linha_limiares(aid, lim, data, origem_bp, bps, rl, ip, versao):
     """Linha de moxy_limiares: o consenso com as faixas e as metricas."""
     bp1, bp1_bpm, bp2, bp2_bpm = bps
@@ -194,6 +292,10 @@ def _linha_limiares(aid, lim, data, origem_bp, bps, rl, ip, versao):
         'fc_valida': int(bp1_bpm is not None or bp2_bpm is not None),
         'avisos_json': json.dumps((lc.get('avisos') or []) + (co.get('avisos') or []),
                                   ensure_ascii=False),
+        # a tabela inteira: valores de cada bloco, cada metodo com a sua
+        # avaliacao contra as faixas, o consenso e a confirmacao por deriva
+        'metodos_json': json.dumps(lim.get('metodos_blocos') or {},
+                                   ensure_ascii=False),
         'gravado_em': datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
     }
 
@@ -2319,8 +2421,20 @@ def registar(app):
                 vo2 = {'ok': False, 'erro': f'{type(e).__name__}: {e}',
                       'motivo': f'falha ao calcular: {type(e).__name__}: {e}'}
 
+            # ── metodos por bloco: ultimo minuto, 3 segmentos, deriva ──
+            try:
+                _cn_mb = dict(canais)
+                if 'heartrate' in set(d.get('canais_invalidos') or []) \
+                        or not fc_ok:
+                    _cn_mb.pop('heartrate', None)
+                metodos_bl = _metodos_por_bloco(aid, t, _cn_mb, blocos, mod, tipo)
+            except Exception as e:
+                metodos_bl = {'ok': False,
+                              'motivo': f'{type(e).__name__}: {e}'}
+
             return jsonify({
                 'status': 'ok', 'activity_id': aid, 'modalidade': mod,
+                'metodos_blocos': metodos_bl,
                 'fc_utilizavel': fcu,
                 'fc_valida': fc_ok,
                 'aviso_fc': d.get('aviso_fc'),
@@ -2471,6 +2585,15 @@ def registar(app):
                 bp1, bp1_bpm = _c1
                 bp2, bp2_bpm = _c2
                 origem_bp = origem1 = origem2 = 'consenso dos métodos (mediana)'
+            # Primeiro de tudo, num teste em degraus: os metodos por bloco
+            # (ultimo minuto, 3 segmentos, Dmax, RPE, alfa1). Sao os que
+            # batem com as faixas aprovadas nos 3 testes Moxy.
+            _mbc = ((lim.get('metodos_blocos') or {}).get('consenso')) or {}
+            if _mbc.get('ok'):
+                bp1, bp1_bpm = _mbc['bp1']['watts'], _mbc['bp1']['bpm']
+                bp2, bp2_bpm = _mbc['bp2']['watts'], _mbc['bp2']['bpm']
+                origem_bp = origem1 = origem2 = (
+                    'métodos por bloco, último minuto (mediana)')
 
             # limiares opticos das duas transicoes de Yogev
             lr = lim.get('lt1_reoxigenacao') or {}

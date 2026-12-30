@@ -189,7 +189,7 @@ PAINEL_JS = r"""
 // ══ Painel Moxy ═══════════════════════════════════════════════════════════
 const PN={tab:'limiares',mod:null,A:null,B:null,sessoes:null,testes:{},pedidos:{},
  vstLista:[],pares:[],vst:{},vstPedidos:{},ocup:{},feito:{},vstAgora:{},pronto:false,
- dados:{},dadosPed:{},sesId:null,corte:{},on:{sessao:['smo2','heartrate'],vst:['smo2','heartrate']},xcanal:'smo2',cmpK:'smo2',plano:{}};
+ dados:{},dadosPed:{},sesId:null,corte:{},on:{sessao:['smo2','heartrate'],vst:['smo2','heartrate']},xcanal:'smo2',cmpK:'smo2',derK:'smo2',plano:{}};
 // cores do painel: as variáveis CSS de .pnsub/#mxPn são a fonte
 const PN_COR=(function(){const cs=getComputedStyle(document.getElementById('pnTabs')),v=(k,f)=>(cs.getPropertyValue(k).trim()||f);
  return {bp1:v('--bp1','#d28e05'),bp2:v('--bp2','#eb6263'),smo2:v('--a','#338ced'),fc:v('--b','#e76624'),ok:v('--ok','#0aac23'),tx2:v('--tx2','#a9a69e')}})();
@@ -768,8 +768,8 @@ function pnVstGraficos(e){
  return pnBotoesCanais('vst',d&&!d.erro?d.inval:[])
  +'<div class="pn" style="padding:8px">'+(d?(d.erro?'<div class="vazio">'+pnEsc(d.erro)+'</div>':'<svg class="graf" id="pnVs1" role="img" aria-label="VST por canal"></svg>'):'<p class="carrega">a ler a VST…</p>')
  +'<div class="leg"><span><i style="background:rgba(210,142,5,.55);height:9px"></i>blocos à volta do BP1</span><span><i style="background:rgba(235,98,99,.55);height:9px"></i>blocos à volta do BP2</span><span><i style="background:#d28e05"></i>BP1 do teste</span><span><i style="background:#eb6263"></i>BP2 do teste</span><span><i style="background:rgba(51,140,237,.5);height:9px"></i>MLSS que esta VST mostra</span></div></div>'
- +'<div class="g2" style="margin-top:16px"><div class="pn"><h3 style="font-size:16px">Deriva do SmO2 de cada bloco, contra a potência</h3><svg class="graf" id="pnVs3" role="img" aria-label="Deriva do SmO2 por potência"></svg>'
- +'<p class="mut">Cada ponto é um bloco. Acima da linha −'+String((dv.criterio||{}).estavel_abaixo_de||0.5).replace('.',',')+' %/min o SmO2 estabiliza; abaixo desce até ao fim (ignora os primeiros '+((dv.criterio||{}).transiente_pct||35)+'% do bloco). BP1/BP2: do teste'+(t?' de '+pnDd(t.data):'')+'; faixa azul: o MLSS que esta VST mostra.</p></div>'
+ +'<div class="g2" style="margin-top:16px"><div class="pn"><h3 style="font-size:16px">Deriva de cada bloco, contra a potência</h3>'+pnChipsDer()+'<svg class="graf" id="pnVs3" style="margin-top:8px" role="img" aria-label="Deriva de cada bloco por potência"></svg>'
+ +'<p class="mut">Cada ponto é um bloco; verde estabiliza, vermelho deriva. '+pnDerSinal(dv)[PN.derK].nota+' BP1/BP2: do teste'+(t?' de '+pnDd(t.data):'')+'; faixa azul: o MLSS que esta VST mostra.</p>'+pnDerTabela(dv,t)+'</div>'
  +'<div class="pn"><h3 style="font-size:16px">Teste × VST à mesma potência</h3>'+pnChipsMet('pnXc',PN.xcanal)
  +'<svg class="graf" id="pnVs4" style="margin-top:8px" role="img" aria-label="Teste e VST por potência"></svg><div class="leg"><span>● degrau do teste (último minuto)</span><span>◆ bloco da VST (último minuto)</span><span>RPE: o que marcaste no fim de cada degrau e bloco</span></div></div></div>'
  +'<details class="pndet2"><summary>Blocos da VST</summary><table><thead><tr><th>#</th><th class="n">W</th><th>grupo</th><th class="n">SmO2 início→fim</th><th class="n">deriva %/min</th><th class="n">FC fim</th><th class="n">RPE</th></tr></thead><tbody>'
@@ -784,16 +784,17 @@ function pnPosVst(){
  if(d&&!d.erro) pnFaixas(document.getElementById('pnVs1'),{serie:d.serie,canais:PN.on.vst,inval:d.inval,bp:bp,mlss:ml.r,mlssTxt:ml.txt,
   blocos:bl.map((b,i)=>({t0:b.t0,t1:b.t1,cor:cor(b.grupo),lab:'bloco '+(i+1)+' · '+pnR(b.w)+' W · '+(b.padrao||'curto demais')}))});
  const xc=document.getElementById('pnXc');if(xc)xc.querySelectorAll('[data-x]').forEach(b=>b.onclick=()=>{PN.xcanal=b.dataset.x;pnRender()});
- // deriva por potência
- const el=document.getElementById('pnVs3'); if(el){const B=bl.filter(b=>b.declive!=null&&b.w!=null);
-  if(!B.length) el.innerHTML='<text x="20" y="30" fill="#a9a69e">blocos curtos demais para medir a deriva</text>';
-  else{const est=(dv.criterio||{}).estavel_abaixo_de||0.5,ws=B.map(b=>b.w).concat(bp),x0=Math.floor((Math.min(...ws)-15)/10)*10,x1=Math.ceil((Math.max(...ws)+15)/10)*10;
-   const lo=Math.floor(Math.min(-2,...B.map(b=>b.declive))),hi=Math.ceil(Math.max(.5,...B.map(b=>b.declive)));
-   const g=pnEixo(el,{tit:'',x0:x0,x1:x1,y0:lo,y1:hi,yt:pnPassos(lo,hi,hi-lo),xt:pnPassos(x0,x1,Math.max(1,Math.round((x1-x0)/20)))});let h=g.h;
+ // deriva por potência: o sinal escolhido nos botões
+ const dc=document.getElementById('pnDk');if(dc)dc.querySelectorAll('[data-x]').forEach(b=>b.onclick=()=>{PN.derK=b.dataset.x;pnRender()});
+ const el=document.getElementById('pnVs3'); if(el){const S=pnDerSinal(dv)[PN.derK],B=bl.filter(b=>b[S.campo]!=null&&b.w!=null);
+  if(!B.length) el.innerHTML='<text x="20" y="30" fill="#a9a69e">'+(PN.derK==='smo2'?'blocos curtos demais para medir a deriva':'sem '+S.nome+' válida nesta VST')+'</text>';
+  else{const ws=B.map(b=>b.w).concat(bp),x0=Math.floor((Math.min(...ws)-15)/10)*10,x1=Math.ceil((Math.max(...ws)+15)/10)*10;
+   const ey=pnEscalaY(B.map(b=>b[S.campo]).concat([S.corte,0]),'x');
+   const g=pnEixo(el,{tit:S.nome+' ('+S.un+')',x0:x0,x1:x1,y0:ey.y0,y1:ey.y1,yt:ey.yt,yf:v=>pnF(v,1),xt:pnPassos(x0,x1,Math.max(1,Math.round((x1-x0)/20)))});let h=g.h;
    if(ml.r){const a=Math.max(x0,ml.r[0]),b=Math.min(x1,ml.r[1]);if(b>a)h+='<rect x="'+g.X(a)+'" y="'+g.PT+'" width="'+(g.X(b)-g.X(a))+'" height="'+(g.H-g.PT-g.PB)+'" fill="#338ced" fill-opacity=".16"/>'}
-   h+='<line x1="'+g.PL+'" x2="'+(g.W-g.PR)+'" y1="'+g.Y(0)+'" y2="'+g.Y(0)+'" stroke="#6e7681"/><line x1="'+g.PL+'" x2="'+(g.W-g.PR)+'" y1="'+g.Y(-est)+'" y2="'+g.Y(-est)+'" stroke="#ece6da" stroke-dasharray="5 4"/><text x="'+(g.PL+4)+'" y="'+(g.Y(-est)-4)+'" fill="#ece6da" font-size="11">−'+String(est).replace('.',',')+' %/min</text>';
+   h+='<line x1="'+g.PL+'" x2="'+(g.W-g.PR)+'" y1="'+g.Y(0)+'" y2="'+g.Y(0)+'" stroke="#6e7681"/><line x1="'+g.PL+'" x2="'+(g.W-g.PR)+'" y1="'+g.Y(S.corte)+'" y2="'+g.Y(S.corte)+'" stroke="#ece6da" stroke-dasharray="5 4"/><text x="'+(g.PL+4)+'" y="'+(g.Y(S.corte)-4)+'" fill="#ece6da" font-size="11">'+(S.corte>0?'+':'−')+pnF(Math.abs(S.corte),1)+' '+S.un+'</text>';
    if(bp.length)h+=pnLinhaV(g,bp[0],'BP1 '+pnR(bp[0]),PN_COR.bp1)+pnLinhaV(g,bp[1],'BP2 '+pnR(bp[1]),PN_COR.bp2);
-   B.forEach(b=>{const des=b.padrao==='desce até ao fim';h+='<circle data-tip="'+pnEsc(pnR(b.w)+' W · deriva '+pnF(b.declive,2)+' %/min · '+b.padrao)+'" cx="'+g.X(b.w)+'" cy="'+g.Y(b.declive)+'" r="7" fill="'+(des?PN_COR.bp2:PN_COR.ok)+'" stroke="#1e2125" stroke-width="2"/>'});
+   B.forEach(b=>{const ok=S.estavel(b[S.campo]);h+='<circle data-tip="'+pnEsc(pnR(b.w)+' W · '+S.nome+' '+pnF(b[S.campo],2)+' '+S.un+' · '+(ok?'estabiliza':'deriva'))+'" cx="'+g.X(b.w)+'" cy="'+g.Y(b[S.campo])+'" r="7" fill="'+(ok?PN_COR.ok:PN_COR.bp2)+'" stroke="#1e2125" stroke-width="2"/>'});
    el.innerHTML=h;pnLigarTip(el)}}
  // teste × VST à mesma potência
  const ex=document.getElementById('pnVs4'); if(!ex) return;
@@ -809,6 +810,19 @@ function pnPosVst(){
  vv.forEach(p=>h+='<rect data-tip="'+pnEsc('VST · '+pnR(p.w)+' W · '+M[0]+' '+pnF(p.v,M[3])+' '+M[1])+'" x="'+(g.X(p.w)-5)+'" y="'+(g.Y(p.v)-5)+'" width="10" height="10" transform="rotate(45 '+g.X(p.w)+' '+g.Y(p.v)+')" fill="'+M[2]+'" stroke="#1e2125" stroke-width="2"/>');
  ex.innerHTML=h;pnLigarTip(ex);
 }
+// Sinais de deriva da VST: SmO2 (desde 35% do bloco), FC e fR (desde 90 s).
+// Cortes vindos do servidor (metodos_blocos); a fR é o 3.º sinal, a validar.
+function pnDerSinal(dv){const c=dv.criterio||{},es=c.estavel_abaixo_de||0.5,fc=c.fc_max_por_min||2,fr=c.fr_max_por_min||2,d90=c.deriva_desde_s||90;
+ return {smo2:{nome:'SmO2',campo:'declive',un:'%/min',corte:-es,estavel:v=>v>-es,nota:'SmO2: acima da linha −'+pnF(es,1)+' %/min estabiliza; ignora os primeiros '+(c.transiente_pct||35)+'% do bloco.'},
+  fc:{nome:'FC',campo:'fc_der',un:'bpm/min',corte:fc,estavel:v=>v<=fc,nota:'FC: abaixo de +'+pnF(fc,1)+' bpm/min estabiliza, desde os '+d90+' s do bloco. Em blocos de 4–6 min ainda entra parte da subida inicial.'},
+  fr:{nome:'fR',campo:'fr_der',un:'resp/min por min',corte:fr,estavel:v=>v<fr,nota:'fR (3.º sinal): abaixo de +'+pnF(fr,1)+' resp/min por minuto estabiliza, desde os '+d90+' s. Corte tirado do backtest de 12/2026, ainda por validar; no Row e no Ski a fR acompanha a cadência.'}}}
+function pnChipsDer(){return '<div class="chips" id="pnDk" role="group" aria-label="Sinal de deriva">'+[['smo2','SmO2'],['fc','FC'],['fr','fR']].map(([k,l])=>'<button data-x="'+k+'" class="'+(PN.derK===k?'on':'')+'" aria-pressed="'+(PN.derK===k)+'">'+l+'</button>').join('')+'</div>'}
+// Por sinal: os blocos abaixo do BP2 estabilizam e os de cima derivam?
+function pnDerTabela(dv,t){if(!t||!t.ok||!t.consenso)return '';const bp2=t.bp2[0],S=pnDerSinal(dv);
+ const lin=Object.keys(S).map(k=>{const s=S[k],B=(dv.blocos||[]).filter(b=>b[s.campo]!=null&&b.w!=null);if(!B.length)return '<tr><td>'+s.nome+'</td><td class="n mut" colspan="3">sem dados</td></tr>';
+  const ab=B.filter(b=>b.w<bp2-3),ac=B.filter(b=>b.w>=bp2-3),e=ab.filter(b=>s.estavel(b[s.campo])).length,d=ac.filter(b=>!s.estavel(b[s.campo])).length;
+  return '<tr><td>'+s.nome+'</td><td class="n">'+e+'/'+ab.length+'</td><td class="n">'+d+'/'+ac.length+'</td><td class="n"><b>'+(e+d)+'/'+B.length+'</b></td></tr>'}).join('');
+ return '<table style="margin-top:8px"><thead><tr><th>Sinal</th><th class="n">abaixo do BP2 estabilizam</th><th class="n">no BP2 ou acima derivam</th><th class="n">concordam</th></tr></thead><tbody>'+lin+'</tbody></table>'}
 function pnHistoricoVst(){if(!PN.pares.length) return '';
  return '<div class="pn" style="margin-top:16px"><h3>Verificações gravadas</h3><table><thead><tr><th>Modalidade</th><th>VST</th><th>Teste Moxy</th><th>Gravado</th><th>Gravado pelo método anterior (FC/RPE)</th></tr></thead><tbody>'
  +PN.pares.map(p=>{const v=PN.vstLista.find(x=>x.id===p.vst_activity_id)||{};const s=(PN.sessoes||[]).find(x=>x.id===p.moxy_activity_id)||{};

@@ -7435,6 +7435,7 @@ def registar(app):
             _sys.path.insert(0, _os.path.join(
                 _os.path.dirname(_os.path.abspath(__file__)), 'utils'))
             import nirs_breakpoints as nbk
+            import metodos_blocos as _mb
             vid = str(vst_activity_id).strip().strip('/').split('/')[-1]
             d = _json_de(api_moxy_dados(vid)) or {}
             if d.get('status') != 'ok':
@@ -7447,6 +7448,11 @@ def registar(app):
             sm_f = cn_.get('smo2') or sm
             hr = cn_.get('heartrate') or []
             w_ = cn_.get('watts') or []
+            inval = set(d.get('canais_invalidos') or [])
+            # deriva da FC e da fR desde os 90 s do bloco (mesma janela da
+            # verificação gravada em metodos_blocos); canal inválido fica None
+            der_ser = {k: (None if k in inval else cn_.get(k))
+                       for k in ('heartrate', 'respiration')}
             ons = [b for b in ((d.get('blocos') or {}).get('blocos') or [])
                    if b.get('on')]
             try:
@@ -7484,6 +7490,11 @@ def registar(app):
                     'bpm_fim': _media(hr, t1 - 60, t1),
                     'rpe': r.get('rpe'), 'grupo': r.get('grupo'),
                 })
+                for k, nome in (('heartrate', 'fc_der'), ('respiration', 'fr_der')):
+                    s_ = der_ser[k]
+                    v_ = (nbk._declive_por_min(t, s_, t0 + _mb.ESTAVEL_DESDE_S, t1)
+                          if s_ and dur >= nbk.DUR_MINIMA else None)
+                    blocos[-1][nome] = None if v_ is None else round(v_, 2)
             ini = ((d.get('corte_proposto') or {}).get('inicio_s') or 0) - 120
             serie = [[int(t[i]),
                       round(w_[i]) if i < len(w_) and w_[i] is not None else None,
@@ -7498,7 +7509,10 @@ def registar(app):
                          'mlss_entre', 'motivo', 'limite_superior',
                          'aviso_duracao')},
                 'criterio': {'transiente_pct': round(nbk.TRANSIENTE * 100),
-                             'estavel_abaixo_de': nbk.ESTAVEL_POR_MIN},
+                             'estavel_abaixo_de': nbk.ESTAVEL_POR_MIN,
+                             'deriva_desde_s': _mb.ESTAVEL_DESDE_S,
+                             'fc_max_por_min': _mb.DERIVA_FC_BPM_MIN,
+                             'fr_max_por_min': _mb.DERIVA_FR_POR_MIN},
             })
         except Exception as e:
             return jsonify({'status': 'erro', 'mensagem': str(e),

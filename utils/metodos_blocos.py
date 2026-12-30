@@ -21,6 +21,9 @@ A1_S = 120               # DFA-a1: media dos ultimos 2 min
 # Deriva a partir da qual o bloco "nao estabiliza" (VST)
 DERIVA_SMO2_PCT_MIN = -0.5   # SmO2 a descer mais do que isto
 DERIVA_FC_BPM_MIN = 2.0      # FC a subir mais do que isto (a deriva cardiaca normal fica abaixo)
+# fR a subir mais do que isto (resp/min por min). Backtest de 12/2026 nas 3
+# VST: 0,3-1,7 nos blocos leves, 2,5-4 nos mais pesados. Corte a validar.
+DERIVA_FR_POR_MIN = 2.0
 RPE_BP1, RPE_BP2 = 4, 7
 A1_BP1, A1_BP2 = 0.75, 0.50
 
@@ -199,12 +202,13 @@ def confirmacao_blocos(blocos, bp2_de=None):
     """
     linhas = []
     for b in sorted(blocos, key=lambda z: z['watts']):
-        ds, df = b.get('smo2_deriva'), b.get('heartrate_deriva')
+        ds, df, dr = b.get('smo2_deriva'), b.get('heartrate_deriva'), b.get('respiration_deriva')
         linhas.append({
             'watts': b['watts'], 'duracao_s': b['duracao_s'],
-            'smo2_deriva': ds, 'fc_deriva': df,
+            'smo2_deriva': ds, 'fc_deriva': df, 'fr_deriva': dr,
             'smo2_estavel': None if ds is None else ds >= DERIVA_SMO2_PCT_MIN,
             'fc_estavel': None if df is None else df <= DERIVA_FC_BPM_MIN,
+            'fr_estavel': None if dr is None else dr < DERIVA_FR_POR_MIN,
             'abaixo_do_bp2': None if bp2_de is None else b['watts'] < bp2_de,
         })
 
@@ -241,10 +245,12 @@ def confirmacao_blocos(blocos, bp2_de=None):
             conf['abaixo_estaveis'] == conf['abaixo_total'] and \
             conf['acima_derivam'] == conf['acima_total']
     return {'blocos': linhas, 'mlss_smo2': mlss('smo2_estavel'),
-            'mlss_fc': mlss('fc_estavel'), 'confirmacao_bp2': conf,
+            'mlss_fc': mlss('fc_estavel'), 'mlss_fr': mlss('fr_estavel'),
+            'confirmacao_bp2': conf,
             'criterio': (f'estável: SmO2 a descer menos de '
-                         f'{abs(DERIVA_SMO2_PCT_MIN)} %/min e FC a subir menos '
-                         f'de {DERIVA_FC_BPM_MIN} bpm/min, a partir dos '
+                         f'{abs(DERIVA_SMO2_PCT_MIN)} %/min, FC a subir menos '
+                         f'de {DERIVA_FC_BPM_MIN} bpm/min e fR a subir menos de '
+                         f'{DERIVA_FR_POR_MIN} resp/min por min, a partir dos '
                          f'{ESTAVEL_DESDE_S} s do bloco')}
 
 

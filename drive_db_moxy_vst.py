@@ -26,6 +26,7 @@ Regra de upload:
 import os
 import json
 import sqlite3
+import threading
 import datetime
 
 from moxy_vst_schema import aplicar_schema
@@ -157,7 +158,19 @@ def download():
 
 # ─── Upload ───────────────────────────────────────────────────────────────────
 
+# O servidor atende pedidos em threads. Uma gravação longa (verificação VST:
+# streams + resultado, até 2 min) segura este lock do início ao upload, para
+# que outra gravação não abra transação a meio do checkpoint de quem sobe.
+# RLock: quem já o tem pode chamar upload() sem se bloquear a si próprio.
+ESCRITA = threading.RLock()
+
+
 def upload():
+    with ESCRITA:
+        return _upload()
+
+
+def _upload():
     """(ok, detalhe). Sobe moxy_vst_historico.db para o Drive.
 
     Ordem obrigatória: metadados → checkpoint do WAL → integridade →

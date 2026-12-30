@@ -12,6 +12,7 @@ Usado por drive_db_perfil.py e drive_db_moxy_vst.py. Regras:
 import datetime
 import json
 import os
+import time
 import shutil
 import sqlite3
 import tempfile
@@ -63,7 +64,7 @@ def integridade(caminho):
             shutil.rmtree(tmpdir, ignore_errors=True)
 
 
-def consolidar_wal(caminho):
+def consolidar_wal(caminho, espera_s=90):
     """Checkpoint TRUNCATE: move o conteúdo do -wal para o ficheiro principal.
 
     Levanta RuntimeError se o checkpoint não conseguiu consolidar tudo
@@ -71,13 +72,21 @@ def consolidar_wal(caminho):
     """
     if not os.path.exists(caminho):
         raise RuntimeError('ficheiro local inexistente')
-    cn = sqlite3.connect(caminho)
-    try:
-        busy, _log, _ckpt = cn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
-        if busy:
+    # O servidor atende pedidos em paralelo: uma leitura ou outra gravação
+    # pode ter a base aberta neste instante. Espera e tenta de novo em vez
+    # de recusar o upload à primeira.
+    fim = time.monotonic() + espera_s
+    while True:
+        cn = sqlite3.connect(caminho, timeout=min(10, max(0.1, fim - time.monotonic())))
+        try:
+            busy, _log, _ckpt = cn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+        finally:
+            cn.close()
+        if not busy:
+            return
+        if time.monotonic() >= fim:
             raise RuntimeError('checkpoint WAL bloqueado (transação aberta)')
-    finally:
-        cn.close()
+        time.sleep(1)
 
 
 def arquivar_grupo(caminho, rotulo):

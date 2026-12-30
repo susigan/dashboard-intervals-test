@@ -6724,8 +6724,11 @@ def registar(app):
                 _persist_erro = None
                 if persistir:
                     # ── Persistir no moxy_vst_historico.db (banco canônico) ──────
+                    # Uma verificação de cada vez: duas em paralelo bloqueavam
+                    # o checkpoint do WAL uma da outra e nenhuma subia ao Drive.
+                    import drive_db_moxy_vst as _mvdb_c
+                    _mvdb_c.ESCRITA.acquire()
                     try:
-                        import drive_db_moxy_vst as _mvdb_c
                         _cn_c = _mvdb_c.get_moxy_vst_conn()
                         _cn_c.row_factory = __import__('sqlite3').Row
 
@@ -6919,6 +6922,8 @@ def registar(app):
                     except Exception as _e_mvdb_c:
                         _persist_erro = str(_e_mvdb_c)
                         print(f'[comparar][moxy_vst_historico.db] {_e_mvdb_c}')
+                    finally:
+                        _mvdb_c.ESCRITA.release()
             except Exception as _e_cmp_c:
                 import traceback as _tb_cmp_c
                 _persist_erro = str(_e_cmp_c)

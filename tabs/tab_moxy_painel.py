@@ -189,7 +189,7 @@ PAINEL_JS = r"""
 // ══ Painel Moxy ═══════════════════════════════════════════════════════════
 const PN={tab:'limiares',mod:null,A:null,B:null,sessoes:null,testes:{},pedidos:{},
  vstLista:[],pares:[],vst:{},vstPedidos:{},ocup:{},feito:{},vstAgora:{},pronto:false,
- dados:{},dadosPed:{},sesId:null,corte:{},on:{sessao:['smo2','heartrate'],vst:['smo2','heartrate']},xcanal:'smo2',plano:{}};
+ dados:{},dadosPed:{},sesId:null,corte:{},on:{sessao:['smo2','heartrate'],vst:['smo2','heartrate']},xcanal:'smo2',cmpK:'smo2',plano:{}};
 // cores do painel: as variáveis CSS de .pnsub/#mxPn são a fonte
 const PN_COR=(function(){const cs=getComputedStyle(document.getElementById('pnTabs')),v=(k,f)=>(cs.getPropertyValue(k).trim()||f);
  return {bp1:v('--bp1','#d28e05'),bp2:v('--bp2','#eb6263'),smo2:v('--a','#338ced'),fc:v('--b','#e76624'),ok:v('--ok','#0aac23'),tx2:v('--tx2','#a9a69e')}})();
@@ -391,19 +391,40 @@ function pnTabMetodos(t){const L=t.est||[];if(!L.length)return '<div class="vazi
 // ── gráficos (SVG, com tooltip) ──────────────────────────────────────────
 function pnLigarTip(root){const tip=document.getElementById('pnTip');if(!root||!tip)return;
  root.querySelectorAll('[data-tip]').forEach(el=>{el.addEventListener('mousemove',e=>{tip.style.display='block';tip.style.left=(e.clientX+12)+'px';tip.style.top=(e.clientY-28)+'px';tip.textContent=el.dataset.tip});el.addEventListener('mouseleave',()=>tip.style.display='none')})}
-function pnGrafDegraus(id,series,bps){
- const svg=document.getElementById(id);if(!svg)return;
- const W=660,Hh=260,PL=40,PR=14,PT=34,PB=26;const all=series.flatMap(s=>s.t.blocos.filter(b=>b[0]!=null));
- if(!all.length){svg.innerHTML='<text x="330" y="130" fill="#8f8b83" text-anchor="middle">sem degraus</text>';return}
- const ws=all.map(b=>b[0]),sm=all.map(b=>b[1]).filter(v=>v!=null);const w0=Math.min(...ws)-10,w1=Math.max(...ws)+10;
- let s0=Math.floor(Math.min(...sm)/5)*5,s1=Math.ceil(Math.max(...sm)/5)*5;if(s1-s0<10)s1=s0+10;
- const X=w=>PL+(w-w0)/(w1-w0)*(W-PL-PR),Y=v=>PT+(s1-v)/(s1-s0)*(Hh-PT-PB);let h='';
- for(let v=s0;v<=s1;v+=5)h+='<line x1="'+PL+'" x2="'+(W-PR)+'" y1="'+Y(v)+'" y2="'+Y(v)+'" stroke="#2b2f35"/><text x="'+(PL-6)+'" y="'+(Y(v)+4)+'" fill="#8f8b83" font-size="11" text-anchor="end">'+v+'</text>';
- if(series.length===1)series[0].t.blocos.forEach(b=>{if(b[0]==null)return;const x=X(b[0]),hh=(b[0]-w0)/(w1-w0)*(Hh-PT-PB)*0.8;h+='<rect x="'+(x-14)+'" y="'+(Hh-PB-hh)+'" width="28" height="'+hh+'" rx="3" fill="#2b2f35"/>'});
- let lx=-99;[...new Set(ws)].sort((p,q)=>p-q).forEach(w=>{if(X(w)-lx<26)return;lx=X(w);h+='<text x="'+X(w)+'" y="'+(Hh-8)+'" fill="#a9a69e" font-size="10.5" text-anchor="middle">'+w+'</text>'});
- (bps||[]).forEach(([w,l,c])=>{if(w==null)return;const x=X(w);h+='<line x1="'+x+'" x2="'+x+'" y1="'+(PT-6)+'" y2="'+(Hh-PB)+'" stroke="'+c+'" stroke-width="1.5"/><rect x="'+(x-18)+'" y="4" width="36" height="22" rx="7" fill="#ece6da"/><rect x="'+(x-18)+'" y="4" width="36" height="7" rx="3" fill="'+c+'"/><text x="'+x+'" y="22" font-size="10.5" font-weight="700" text-anchor="middle" fill="#1c1d1f">'+l+'</text>'});
- series.forEach(s=>{const p=s.t.blocos.filter(b=>b[0]!=null&&b[1]!=null);h+='<polyline points="'+p.map(b=>X(b[0])+','+Y(b[1])).join(' ')+'" fill="none" stroke="'+s.c+'" stroke-width="2"/>';
-  p.forEach(b=>h+='<circle data-tip="'+pnEsc(s.lab+': '+b[0]+' W · SmO2 '+b[1]+'%'+(b[2]?' · FC '+b[2]:'')+(b[3]!=null?' · RPE '+b[3]:''))+'" cx="'+X(b[0])+'" cy="'+Y(b[1])+'" r="5" fill="'+s.c+'" stroke="#1e2125" stroke-width="2"/>')});
+// Pontos {w,v} de um teste para a métrica k: das colunas do degrau, ou da
+// série (último minuto do bloco) quando a métrica não tem coluna. null = a ler.
+function pnPontosDegrau(t,k){
+ if(k in PN_COL_DEGRAU)return t.blocos.filter(b=>b[0]!=null&&b[PN_COL_DEGRAU[k]]!=null).map(b=>({w:b[0],v:b[PN_COL_DEGRAU[k]]}));
+ const dt=PN.dados[t.id];if(!dt){pnCarregarDados(t.id);return null}
+ if(dt.erro||(dt.inval||[]).includes(k))return [];
+ return pnDegraus(t,dt,[-1e9,1e9]).map(x=>({w:x.b[0],v:x.bl?pnMedia(dt.serie,k,x.bl.t1-60,x.bl.t1):null})).filter(p=>p.w!=null&&p.v!=null);
+}
+// Escala Y com passos redondos. RPE fica em 0–10, de 2 em 2.
+function pnEscalaY(vs,k){let a=Math.min(...vs),b=Math.max(...vs);
+ if(k==='rpe'){a=Math.max(0,Math.floor(a/2)*2);b=Math.min(10,Math.ceil(b/2)*2);if(b-a<4)b=Math.min(10,a+4);return {y0:a,y1:b,yt:pnPassos(a,b,(b-a)/2)}}
+ const r=(b-a)||1,e=Math.pow(10,Math.floor(Math.log10(r/4))),st=[1,2,2.5,5,10].map(m=>m*e).find(x=>r/x<=4)||10*e;
+ a=Math.floor(a/st)*st;b=Math.ceil(b/st)*st;if(a===b)b=a+st;return {y0:a,y1:b,yt:pnPassos(a,b,Math.round((b-a)/st))}}
+// series: [{t,c,lab}]; bps: [[w,rótulo,cor,tracejado]]; k: métrica do eixo Y
+function pnChipsMet(id,cur){return '<div class="chips" id="'+id+'" role="group" aria-label="Métrica no eixo Y">'+['smo2','heartrate','respiration','dfa_a1','rpe'].map(k=>'<button data-x="'+k+'" class="'+(cur===k?'on':'')+'" aria-pressed="'+(cur===k)+'">'+PN_MET[k][0]+'</button>').join('')+'</div>'}
+function pnGrafDegraus(id,series,bps,k){
+ const svg=document.getElementById(id);if(!svg)return;k=k||'smo2';const M=PN_MET[k];
+ const W=660,Hh=260,PL=40,PR=14,PT=34,PB=26;
+ const P=series.map(s=>pnPontosDegrau(s.t,k));
+ if(P.some(p=>p===null)){svg.innerHTML='<text x="330" y="130" fill="#8f8b83" text-anchor="middle">a ler as séries…</text>';return}
+ const all=P.flat();
+ if(!all.length){svg.innerHTML='<text x="330" y="130" fill="#8f8b83" text-anchor="middle">sem '+pnEsc(M[0])+' nestes degraus</text>';return}
+ const ws=all.map(p=>p.w).concat((bps||[]).map(b=>b[0]).filter(w=>w!=null)),w0=Math.min(...ws)-10,w1=Math.max(...ws)+10;
+ const e=pnEscalaY(all.map(p=>p.v),k),dec=M[3];
+ const X=w=>PL+(w-w0)/(w1-w0)*(W-PL-PR),Y=v=>PT+(e.y1-v)/(e.y1-e.y0)*(Hh-PT-PB);let h='';
+ e.yt.forEach(v=>h+='<line x1="'+PL+'" x2="'+(W-PR)+'" y1="'+Y(v)+'" y2="'+Y(v)+'" stroke="#2b2f35"/><text x="'+(PL-6)+'" y="'+(Y(v)+4)+'" fill="#8f8b83" font-size="11" text-anchor="end">'+pnF(v,k==='rpe'?0:dec)+'</text>');
+ if(series.length===1)P[0].forEach(p=>{const x=X(p.w),hh=(p.w-w0)/(w1-w0)*(Hh-PT-PB)*0.8;h+='<rect x="'+(x-14)+'" y="'+(Hh-PB-hh)+'" width="28" height="'+hh+'" rx="3" fill="#2b2f35"/>'});
+ let lx=-99;[...new Set(all.map(p=>p.w))].sort((p,q)=>p-q).forEach(w=>{if(X(w)-lx<26)return;lx=X(w);h+='<text x="'+X(w)+'" y="'+(Hh-8)+'" fill="#a9a69e" font-size="10.5" text-anchor="middle">'+pnR(w)+'</text>'});
+ // marco contínuo: pastilha em cima; tracejado: pastilha em baixo, para não se taparem
+ (bps||[]).forEach(([w,l,c,tr])=>{if(w==null)return;const x=X(w),lw=Math.max(36,l.length*6.6+10),y=tr?Hh-PB-26:4;
+  h+='<line x1="'+x+'" x2="'+x+'" y1="'+(PT-6)+'" y2="'+(Hh-PB)+'" stroke="'+c+'" stroke-width="1.5"'+(tr?' stroke-dasharray="5 4"':'')+'/><g data-tip="'+pnEsc(l+' · '+pnR(w)+' W')+'"><rect x="'+(x-lw/2)+'" y="'+y+'" width="'+lw+'" height="22" rx="7" fill="#ece6da"/><rect x="'+(x-lw/2)+'" y="'+y+'" width="'+lw+'" height="7" rx="3" fill="'+c+'"/><text x="'+x+'" y="'+(y+18)+'" font-size="10.5" font-weight="700" text-anchor="middle" fill="#1c1d1f">'+pnEsc(l)+'</text></g>'});
+ series.forEach((s,i)=>{const p=P[i].slice().sort((a,b)=>a.w-b.w);if(!p.length)return;
+  h+='<polyline points="'+p.map(q=>X(q.w)+','+Y(q.v)).join(' ')+'" fill="none" stroke="'+s.c+'" stroke-width="2"/>';
+  p.forEach(q=>h+='<circle data-tip="'+pnEsc(s.lab+': '+pnR(q.w)+' W · '+M[0]+' '+pnF(q.v,dec)+(M[1]?' '+M[1]:''))+'" cx="'+X(q.w)+'" cy="'+Y(q.v)+'" r="5" fill="'+s.c+'" stroke="#1e2125" stroke-width="2"/>')});
  svg.innerHTML=h;pnLigarTip(svg);
 }
 function pnRpeBloco(){const ms=pnMods();return '<div class="pn" style="margin-top:18px"><h3>RPE por zona, marcado por ti</h3><p class="mut" style="margin:0 0 8px">Cada ponto é o RPE que gravaste no fim de um degrau (●) ou de um bloco da VST (◆). Z1 abaixo do BP1, Z2 entre BP1 e BP2, Z3 acima do BP2.</p>'
@@ -436,6 +457,7 @@ function pnGrafRpe(m){const svg=document.getElementById('pnRp_'+m);if(!svg)retur
 // nada de dois eixos no mesmo gráfico.
 const PN_CAN={smo2:['SmO2','%',PN_COR.smo2,1],heartrate:['FC','bpm',PN_COR.fc,0],respiration:['Respiração','/min',PN_COR.bp1,1],
  dfa_a1:['DFA-α1','','#9887ef',2],thb:['THb','g/dL','#00a888',2],hhb:['HHb','','#e24d8b',1]};
+const PN_MET=Object.assign({},PN_CAN,{rpe:['RPE','','#c9a7ff',0]});
 const PN_COLS=['watts','smo2','heartrate','respiration','dfa_a1','thb','hhb'];
 const PN_ZC=['#0f6b1e','#8a5d03','#9c3a3b'];
 function pnCol(k){return 1+PN_COLS.indexOf(k)}
@@ -665,7 +687,7 @@ function pnVCmp(){
  const opt=sel=>ts.map(t=>'<option value="'+t.id+'" '+(t.id===sel?'selected':'')+'>'+pnDd(t.data)+(t.id===ts[0].id?' (último)':'')+'</option>').join('');
  const dl=(x,y)=>x==null||y==null?'':'<div class="d" style="color:'+(y-x>=0?PN_COR.ok:PN_COR.bp2)+'">'+(y-x>=0?'+':'')+pnR(y-x)+' W</div>';
  h+='<label class="mut">Teste A <select id="pnSa">'+opt(PN.A)+'</select></label><label class="mut">Teste B <select id="pnSb">'+opt(PN.B)+'</select></label><span class="mut">'+ts.length+' testes '+m+' com BP1/BP2'+(faltam?' · a calcular '+faltam:'')+'</span></div>';
- h+='<div class="g2"><div class="pn"><h3>SmO2 por degrau: A × B</h3><svg id="pnGc" viewBox="0 0 660 260" width="100%" role="img" aria-label="SmO2 por degrau, A e B"></svg><div class="leg"><span><i style="background:#338ced"></i>A · '+pnDd(ta.data)+'</span><span><i style="background:#e76624"></i>B · '+pnDd(tb.data)+'</span><span>marcos: BP do teste B</span></div></div>'
+ h+='<div class="g2"><div class="pn"><h3>'+PN_MET[PN.cmpK][0]+' por degrau: A × B</h3>'+pnChipsMet('pnCk',PN.cmpK)+'<svg id="pnGc" viewBox="0 0 660 260" width="100%" style="margin-top:8px" role="img" aria-label="'+PN_MET[PN.cmpK][0]+' por degrau, A e B"></svg><div class="leg"><span><i style="background:#338ced"></i>A · '+pnDd(ta.data)+'</span><span><i style="background:#e76624"></i>B · '+pnDd(tb.data)+'</span><span><i style="background:none;border-top:2px dashed #d28e05;height:0"></i>BP de A</span><span><i style="background:#d28e05"></i>BP de B</span></div></div>'
   +'<div class="pn"><h3>Marcos lado a lado</h3><div style="display:grid;grid-template-columns:1fr 1fr;gap:14px"><div><p class="mut" style="text-align:center">A · '+pnDd(ta.data)+'</p><div class="marcos">'+pnBorne('BP1',ta.bp1[0],ta.bp1[1],null,'<div class="d">&nbsp;</div>')+pnBorne('BP2',ta.bp2[0],ta.bp2[1],null,'<div class="d">&nbsp;</div>')+'</div></div>'
   +'<div><p class="mut" style="text-align:center">B · '+pnDd(tb.data)+'</p><div class="marcos">'+pnBorne('BP1',tb.bp1[0],tb.bp1[1],null,dl(ta.bp1[0],tb.bp1[0]))+pnBorne('BP2',tb.bp2[0],tb.bp2[1],null,dl(ta.bp2[0],tb.bp2[0]))+'</div></div></div><p class="mut" style="margin-top:10px">Δ em B = B − A. A verde subiu, a vermelho desceu.</p></div></div>';
  h+='<div class="g2" style="margin-top:16px"><div class="pn"><h3>BP1 e BP2 ao longo do tempo ('+m+')</h3><svg id="pnGt" viewBox="0 0 660 230" width="100%" role="img" aria-label="BP1 e BP2 ao longo do tempo"></svg><div class="leg"><span><i style="background:#d28e05"></i>BP1</span><span><i style="background:#eb6263"></i>BP2</span><span>· clica num ponto para o pôr em B</span></div></div>'+pnTabTodos(m,todos)+'</div>';
@@ -681,7 +703,9 @@ function pnTabTodos(m,todos){
 function pnPosCmp(){
  const ts=pnSessoesMod(PN.mod).map(s=>pnTeste(s.id)).filter(t=>t&&t.ok&&t.consenso);if(ts.length<2)return;
  const ta=ts.find(t=>t.id===PN.A),tb=ts.find(t=>t.id===PN.B);
- pnGrafDegraus('pnGc',[{t:ta,c:PN_COR.smo2,lab:'A '+pnDd(ta.data)},{t:tb,c:PN_COR.fc,lab:'B '+pnDd(tb.data)}],[[tb.bp1[0],'BP1',PN_COR.bp1],[tb.bp2[0],'BP2',PN_COR.bp2]]);
+ pnGrafDegraus('pnGc',[{t:ta,c:PN_COR.smo2,lab:'A '+pnDd(ta.data)},{t:tb,c:PN_COR.fc,lab:'B '+pnDd(tb.data)}],
+  [[ta.bp1[0],'A BP1',PN_COR.bp1,1],[ta.bp2[0],'A BP2',PN_COR.bp2,1],[tb.bp1[0],'B BP1',PN_COR.bp1],[tb.bp2[0],'B BP2',PN_COR.bp2]],PN.cmpK);
+ const ck=document.getElementById('pnCk');if(ck)ck.querySelectorAll('[data-x]').forEach(b=>b.onclick=()=>{PN.cmpK=b.dataset.x;pnRender()});
  pnGrafTempo(ts);
  const sa=document.getElementById('pnSa'),sb=document.getElementById('pnSb');
  if(sa)sa.onchange=e=>{PN.A=e.target.value;pnRender()}; if(sb)sb.onchange=e=>{PN.B=e.target.value;pnRender()};
@@ -746,13 +770,13 @@ function pnVstGraficos(e){
  +'<div class="leg"><span><i style="background:rgba(210,142,5,.55);height:9px"></i>blocos à volta do BP1</span><span><i style="background:rgba(235,98,99,.55);height:9px"></i>blocos à volta do BP2</span><span><i style="background:#d28e05"></i>BP1 do teste</span><span><i style="background:#eb6263"></i>BP2 do teste</span><span><i style="background:rgba(51,140,237,.5);height:9px"></i>MLSS que esta VST mostra</span></div></div>'
  +'<div class="g2" style="margin-top:16px"><div class="pn"><h3 style="font-size:16px">Deriva do SmO2 de cada bloco, contra a potência</h3><svg class="graf" id="pnVs3" role="img" aria-label="Deriva do SmO2 por potência"></svg>'
  +'<p class="mut">Cada ponto é um bloco. Acima da linha −'+String((dv.criterio||{}).estavel_abaixo_de||0.5).replace('.',',')+' %/min o SmO2 estabiliza; abaixo desce até ao fim (ignora os primeiros '+((dv.criterio||{}).transiente_pct||35)+'% do bloco). BP1/BP2: do teste'+(t?' de '+pnDd(t.data):'')+'; faixa azul: o MLSS que esta VST mostra.</p></div>'
- +'<div class="pn"><h3 style="font-size:16px">Teste × VST à mesma potência</h3><div class="chips" id="pnXc">'+['smo2','heartrate','respiration','dfa_a1'].map(k=>'<button data-x="'+k+'" class="'+(PN.xcanal===k?'on':'')+'">'+PN_CAN[k][0]+'</button>').join('')+'</div>'
- +'<svg class="graf" id="pnVs4" style="margin-top:8px" role="img" aria-label="Teste e VST por potência"></svg><div class="leg"><span>● degrau do teste (último minuto)</span><span>◆ bloco da VST (último minuto)</span></div></div></div>'
+ +'<div class="pn"><h3 style="font-size:16px">Teste × VST à mesma potência</h3>'+pnChipsMet('pnXc',PN.xcanal)
+ +'<svg class="graf" id="pnVs4" style="margin-top:8px" role="img" aria-label="Teste e VST por potência"></svg><div class="leg"><span>● degrau do teste (último minuto)</span><span>◆ bloco da VST (último minuto)</span><span>RPE: o que marcaste no fim de cada degrau e bloco</span></div></div></div>'
  +'<details class="pndet2"><summary>Blocos da VST</summary><table><thead><tr><th>#</th><th class="n">W</th><th>grupo</th><th class="n">SmO2 início→fim</th><th class="n">deriva %/min</th><th class="n">FC fim</th><th class="n">RPE</th></tr></thead><tbody>'
  +bl.map((b,i)=>'<tr><td>'+(i+1)+'</td><td class="n">'+pnR(b.w)+'</td><td>'+(b.grupo?String(b.grupo).toUpperCase():'—')+'</td><td class="n">'+pnF(b.smo2_ini)+' → '+pnF(b.smo2_fim)+'</td><td class="n" style="color:'+(b.declive==null?'':(b.padrao==='desce até ao fim'?PN_COR.bp2:PN_COR.ok))+'">'+pnF(b.declive,2)+'</td><td class="n">'+pnR(b.bpm_fim)+'</td><td class="n">'+(b.rpe??'—')+'</td></tr>').join('')
  +'</tbody></table></details>';
 }
-const PN_COL_DEGRAU={smo2:1,heartrate:2,dfa_a1:4},PN_COL_VST={smo2:'smo2_fim',heartrate:'bpm_fim'};
+const PN_COL_DEGRAU={smo2:1,heartrate:2,rpe:3,dfa_a1:4},PN_COL_VST={smo2:'smo2_fim',heartrate:'bpm_fim',rpe:'rpe'};
 function pnPosVst(){
  const e=pnEstadoMod(PN.mod); if(!e.vst) return; const dv=PN.vst[e.vst.id]; if(!dv||dv.status!=='ok') return;
  const t=pnTesteDaVst(e),bp=t&&t.ok&&t.consenso?[t.bp1[0],t.bp2[0]]:[],ml=pnMlssVst(dv),bl=dv.blocos||[],d=PN.dados[e.vst.id];
@@ -773,16 +797,16 @@ function pnPosVst(){
    el.innerHTML=h;pnLigarTip(el)}}
  // teste × VST à mesma potência
  const ex=document.getElementById('pnVs4'); if(!ex) return;
- const k=PN.xcanal,dt=t?PN.dados[t.id]:null; if(t&&!dt)pnCarregarDados(t.id);
- const tv=t&&t.ok?pnDegraus(t,dt&&!dt.erro?dt:{blocos:[]},[-1e9,1e9]).map(x=>({w:x.b[0],v:k in PN_COL_DEGRAU?x.b[PN_COL_DEGRAU[k]]:(x.bl&&dt?pnMedia(dt.serie,k,x.bl.t1-60,x.bl.t1):null)})).filter(p=>p.w!=null&&p.v!=null):[];
- const vv=bl.map(b=>({w:b.w,v:k in PN_COL_VST?b[PN_COL_VST[k]]:(d&&!d.erro?pnMedia(d.serie,k,b.t1-60,b.t1):null)})).filter(p=>p.w!=null&&p.v!=null);
- const A=tv.concat(vv); if(!A.length){ex.innerHTML='<text x="20" y="30" fill="#a9a69e">sem '+PN_CAN[k][0]+' para comparar</text>';ex.setAttribute('height',50);return}
- const ws=A.map(p=>p.w).concat(bp),vs=A.map(p=>p.v);let y0=Math.min(...vs),y1=Math.max(...vs);const pd=(y1-y0)*.12||1;y0-=pd;y1+=pd;const dec=k==='dfa_a1'?2:0;
- const g=pnEixo(ex,{tit:PN_CAN[k][0]+(PN_CAN[k][1]?' ('+PN_CAN[k][1]+')':''),x0:Math.min(...ws)-10,x1:Math.max(...ws)+10,y0:y0,y1:y1,yt:pnPassos(y0,y1,4),yf:v=>pnF(v,dec),xt:[...new Set(ws.map(w=>Math.round(w/20)*20))].sort((a,b)=>a-b)});
+ const k=PN.xcanal,M=PN_MET[k];
+ const tv=t&&t.ok?(pnPontosDegrau(t,k)||[]):[];
+ const vv=bl.map(b=>({w:b.w,v:k in PN_COL_VST?b[PN_COL_VST[k]]:(d&&!d.erro&&!(d.inval||[]).includes(k)?pnMedia(d.serie,k,b.t1-60,b.t1):null)})).filter(p=>p.w!=null&&p.v!=null);
+ const A=tv.concat(vv); if(!A.length){ex.innerHTML='<text x="20" y="30" fill="#a9a69e">sem '+M[0]+' para comparar</text>';ex.setAttribute('height',50);return}
+ const ws=A.map(p=>p.w).concat(bp),ey=pnEscalaY(A.map(p=>p.v),k),dec=k==='dfa_a1'?2:0;
+ const g=pnEixo(ex,{tit:M[0]+(M[1]?' ('+M[1]+')':''),x0:Math.min(...ws)-10,x1:Math.max(...ws)+10,y0:ey.y0,y1:ey.y1,yt:ey.yt,yf:v=>pnF(v,dec),xt:[...new Set(ws.map(w=>Math.round(w/20)*20))].sort((a,b)=>a-b)});
  let h=g.h; if(bp.length)h+=pnLinhaV(g,bp[0],'BP1',PN_COR.bp1)+pnLinhaV(g,bp[1],'BP2',PN_COR.bp2);
  const ts=tv.slice().sort((a,b)=>a.w-b.w);if(ts.length>1)h+='<polyline points="'+ts.map(p=>g.X(p.w)+','+g.Y(p.v)).join(' ')+'" fill="none" stroke="#ece6da" stroke-opacity=".5" stroke-width="1.5"/>';
- ts.forEach(p=>h+='<circle data-tip="'+pnEsc('Teste · '+pnR(p.w)+' W · '+pnF(p.v,PN_CAN[k][3])+' '+PN_CAN[k][1])+'" cx="'+g.X(p.w)+'" cy="'+g.Y(p.v)+'" r="5" fill="#ece6da" stroke="#1e2125" stroke-width="2"/>');
- vv.forEach(p=>h+='<rect data-tip="'+pnEsc('VST · '+pnR(p.w)+' W · '+pnF(p.v,PN_CAN[k][3])+' '+PN_CAN[k][1])+'" x="'+(g.X(p.w)-5)+'" y="'+(g.Y(p.v)-5)+'" width="10" height="10" transform="rotate(45 '+g.X(p.w)+' '+g.Y(p.v)+')" fill="'+PN_CAN[k][2]+'" stroke="#1e2125" stroke-width="2"/>');
+ ts.forEach(p=>h+='<circle data-tip="'+pnEsc('Teste · '+pnR(p.w)+' W · '+M[0]+' '+pnF(p.v,M[3])+' '+M[1])+'" cx="'+g.X(p.w)+'" cy="'+g.Y(p.v)+'" r="5" fill="#ece6da" stroke="#1e2125" stroke-width="2"/>');
+ vv.forEach(p=>h+='<rect data-tip="'+pnEsc('VST · '+pnR(p.w)+' W · '+M[0]+' '+pnF(p.v,M[3])+' '+M[1])+'" x="'+(g.X(p.w)-5)+'" y="'+(g.Y(p.v)-5)+'" width="10" height="10" transform="rotate(45 '+g.X(p.w)+' '+g.Y(p.v)+')" fill="'+M[2]+'" stroke="#1e2125" stroke-width="2"/>');
  ex.innerHTML=h;pnLigarTip(ex);
 }
 function pnHistoricoVst(){if(!PN.pares.length) return '';

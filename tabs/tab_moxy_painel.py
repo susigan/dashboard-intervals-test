@@ -247,7 +247,7 @@ function pnAdaptar(s,d){
  if(!ok) return t;
  t.bp1=[d.bp1.w,d.bp1.bpm]; t.bp2=[d.bp2.w,d.bp2.bpm]; t.consenso=!!d.consenso_ok; t.escada=d.escada;
  t.blocos=(d.blocos||[]).map(b=>[b.w==null?null:Math.round(b.w),b.smo2,b.bpm==null?null:Math.round(b.bpm),b.rpe,b.dfa]);
- t.est=(d.estimativas||[]).map(e=>[e.limiar,(e.sinal||'')+' · '+String(e.metodo||'').replace(' (último minuto)',''),e.w==null?null:Math.round(e.w),e.bpm,e.descartado]);
+ t.est=(d.estimativas||[]).map(e=>[e.limiar,(e.sinal||'')+' · '+String(e.metodo||'').replace(' (último minuto)',''),e.w==null?null:Math.round(e.w),e.bpm,e.descartado,e.motivo]);
  t.hrvt1=[d.hrvt1c.w,d.hrvt1c.bpm]; t.hrvt1s=[d.hrvt1s.w,d.hrvt1s.bpm];
  t.rede=[(d.rede||{}).sistema,(d.rede||{}).leitura]; t.ctrl=(d.rede||{}).controlo_pct||{};
  t.peikon=d.peikon||[]; t.perfil=d.perfil; t.mlss=d.mlss_w; t.gravado=d.gravado; t.versao=d.versao_analise;
@@ -286,15 +286,17 @@ function pnEstadoMod(m){
   return {k:'antiga',vst:antiga,par:p,teste:ult,testeVst:ta}}
  return {k:'falta',teste:ult};
 }
-// Veredicto: blocos à volta do BP1 (abaixo do BP2) devem estabilizar e os
-// do BP2 devem descer até ao fim. Usa o grupo que marcaste no RPE da VST;
-// sem grupo, compara a potência com o BP2.
+// Veredicto: blocos abaixo do BP2 devem estabilizar e os do BP2 devem
+// derivar. O servidor decide cada bloco pela maioria dos sinais que informam
+// esta VST (b.estavel). Usa o grupo que marcaste no RPE da VST; sem grupo,
+// compara a potência com o BP2.
 function pnVeredicto(t,dv){
  if(!t||!t.ok||!dv||dv.status!=='ok') return null;
- const bp2=t.bp2[0]; const bl=(dv.blocos||[]).filter(b=>b.padrao);
+ const bp2=t.bp2[0]; const bl=(dv.blocos||[]).filter(b=>b.estavel!=null);
  const abaixo=bl.filter(b=>b.grupo?b.grupo==='bp1':(b.w<bp2-3)), acima=bl.filter(b=>b.grupo?b.grupo==='bp2':(b.w>=bp2-3));
- const est=abaixo.filter(b=>b.padrao!=='desce até ao fim').length, des=acima.filter(b=>b.padrao==='desce até ao fim').length;
- const txt='abaixo do BP2 '+(est===abaixo.length?'estabiliza':'estabilizam')+' '+est+'/'+abaixo.length+' blocos; no BP2 descem '+des+'/'+acima.length;
+ const est=abaixo.filter(b=>b.estavel).length, des=acima.filter(b=>!b.estavel).length;
+ const sn=dv.sinais||{},nm={smo2:'SmO2',fc:'FC',fr:'fR'},inf=Object.keys(nm).filter(k=>(sn[k]||{}).informa),fora=Object.keys(nm).filter(k=>sn[k]&&!sn[k].informa);
+ const txt='abaixo do BP2 '+(est===abaixo.length?'estabiliza':'estabilizam')+' '+est+'/'+abaixo.length+' blocos; no BP2 derivam '+des+'/'+acima.length+' · pela maioria de '+(inf.map(k=>nm[k]).join(', ')||'nenhum sinal')+(fora.length?' ('+fora.map(k=>nm[k]).join(', ')+' não '+(fora.length>1?'informam':'informa')+' esta VST)':'');
  const ml=dv.mlss||{};
  const mlTxt=ml.ok&&ml.mlss_estimado?(' · MLSS desta VST ≈ '+pnR(ml.mlss_estimado)+' W'):(ml.limite_superior?' · MLSS abaixo de '+pnR(ml.limite_superior)+' W':'');
  if(abaixo.length&&est===abaixo.length&&acima.length&&des>=Math.ceil(acima.length*2/3)) return {k:'ok',txt:'Confirma o BP2 de '+pnR(bp2)+' W',sub:txt+mlTxt};
@@ -385,7 +387,7 @@ function pnDifTxt(m){const ts=pnSessoesMod(m).map(s=>pnTeste(s.id)).filter(t=>t&
  const c=x=>'<span class="dif" style="color:'+(x>=0?PN_COR.ok:PN_COR.bp2)+'">'+(x>=0?'+':'')+pnR(x)+' W</span>';
  return 'Desde '+pnDd(a.data)+': BP1 '+c(d1)+', BP2 '+c(d2)+'.'}
 function pnTabMetodos(t){const L=t.est||[];if(!L.length)return '<div class="vazio">Sem estimativas por bloco neste teste.</div>';
- return '<table><thead><tr><th></th><th>Método</th><th class="n">W</th><th class="n">bpm</th></tr></thead><tbody>'+L.map(e=>'<tr style="'+(e[4]?'color:#8f8b83;text-decoration:line-through':'')+'"><td style="color:'+(e[0]==='BP1'?PN_COR.bp1:PN_COR.bp2)+';font-weight:700">'+e[0]+'</td><td>'+pnEsc(e[1])+'</td><td class="n">'+pnR(e[2])+'</td><td class="n">'+pnR(e[3])+'</td></tr>').join('')
+ return '<table><thead><tr><th></th><th>Método</th><th class="n">W</th><th class="n">bpm</th></tr></thead><tbody>'+L.map(e=>'<tr style="'+(e[4]?'color:#8f8b83;text-decoration:line-through':'')+'"><td style="color:'+(e[0]==='BP1'?PN_COR.bp1:PN_COR.bp2)+';font-weight:700">'+e[0]+'</td><td>'+pnEsc(e[1])+(e[5]?'<div style="text-decoration:none;display:inline-block;font-size:12px">'+pnEsc(e[5])+'</div>':'')+'</td><td class="n">'+pnR(e[2])+'</td><td class="n">'+pnR(e[3])+'</td></tr>').join('')
  +'<tr style="font-weight:700"><td></td><td>Gravado (mediana)</td><td class="n">'+pnR(t.bp1[0])+' / '+pnR(t.bp2[0])+'</td><td class="n">'+pnR(t.bp1[1])+' / '+pnR(t.bp2[1])+'</td></tr></tbody></table>'}
 
 // ── gráficos (SVG, com tooltip) ──────────────────────────────────────────
@@ -813,16 +815,17 @@ function pnPosVst(){
 // Sinais de deriva da VST: SmO2 (desde 35% do bloco), FC e fR (desde 90 s).
 // Cortes vindos do servidor (metodos_blocos); a fR é o 3.º sinal, a validar.
 function pnDerSinal(dv){const c=dv.criterio||{},es=c.estavel_abaixo_de||0.5,fc=c.fc_max_por_min||2,fr=c.fr_max_por_min||2,d90=c.deriva_desde_s||90;
- return {smo2:{nome:'SmO2',campo:'declive',un:'%/min',corte:-es,estavel:v=>v>-es,nota:'SmO2: acima da linha −'+pnF(es,1)+' %/min estabiliza; ignora os primeiros '+(c.transiente_pct||35)+'% do bloco.'},
+ return {smo2:{nome:'SmO2',campo:'declive',un:'%/min',corte:-es,estavel:v=>v>=-es,nota:'SmO2: acima da linha −'+pnF(es,1)+' %/min estabiliza; ignora os primeiros '+(c.transiente_pct||35)+'% do bloco.'},
   fc:{nome:'FC',campo:'fc_der',un:'bpm/min',corte:fc,estavel:v=>v<=fc,nota:'FC: abaixo de +'+pnF(fc,1)+' bpm/min estabiliza, desde os '+d90+' s do bloco. Em blocos de 4–6 min ainda entra parte da subida inicial.'},
   fr:{nome:'fR',campo:'fr_der',un:'resp/min por min',corte:fr,estavel:v=>v<fr,nota:'fR (3.º sinal): abaixo de +'+pnF(fr,1)+' resp/min por minuto estabiliza, desde os '+d90+' s. Corte tirado do backtest de 12/2026, ainda por validar; no Row e no Ski a fR acompanha a cadência.'}}}
 function pnChipsDer(){return '<div class="chips" id="pnDk" role="group" aria-label="Sinal de deriva">'+[['smo2','SmO2'],['fc','FC'],['fr','fR']].map(([k,l])=>'<button data-x="'+k+'" class="'+(PN.derK===k?'on':'')+'" aria-pressed="'+(PN.derK===k)+'">'+l+'</button>').join('')+'</div>'}
 // Por sinal: os blocos abaixo do BP2 estabilizam e os de cima derivam?
-function pnDerTabela(dv,t){if(!t||!t.ok||!t.consenso)return '';const bp2=t.bp2[0],S=pnDerSinal(dv);
- const lin=Object.keys(S).map(k=>{const s=S[k],B=(dv.blocos||[]).filter(b=>b[s.campo]!=null&&b.w!=null);if(!B.length)return '<tr><td>'+s.nome+'</td><td class="n mut" colspan="3">sem dados</td></tr>';
+function pnDerTabela(dv,t){if(!t||!t.ok||!t.consenso)return '';const bp2=t.bp2[0],S=pnDerSinal(dv),sn=dv.sinais||{};
+ const inf=k=>{const x=sn[k];return !x||x.rho==null?'<span class="mut">—</span>':(x.informa?'sim':'<span class="mut">não</span>')+' <span class="mut">ρ '+pnF(x.rho,2)+'</span>'};
+ const lin=Object.keys(S).map(k=>{const s=S[k],B=(dv.blocos||[]).filter(b=>b[s.campo]!=null&&b.w!=null);if(!B.length)return '<tr><td>'+s.nome+'</td><td class="n mut" colspan="4">sem dados</td></tr>';
   const ab=B.filter(b=>b.w<bp2-3),ac=B.filter(b=>b.w>=bp2-3),e=ab.filter(b=>s.estavel(b[s.campo])).length,d=ac.filter(b=>!s.estavel(b[s.campo])).length;
-  return '<tr><td>'+s.nome+'</td><td class="n">'+e+'/'+ab.length+'</td><td class="n">'+d+'/'+ac.length+'</td><td class="n"><b>'+(e+d)+'/'+B.length+'</b></td></tr>'}).join('');
- return '<table style="margin-top:8px"><thead><tr><th>Sinal</th><th class="n">abaixo do BP2 estabilizam</th><th class="n">no BP2 ou acima derivam</th><th class="n">concordam</th></tr></thead><tbody>'+lin+'</tbody></table>'}
+  return '<tr><td>'+s.nome+'</td><td>'+inf(k)+'</td><td class="n">'+e+'/'+ab.length+'</td><td class="n">'+d+'/'+ac.length+'</td><td class="n"><b>'+(e+d)+'/'+B.length+'</b></td></tr>'}).join('');
+ return '<table style="margin-top:8px"><thead><tr><th>Sinal</th><th>informa esta VST?</th><th class="n">abaixo do BP2 estabilizam</th><th class="n">no BP2 ou acima derivam</th><th class="n">concordam</th></tr></thead><tbody>'+lin+'</tbody></table><p class="mut">Um sinal informa a VST quando a sua deriva cresce com a potência dos blocos (ρ ≥ '+pnF((dv.criterio||{}).rho_informa||0.5,1)+'); o veredicto é a maioria dos sinais que informam. Cortes a validar.</p>'}
 function pnHistoricoVst(){if(!PN.pares.length) return '';
  return '<div class="pn" style="margin-top:16px"><h3>Verificações gravadas</h3><table><thead><tr><th>Modalidade</th><th>VST</th><th>Teste Moxy</th><th>Gravado</th><th>Gravado pelo método anterior (FC/RPE)</th></tr></thead><tbody>'
  +PN.pares.map(p=>{const v=PN.vstLista.find(x=>x.id===p.vst_activity_id)||{};const s=(PN.sessoes||[]).find(x=>x.id===p.moxy_activity_id)||{};

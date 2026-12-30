@@ -64,6 +64,52 @@ class TestDegraus(unittest.TestCase):
         self.assertAlmostEqual(est[('BP1', 'α1 = 0.75')], 202.5, places=1)
 
 
+class TestSeleccaoAutomatica(unittest.TestCase):
+    def _bl(self, fc, fr):
+        cargas = list(range(140, 301, 20))
+        return [{'watts': w, 'heartrate_fim': f, 'respiration_fim': r}
+                for w, f, r in zip(cargas, fc, fr)]
+
+    def test_sinal_em_reta_nao_conta(self):
+        cargas = list(range(140, 301, 20))
+        fc = [120 + 0.3 * (c - 140) + (0.4 if i % 2 else -0.4)
+              for i, c in enumerate(cargas)]
+        fr = [30 + 0.05 * (c - 140) + 0.3 * max(0, c - 180) + 0.6 * max(0, c - 240)
+              for c in cargas]
+        est = mb.metodos_degraus(self._bl(fc, fr))
+        fc3 = [e for e in est if e['sinal'] == 'FC' and e['metodo'].startswith('3 seg')]
+        self.assertTrue(fc3 and all('reta' in e['descartado'] for e in fc3))
+        fr3 = [e for e in est if e['sinal'] == 'Respiração' and e['metodo'].startswith('3 seg')]
+        self.assertTrue(fr3 and not any(e.get('descartado') for e in fr3))
+        # o consenso ignora as que nao contam
+        c = mb.consenso_degraus(est, passo=20)
+        self.assertEqual(c['bp1']['n'], sum(1 for e in est if e['limiar'] == 'BP1'
+                                            and not e.get('descartado')))
+
+    def test_fr_que_abranda_nao_e_bp1(self):
+        cargas = list(range(140, 301, 20))
+        # sobe, patamar de 200 a 240 W, volta a subir
+        fr = [30 + 0.3 * min(c, 200) - 0.3 * 140 + 0.5 * max(0, c - 240) for c in cargas]
+        fc = [120 + 0.2 * (c - 140) + 0.4 * max(0, c - 180) + 0.8 * max(0, c - 240)
+              for c in cargas]
+        est = mb.metodos_degraus(self._bl(fc, fr))
+        e1, e2 = [e for e in est if e['sinal'] == 'Respiração'
+                  and e['metodo'].startswith('3 seg')]
+        self.assertIn('abranda', e1['descartado'])
+        self.assertFalse(e2.get('descartado'))
+
+    def test_vst_maioria_dos_sinais_que_informam(self):
+        # SmO2 sem relacao com a carga (nao informa); FC e fR derivam acima de 220
+        ws = [160, 170, 180, 200, 225, 235]
+        L = [{'w': w, 'smo2': d, 'fc': f, 'fr': r} for w, d, f, r in zip(
+            ws, [-1.0, -1.2, -0.9, 0.2, 0.1, 0.3],
+            [1.5, 2.0, 2.4, 2.6, 6.0, 7.0], [0.5, 0.8, 1.0, 1.2, 3.0, 3.5])]
+        sinais, est = mb.estabilidade_por_maioria(L)
+        self.assertFalse(sinais['smo2']['informa'])
+        self.assertTrue(sinais['fc']['informa'] and sinais['fr']['informa'])
+        self.assertEqual(est, [True, True, True, True, False, False])
+
+
 class TestConsenso(unittest.TestCase):
     def test_bp2_a_menos_de_um_degrau_sai(self):
         # remo: SmO2 plano e depois a cair -- o Dmax apanha o BP1

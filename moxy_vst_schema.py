@@ -233,6 +233,23 @@ _TABELAS = [
     )""",
     """CREATE INDEX IF NOT EXISTS ix_moxy_limiares_mod_data
     ON moxy_limiares (modalidade, data)""",
+
+    # ──────────────────────────────────────────────────────────────
+    # DFA-a1 individual: o alfa1 (2-4 min) de cada bloco de trabalho dos
+    # treinos. Uma linha por treino lido (tambem os sem alfa1, para nao os
+    # ler outra vez); ler de novo substitui a linha, nunca duplica.
+    # ──────────────────────────────────────────────────────────────
+    """CREATE TABLE IF NOT EXISTS dfa_sessoes (
+        activity_id     TEXT PRIMARY KEY,
+        versao          TEXT NOT NULL,
+        modalidade      TEXT,
+        data            TEXT,
+        rpe             REAL,
+        n_aquec         INTEGER,
+        estado          TEXT,
+        blocos_json     TEXT,
+        lido_em         TEXT
+    )""",
 ]
 
 # Colunas a adicionar em tabelas existentes (migrações não destrutivas)

@@ -7530,6 +7530,155 @@ def registar(app):
             return jsonify({'status': 'erro', 'mensagem': str(e),
                             'trace': traceback.format_exc()}), 500
 
+    # ── DFA-α1 individual (sub-aba DFA-α1) ─────────────────────────────────
+    # Os treinos lêem-se por lotes (POST, botão na sub-aba) para a tabela
+    # dfa_sessoes; o resultado (GET) só lê essa tabela e os testes gravados.
+
+    def _dfa_mod():
+        import os as _os
+        import sys as _sys
+        _sys.path.insert(0, _os.path.join(
+            _os.path.dirname(_os.path.abspath(__file__)), 'utils'))
+        import dfa_individual
+        return dfa_individual
+
+    def _dfa_lidas(cn, versao):
+        return {r[0] for r in cn.execute(
+            "SELECT activity_id FROM dfa_sessoes WHERE versao=?", (versao,))}
+
+    def _dfa_por_ler(di, lidas):
+        from api_client import fetch_activities, norm_tipo
+        out = []
+        for a in fetch_activities() or []:
+            mod, data = norm_tipo(a.get('type')), (a.get('start_date_local') or '')[:10]
+            if mod in di.MODALIDADES and data >= di.DESDE and a.get('id') not in lidas:
+                out.append({'id': a.get('id'), 'mod': mod, 'data': data,
+                            'rpe': a.get('icu_rpe')})
+        return sorted(out, key=lambda x: x['data'], reverse=True)
+
+    @app.route('/api/moxy/dfa/ler_treinos', methods=['POST'])
+    def api_moxy_dfa_ler_treinos():
+        """Lê o α1 de um lote de treinos e grava-o em dfa_sessoes.
+
+        Corpo: {"confirmar": true, "lote": 15}. Só lê os treinos que ainda
+        não estão na tabela nesta versão; chamar outra vez continua.
+        """
+        try:
+            if not _confirmado():
+                return jsonify({'status': 'erro', 'mensagem': 'falta confirmar'}), 400
+            from werkzeug.datastructures import MultiDict
+            import drive_db_moxy_vst as _mv_d
+            di = _dfa_mod()
+            lote = max(1, min(int((request.get_json(silent=True) or {}).get('lote') or 15), 30))
+            cn = _mv_d.get_moxy_vst_conn()
+            try:
+                faltam = _dfa_por_ler(di, _dfa_lidas(cn, di.VERSAO))
+            finally:
+                cn.close()
+            n_aquec = {}
+            try:
+                import aquecimento_db as _aq
+                ca = _aq.get_conn()
+                n_aquec = dict(ca.execute(
+                    "SELECT activity_id, COUNT(*) FROM aquecimento_blocos "
+                    "GROUP BY activity_id").fetchall())
+            except Exception as _e_aq:
+                print(f'[dfa] aquecimento indisponível: {_e_aq}')
+            linhas, erros = [], []
+            agora = datetime.now().isoformat(timespec='seconds')
+            for s in faltam[:lote]:
+                try:
+                    d = _dados_sessao(s['id'], MultiDict())
+                except Exception as _e_s:
+                    # não se grava: volta a tentar-se no próximo lote
+                    erros.append(f"{s['id']}: {_e_s}")
+                    continue
+                bl, estado = [], 'sem_dados'
+                if d.get('status') == 'ok':
+                    c = d.get('canais') or {}
+                    if not c.get('dfa_a1') or 'dfa_a1' in (d.get('canais_invalidos') or []):
+                        estado = 'sem_alfa1'
+                    else:
+                        bl = di.blocos_da_sessao(
+                            d.get('tempo'), c.get('watts'), c.get('heartrate'),
+                            c.get('dfa_a1'), (d.get('blocos') or {}).get('blocos'),
+                            n_aquec.get(s['id'], 0))
+                        estado = 'ok' if bl else 'sem_blocos'
+                linhas.append((s['id'], di.VERSAO, s['mod'], s['data'], s['rpe'],
+                               n_aquec.get(s['id'], 0), estado, json.dumps(bl), agora))
+            ok, det = True, None
+            if linhas:
+                cn = _mv_d.get_moxy_vst_conn()
+                try:
+                    cn.executemany(
+                        "INSERT OR REPLACE INTO dfa_sessoes (activity_id, versao, "
+                        "modalidade, data, rpe, n_aquec, estado, blocos_json, lido_em) "
+                        "VALUES (?,?,?,?,?,?,?,?,?)", linhas)
+                    cn.commit()
+                finally:
+                    cn.close()
+                ok, det = _mv_d.upload()
+            return jsonify({'status': 'ok' if ok else 'gravado_sem_upload',
+                            'lidas': len(linhas),
+                            'com_alfa1': sum(1 for x in linhas if x[6] == 'ok'),
+                            'faltam': len(faltam) - len(linhas),
+                            'erros': erros, 'upload_detalhe': det})
+        except Exception as e:
+            return jsonify({'status': 'erro', 'mensagem': str(e),
+                            'trace': traceback.format_exc()}), 500
+
+    @app.route('/api/moxy/dfa/individual')
+    def api_moxy_dfa_individual():
+        """O α1 do atleta no BP1 e no BP2, por modalidade. Só lê."""
+        try:
+            import drive_db_moxy_vst as _mv_d
+            di = _dfa_mod()
+            cn = _mv_d.get_moxy_vst_conn()
+            try:
+                ses = cn.execute(
+                    "SELECT activity_id, modalidade, data, rpe, estado, blocos_json "
+                    "FROM dfa_sessoes WHERE versao=?", (di.VERSAO,)).fetchall()
+                # o teste gravado na versão mais recente de cada actividade
+                tst = cn.execute(
+                    "SELECT l.activity_id, l.modalidade, l.data, l.bp1_w, l.bp2_w, "
+                    "l.bp1_bpm, l.bp2_bpm FROM moxy_limiares l JOIN ("
+                    " SELECT activity_id, MAX(versao_analise) v FROM moxy_limiares"
+                    " GROUP BY activity_id) u ON u.activity_id=l.activity_id"
+                    " AND u.v=l.versao_analise").fetchall()
+            finally:
+                cn.close()
+            testes = [{'activity_id': r[0], 'mod': r[1], 'data': (r[2] or '')[:10],
+                       'bp1': r[3], 'bp2': r[4], 'bp1_bpm': r[5], 'bp2_bpm': r[6]}
+                      for r in tst if r[3] and r[4]]
+            blocos, por_sessao, estados = [], {}, {}
+            for aid, mod, data, rpe, est, bj in ses:
+                estados.setdefault(mod, {}).setdefault(est, 0)
+                estados[mod][est] += 1
+                bs = json.loads(bj or '[]')
+                por_sessao[aid] = bs
+                blocos += [dict(b, activity_id=aid, mod=mod, data=data, rpe=rpe) for b in bs]
+            res = di.calcular(blocos, testes)
+            for mod, r in res.items():
+                ts = sorted([t for t in testes if t['mod'] == mod],
+                            key=lambda t: t['data'], reverse=True)
+                r['testes'] = []
+                for t in ts:
+                    bt = por_sessao.get(t['activity_id'])
+                    est = {'activity_id': t['activity_id'], 'data': t['data'],
+                           'bp1': t['bp1'], 'bp2': t['bp2'], 'lido': bt is not None,
+                           'rho': di.alfa_desce(bt or [])}
+                    for k in ('BP1', 'BP2'):
+                        lim = r['limiares'][k]
+                        est[k.lower() + '_alfa'] = di.bp_pelo_alfa(bt or [], lim['usar'])
+                        est[k.lower() + '_fixo'] = di.bp_pelo_alfa(bt or [], di.FIXO[k])
+                    r['testes'].append(est)
+                r['estados'] = estados.get(mod, {})
+            return jsonify({'status': 'ok', 'versao': di.VERSAO, 'desde': di.DESDE,
+                            'fixo': di.FIXO, 'modalidades': res})
+        except Exception as e:
+            return jsonify({'status': 'erro', 'mensagem': str(e),
+                            'trace': traceback.format_exc()}), 500
+
     # ── Apagar (botão explícito, com confirmação) ──────────────────────────
     # Recalcular e gravar de novo não duplica: moxy_limiares é uma linha por
     # (teste, versão) e o resultado da VST só ganha versão nova quando muda.

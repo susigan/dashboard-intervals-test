@@ -66,5 +66,15 @@ class TestCanais515(unittest.TestCase):
         self.assertEqual(f({}), (None, None, None))
 
 
+class TestMecanicosNaoSaoInvalidos(unittest.TestCase):
+    def test_potencia_parada_nas_pausas_conta(self):
+        import mnirs
+        res = {'congelados': {'canais_congelados': {
+            'watts': {'pct_da_serie': 25.9, 'valor_preso': 0},
+            'cadence': {'pct_da_serie': 26.3, 'valor_preso': 0},
+            'thb': {'pct_da_serie': 34.0, 'valor_preso': 12.1}}}}
+        self.assertEqual(sorted(mnirs.canais_invalidos(res)['canais']), ['thb'])
+
+
 if __name__ == '__main__':
     unittest.main()

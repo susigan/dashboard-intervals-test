@@ -2544,7 +2544,10 @@ def registar(app):
     # sessoes gravadas com a versao anterior.
     # 2026-12-29b: BP pelos metodos por bloco (ultimo minuto), com o corte
     # do aquecimento tambem na gravacao e o RPE lido no Salvar da VST.
-    VERSAO_ANALISE = '2026-12-30a'
+    # 2026-12-30b: seleccao automatica dos sinais (quebras pelo BIC; na fR
+    # so' aceleracoes) e veredicto da VST pela maioria dos sinais que
+    # informam; corte da FC a +3 bpm/min.
+    VERSAO_ANALISE = '2026-12-30b'
 
     @app.route('/api/moxy/analise/<path:activity_id>', methods=['GET'])
     def api_moxy_analise_ler(activity_id):
@@ -7403,7 +7406,8 @@ def registar(app):
                                  'sinal': e.get('sinal'),
                                  'metodo': e.get('metodo'),
                                  'w': e.get('watts'), 'bpm': e.get('bpm'),
-                                 'descartado': bool(e.get('descartado'))}
+                                 'descartado': bool(e.get('descartado')),
+                                 'motivo': e.get('descartado') if isinstance(e.get('descartado'), str) else None}
                                 for e in (m.get('estimativas') or [])],
                 'dmax': {k: (d.get('bp_dmax') or {}).get(k) for k in ('bp_w', 'pontos', 'reta_referencia')}
                 if (d.get('bp_dmax') or {}).get('ok') else None,
@@ -7495,6 +7499,13 @@ def registar(app):
                     v_ = (nbk._declive_por_min(t, s_, t0 + _mb.ESTAVEL_DESDE_S, t1)
                           if s_ and dur >= nbk.DUR_MINIMA else None)
                     blocos[-1][nome] = None if v_ is None else round(v_, 2)
+            # cada VST escolhe os sinais que a informam; o bloco estabiliza
+            # pela maioria deles (mesma regra da verificação gravada)
+            sinais, maioria = _mb.estabilidade_por_maioria(
+                [{'w': b['w'], 'smo2': b['declive'], 'fc': b.get('fc_der'),
+                  'fr': b.get('fr_der')} for b in blocos])
+            for b, m_ in zip(blocos, maioria):
+                b['estavel'] = m_
             ini = ((d.get('corte_proposto') or {}).get('inicio_s') or 0) - 120
             serie = [[int(t[i]),
                       round(w_[i]) if i < len(w_) and w_[i] is not None else None,
@@ -7504,7 +7515,7 @@ def registar(app):
             ml = nbk.mlss_por_dessaturacao(t, sm, ons) if sm else {}
             return jsonify({
                 'status': 'ok', 'activity_id': vid, 'blocos': blocos,
-                'serie': serie,
+                'serie': serie, 'sinais': sinais,
                 'mlss': {k: ml.get(k) for k in ('ok', 'mlss_estimado',
                          'mlss_entre', 'motivo', 'limite_superior',
                          'aviso_duracao')},
@@ -7512,7 +7523,8 @@ def registar(app):
                              'estavel_abaixo_de': nbk.ESTAVEL_POR_MIN,
                              'deriva_desde_s': _mb.ESTAVEL_DESDE_S,
                              'fc_max_por_min': _mb.DERIVA_FC_BPM_MIN,
-                             'fr_max_por_min': _mb.DERIVA_FR_POR_MIN},
+                             'fr_max_por_min': _mb.DERIVA_FR_POR_MIN,
+                             'rho_informa': _mb.RHO_INFORMA},
             })
         except Exception as e:
             return jsonify({'status': 'erro', 'mensagem': str(e),

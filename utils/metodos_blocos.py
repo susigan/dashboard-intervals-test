@@ -20,11 +20,23 @@ ESTAVEL_DESDE_S = 90     # deriva medida a partir daqui
 A1_S = 120               # DFA-a1: media dos ultimos 2 min
 # Deriva a partir da qual o bloco "nao estabiliza" (VST)
 DERIVA_SMO2_PCT_MIN = -0.5   # SmO2 a descer mais do que isto
-DERIVA_FC_BPM_MIN = 2.0      # FC a subir mais do que isto (a deriva cardiaca normal fica abaixo)
+# FC a subir mais do que isto. Entre o BP1 e o BP2 (dominio pesado) a FC
+# ainda sobe 2-3 bpm/min em blocos de 4-6 min; acima do BP2, 4-8. Corte de
+# 3 tirado do backtest de 12/2026 nas 3 VST, a validar.
+DERIVA_FC_BPM_MIN = 3.0
 # fR a subir mais do que isto (resp/min por min). Backtest de 12/2026 nas 3
 # VST: 0,3-1,7 nos blocos leves, 2,5-4 nos mais pesados. Corte a validar.
 DERIVA_FR_POR_MIN = 2.0
 RPE_BP1, RPE_BP2 = 4, 7
+# Selecao automatica dos sinais, teste a teste:
+#  - num teste em degraus, as quebras de 3 segmentos de um sinal so' contam
+#    se o BIC preferir 1 ou 2 quebras a uma reta (precisa de 6+ degraus);
+#  - na respiracao, a quebra tem de ser uma aceleracao (VT1 e VT2);
+#  - numa VST, um sinal so' informa o veredicto se a sua deriva crescer com
+#    a potencia dos blocos (correlacao de ordem >= RHO_INFORMA no sentido
+#    esperado). O veredicto e' a maioria dos sinais que informam.
+MIN_DEGRAUS_BIC = 6
+RHO_INFORMA = 0.5
 A1_BP1, A1_BP2 = 0.75, 0.50
 
 # sinal -> (canal, nome, inverter): o SmO2 desce com a carga, inverte-se
@@ -145,6 +157,50 @@ def tres_segmentos(x, y, passos=80):
     return float(melhor[1]), float(melhor[2])
 
 
+def _rss_quebras(x, y, k, passos=60):
+    """Menor soma dos residuos com k quebras (0, 1 ou 2), rectas continuas."""
+    if k == 0:
+        X = np.c_[np.ones_like(x), x]
+        co = np.linalg.lstsq(X, y, rcond=None)[0]
+        return float(((X @ co - y) ** 2).sum())
+    g = np.linspace(x[1], x[-2], passos)
+    melhor = None
+    for a in g:
+        for b in (g if k == 2 else (None,)):
+            if b is not None and b <= a + 10:
+                continue
+            cols = [np.ones_like(x), x, np.maximum(0, x - a)]
+            if b is not None:
+                cols.append(np.maximum(0, x - b))
+            X = np.column_stack(cols)
+            co = np.linalg.lstsq(X, y, rcond=None)[0]
+            r = float(((X @ co - y) ** 2).sum())
+            if melhor is None or r < melhor:
+                melhor = r
+    return melhor
+
+
+def quebras_bic(x, y):
+    """Quantas quebras (0, 1, 2) o BIC prefere; None com poucos degraus."""
+    x, y = _validos(x, y)
+    n = len(x)
+    if n < MIN_DEGRAUS_BIC:
+        return None
+    bic = {}
+    for k, p in ((0, 2), (1, 4), (2, 6)):
+        if n > p:
+            bic[k] = n * np.log(max(_rss_quebras(x, y, k), 1e-9) / n) + p * np.log(n)
+    return min(bic, key=bic.get)
+
+
+def declives(x, y, a, b):
+    """Declive de cada um dos 3 segmentos, com as quebras em a e b."""
+    x, y = _validos(x, y)
+    X = np.c_[np.ones_like(x), x, np.maximum(0, x - a), np.maximum(0, x - b)]
+    co = np.linalg.lstsq(X, y, rcond=None)[0]
+    return float(co[1]), float(co[1] + co[2]), float(co[1] + co[2] + co[3])
+
+
 def cruzamento(x, y, alvo):
     """Potencia em que a curva passa pelo alvo (interpolacao linear)."""
     pares = [(a, b) for a, b in zip(x, y) if a is not None and b is not None]
@@ -169,19 +225,32 @@ def metodos_degraus(blocos):
     x = [b['watts'] for b in blocos]
     est = []
 
-    def add(lim, sinal, metodo, w):
+    def add(lim, sinal, metodo, w, fora=None):
         if w is None:
             return
-        est.append({'limiar': lim, 'sinal': sinal, 'metodo': metodo,
-                    'watts': round(w, 1), 'bpm': _fc_em(blocos, w)})
+        e = {'limiar': lim, 'sinal': sinal, 'metodo': metodo,
+             'watts': round(w, 1), 'bpm': _fc_em(blocos, w)}
+        if fora:
+            e['descartado'] = fora
+        est.append(e)
 
     for canal, nome, inv in SINAIS:
         y = [None if b.get(canal + '_fim') is None else
              (-b[canal + '_fim'] if inv else b[canal + '_fim']) for b in blocos]
         s3 = tres_segmentos(x, y)
         if s3:
-            add('BP1', nome, '3 segmentos (último minuto)', s3[0])
-            add('BP2', nome, '3 segmentos (último minuto)', s3[1])
+            fora = [None, None]
+            if quebras_bic(x, y) == 0:
+                fora = ['o sinal é uma reta neste teste (o BIC prefere 0 '
+                        'quebras): sem limiar a ler'] * 2
+            elif canal == 'respiration':
+                d = declives(x, y, *s3)
+                for i in (0, 1):
+                    if d[i + 1] <= d[i]:
+                        fora[i] = ('a fR abranda nesta quebra (início de '
+                                   'patamar); um limiar ventilatório acelera')
+            add('BP1', nome, '3 segmentos (último minuto)', s3[0], fora[0])
+            add('BP2', nome, '3 segmentos (último minuto)', s3[1], fora[1])
         add('BP2', nome, 'Dmax (último minuto)', dmax(x, y))
         add('BP2', nome, 'Dmax modificado (último minuto)', dmax(x, y, True))
     rpe = [b.get('rpe') for b in blocos]
@@ -191,6 +260,51 @@ def metodos_degraus(blocos):
     add('BP1', 'DFA-α1', f'α1 = {A1_BP1}', cruzamento(x, a1, A1_BP1))
     add('BP2', 'DFA-α1', f'α1 = {A1_BP2}', cruzamento(x, a1, A1_BP2))
     return est
+
+
+def _ordens(v):
+    return np.argsort(np.argsort(np.asarray(v, float)))
+
+
+def informa(ws, ds, sentido):
+    """Correlacao de ordem (Spearman) entre a potencia e a deriva de um
+    sinal, no sentido esperado (+1: sobe com a carga; -1: desce). None com
+    menos de 4 blocos ou sinal constante."""
+    p = [(w, d) for w, d in zip(ws, ds) if w is not None and d is not None]
+    if len(p) < 4:
+        return None
+    a, b = _ordens([q[0] for q in p]), _ordens([q[1] for q in p])
+    if a.std() == 0 or b.std() == 0:
+        return None
+    return round(float(sentido * np.corrcoef(a, b)[0, 1]), 2)
+
+
+# sinal -> (sentido em que deriva com a carga, estavel(deriva))
+DERIVA_SINAIS = {
+    'smo2': (-1, lambda v: v >= DERIVA_SMO2_PCT_MIN),
+    'fc': (1, lambda v: v <= DERIVA_FC_BPM_MIN),
+    'fr': (1, lambda v: v < DERIVA_FR_POR_MIN),
+}
+
+
+def estabilidade_por_maioria(linhas):
+    """linhas: [{'w', 'smo2', 'fc', 'fr'}] com a deriva de cada sinal.
+
+    Devolve (sinais, estavel_por_linha): para cada sinal o rho e se informa;
+    cada bloco estabiliza se a maioria dos sinais que informam estabiliza
+    (empate = deriva). Sem sinais que informem, None.
+    """
+    ws = [l.get('w') for l in linhas]
+    sinais = {}
+    for k, (sentido, _) in DERIVA_SINAIS.items():
+        r = informa(ws, [l.get(k) for l in linhas], sentido)
+        sinais[k] = {'rho': r, 'informa': r is not None and r >= RHO_INFORMA}
+    usar = [k for k in DERIVA_SINAIS if sinais[k]['informa']]
+    out = []
+    for l in linhas:
+        v = [DERIVA_SINAIS[k][1](l[k]) for k in usar if l.get(k) is not None]
+        out.append(None if not v else sum(v) > len(v) / 2)
+    return sinais, out
 
 
 def confirmacao_blocos(blocos, bp2_de=None):
@@ -231,14 +345,19 @@ def confirmacao_blocos(blocos, bp2_de=None):
                 'watts': round((ultimo_ok + primeiro_nao) / 2, 1),
                 'irregular': any(l[chave] for l in est if l['watts'] > primeiro_nao)}
 
+    sinais, maioria = estabilidade_por_maioria(
+        [{'w': l['watts'], 'smo2': l['smo2_deriva'], 'fc': l['fc_deriva'],
+          'fr': l['fr_deriva']} for l in linhas])
+    for l, m in zip(linhas, maioria):
+        l['estavel'] = m
     conf = None
     if bp2_de is not None:
-        abaixo = [l for l in linhas if l['abaixo_do_bp2'] and l['smo2_estavel'] is not None]
-        acima = [l for l in linhas if l['abaixo_do_bp2'] is False and l['smo2_estavel'] is not None]
+        abaixo = [l for l in linhas if l['abaixo_do_bp2'] and l['estavel'] is not None]
+        acima = [l for l in linhas if l['abaixo_do_bp2'] is False and l['estavel'] is not None]
         conf = {
-            'abaixo_estaveis': sum(1 for l in abaixo if l['smo2_estavel']),
+            'abaixo_estaveis': sum(1 for l in abaixo if l['estavel']),
             'abaixo_total': len(abaixo),
-            'acima_derivam': sum(1 for l in acima if not l['smo2_estavel']),
+            'acima_derivam': sum(1 for l in acima if not l['estavel']),
             'acima_total': len(acima),
         }
         conf['confirma'] = bool(abaixo or acima) and \
@@ -246,12 +365,14 @@ def confirmacao_blocos(blocos, bp2_de=None):
             conf['acima_derivam'] == conf['acima_total']
     return {'blocos': linhas, 'mlss_smo2': mlss('smo2_estavel'),
             'mlss_fc': mlss('fc_estavel'), 'mlss_fr': mlss('fr_estavel'),
-            'confirmacao_bp2': conf,
+            'sinais': sinais, 'confirmacao_bp2': conf,
             'criterio': (f'estável: SmO2 a descer menos de '
                          f'{abs(DERIVA_SMO2_PCT_MIN)} %/min, FC a subir menos '
                          f'de {DERIVA_FC_BPM_MIN} bpm/min e fR a subir menos de '
                          f'{DERIVA_FR_POR_MIN} resp/min por min, a partir dos '
-                         f'{ESTAVEL_DESDE_S} s do bloco')}
+                         f'{ESTAVEL_DESDE_S} s do bloco; o bloco estabiliza '
+                         f'se a maioria dos sinais que informam esta VST '
+                         f'(rho >= {RHO_INFORMA}) estabiliza')}
 
 
 def mediana(vs):
@@ -277,7 +398,7 @@ def consenso_degraus(est, passo=0.0):
     for L in ('BP1', 'BP2'):
         usar = []
         for e in est:
-            if e['limiar'] != L:
+            if e['limiar'] != L or e.get('descartado'):
                 continue
             if L == 'BP2' and bp1_w is not None and e['watts'] is not None \
                     and e['watts'] < bp1_w + passo:

@@ -530,9 +530,37 @@ def _consenso_limiares(mlss, bp_mx, bp_livre, bp_taxa, perfil,
     }
 
 
+def _canais_validos(dados):
+    """Canais da sessão sem os inválidos (presos ou sem sinal).
+
+    Um canal inválido fica fora de toda a análise. Sem isto, um THb preso
+    20-30% da sessão decidia o eixo P/C do 5-1-5.
+    """
+    inval = set(dados.get('canais_invalidos') or [])
+    todos = dados.get('canais') or {}
+    return ({k: v for k, v in todos.items() if k not in inval},
+            sorted(inval & set(todos)))
+
+
+def _corte_por_omissao(dados):
+    """Intervalo quando o pedido não traz corte: o guardado, senão o
+    proposto (se for válido), senão nenhum. Devolve (inicio, fim, origem).
+
+    É o mesmo para os Limiares, o 5-1-5 e a rede causal: os três métodos
+    que votam no limitador olham para o mesmo pedaço da sessão.
+    """
+    g = dados.get('corte_guardado') or {}
+    if g.get('inicio_s') is not None:
+        return g.get('inicio_s'), g.get('fim_s'), 'guardado'
+    p = dados.get('corte_proposto') or {}
+    if p.get('ok') and p.get('inicio_s') is not None:
+        return p.get('inicio_s'), p.get('fim_s'), 'proposto'
+    return None, None, None
+
+
 # Mapeamento canónico: sistema da Rede Causal → chave de limitador.
 # Único em todo o projecto — reutilizado em Python e espelhado no JS
-# (SISTEMA_PARA_CHAVE em tab_moxy.py). Não criar mapa paralelo.
+# (PN_SIS2LIM em tabs/tab_moxy_painel.py). Não criar mapa paralelo.
 _SISTEMA_PARA_CHAVE = {
     'cardiaco': 'entrega',
     'cardíaco': 'entrega',
@@ -1361,8 +1389,19 @@ def registar(app):
         """Streams NIRS limpos de uma sessao.
 
         ?fc=0.02  ?outlier=3  ?acima=95  ?normalizar=deslocar|reescalar
+
+        Dentro do mesmo pedido, a mesma sessão lê-se uma vez: /painel/teste
+        passa por /limiares, /rede e /interpretacao, e cada um pedia os
+        streams à Intervals.icu outra vez.
         """
-        return jsonify(_dados_sessao(activity_id, request.args))
+        from flask import g as _g
+        memo = getattr(_g, 'mx_dados', None)
+        if memo is None:
+            memo = _g.mx_dados = {}
+        chave = (str(activity_id), tuple(sorted(request.args.items(multi=True))))
+        if chave not in memo:
+            memo[chave] = _dados_sessao(activity_id, request.args)
+        return jsonify(memo[chave])
 
     @app.route('/api/moxy/actualizar')
     def api_moxy_actualizar():
@@ -1606,8 +1645,6 @@ def registar(app):
             import rede_causal as rc
 
             aid = str(activity_id).strip().strip('/').split('/')[-1]
-            with app.test_request_context(f'/api/moxy/dados/{aid}'):
-                pass
             corpo = api_moxy_dados(aid)
             dados = corpo[0].get_json() if isinstance(corpo, tuple) \
                 else corpo.get_json()
@@ -1616,9 +1653,11 @@ def registar(app):
                                 'mensagem': (dados or {}).get('mensagem')}), 200
 
             t = dados.get('tempo') or []
-            canais = dict(dados.get('canais') or {})
+            canais, _ = _canais_validos(dados)
             ini = request.args.get('inicio', type=float)
             fim = request.args.get('fim', type=float)
+            if ini is None and fim is None:
+                ini, fim, _ = _corte_por_omissao(dados)
             if ini is not None or fim is not None:
                 a = 0 if ini is None else next(
                     (i for i, x in enumerate(t) if x >= ini), 0)
@@ -1668,10 +1707,12 @@ def registar(app):
                                 'mensagem': (dados or {}).get('mensagem')}), 200
 
             t = dados.get('tempo') or []
-            canais = dados.get('canais') or {}
+            canais, excluidos = _canais_validos(dados)
             blocos = ((dados.get('blocos') or {}).get('blocos')) or []
             ini = request.args.get('inicio', type=float)
             fim = request.args.get('fim', type=float)
+            if ini is None and fim is None:
+                ini, fim, _ = _corte_por_omissao(dados)
             if ini is not None or fim is not None:
                 a = ini if ini is not None else (t[0] if t else 0)
                 b = fim if fim is not None else (t[-1] if t else 0)
@@ -1713,6 +1754,8 @@ def registar(app):
 
             res['status'] = 'ok'
             res['activity_id'] = aid
+            res['canais_excluidos'] = excluidos
+            res['intervalo'] = [ini, fim]
             res['niveis'] = it.NIVEIS
             res['figuras'] = it.figuras_das_perguntas()
             res['onde_mede'] = it.onde_mede_texto()
@@ -1952,20 +1995,11 @@ def registar(app):
             blocos = ((d.get('blocos') or {}).get('blocos')) or []
             ini = request.args.get('inicio', type=float)
             fim = request.args.get('fim', type=float)
-            corte_usado = None
             if ini is None and fim is None:
                 # Sem corte no pedido (gravar, "Gravar todas", VST): o mesmo
-                # que a pagina usa -- o guardado, senao o proposto. Antes
-                # gravava-se a sessao inteira, com o aquecimento a entrar
-                # como degrau, e o BP gravado diferia do mostrado.
-                _g = d.get('corte_guardado') or {}
-                _p = d.get('corte_proposto') or {}
-                if _g.get('inicio_s') is not None:
-                    ini, fim = _g.get('inicio_s'), _g.get('fim_s')
-                    corte_usado = 'guardado'
-                elif _p.get('ok'):
-                    ini, fim = _p.get('inicio_s'), _p.get('fim_s')
-                    corte_usado = 'proposto'
+                # que a pagina usa. Antes gravava-se a sessao inteira, com o
+                # aquecimento a entrar como degrau.
+                ini, fim, corte_usado = _corte_por_omissao(d)
             else:
                 corte_usado = 'pedido'
             if ini is not None or fim is not None:
@@ -2156,6 +2190,9 @@ def registar(app):
                 degraus_por_troco=1)
             try:
                 bp_dmax = nbk.dmax(ons)
+                if isinstance(bp_dmax, dict) and bp_dmax.get('ok'):
+                    bp_dmax['pontos'] = [[b.get('watts_medio'), b.get('smo2_medio')]
+                                         for b in ons]
             except Exception as _e:
                 bp_dmax = {'ok': False, 'motivo': f'{type(_e).__name__}: {_e}'}
 
@@ -2507,7 +2544,7 @@ def registar(app):
     # sessoes gravadas com a versao anterior.
     # 2026-12-29b: BP pelos metodos por bloco (ultimo minuto), com o corte
     # do aquecimento tambem na gravacao e o RPE lido no Salvar da VST.
-    VERSAO_ANALISE = '2026-12-29b'
+    VERSAO_ANALISE = '2026-12-30a'
 
     @app.route('/api/moxy/analise/<path:activity_id>', methods=['GET'])
     def api_moxy_analise_ler(activity_id):
@@ -7316,8 +7353,35 @@ def registar(app):
                              'bp1_fc': fx.get('bp1_fc'), 'bp2_fc': fx.get('bp2_fc')}
             except Exception:
                 faixa = None
+            # 5-1-5 e síntese dos métodos (rede + U/S + P/C), para o Perfil
+            cinco, sintese = None, None
+            try:
+                it_d = _json_de(api_moxy_interpretacao(aid)) or {}
+                if it_d.get('status') == 'ok':
+                    ip, pt = it_d.get('interpretacao') or {}, it_d.get('pontuacao') or {}
+
+                    def _eixo(k):
+                        e, p = ip.get(k) or {}, pt.get(k) or {}
+                        return {'limitador': e.get('limitador'),
+                                'score': p.get('score'), 'pontos': p.get('pontos'),
+                                'max': p.get('max'), 'detalhe': p.get('detalhe') or []}
+                    cinco = {'us': _eixo('us'), 'pc': _eixo('pc'),
+                             'excluidos': it_d.get('canais_excluidos') or []}
+                import intervencoes as _iv
+                sn = _iv.sintetizar(
+                    rede=rl.get('sistema'),
+                    us=((cinco or {}).get('us') or {}).get('limitador'),
+                    pc=((cinco or {}).get('pc') or {}).get('limitador'),
+                    perfil=pr.get('perfil'))
+                sintese = {k: sn.get(k) for k in (
+                    'limitador', 'votos', 'concordancia', 'confianca',
+                    'unanime', 'avisos', 'o_que_fazer_agora')}
+                sintese['fundacoes'] = _iv.FUNDACOES
+            except Exception as _e_s:
+                sintese = {'erro': str(_e_s)}
             return jsonify({
                 'status': 'ok', 'activity_id': aid,
+                'cinco': cinco, 'sintese': sintese,
                 'modalidade': d.get('modalidade'),
                 'versao_analise': VERSAO_ANALISE,
                 'faixa': faixa,
@@ -7336,6 +7400,8 @@ def registar(app):
                                  'w': e.get('watts'), 'bpm': e.get('bpm'),
                                  'descartado': bool(e.get('descartado'))}
                                 for e in (m.get('estimativas') or [])],
+                'dmax': {k: (d.get('bp_dmax') or {}).get(k) for k in ('bp_w', 'pontos', 'reta_referencia')}
+                if (d.get('bp_dmax') or {}).get('ok') else None,
                 'hrvt1c': _hrvt('HRVT1c'), 'hrvt1s': _hrvt('HRVT1s'),
                 'hrvt2': _hrvt('HRVT2'),
                 'rede': {'sistema': rl.get('sistema'),

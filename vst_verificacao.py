@@ -2481,7 +2481,7 @@ def estilos_para_hipotese(padrao, recorrencia_estado, n_modalidades):
 # ============================================================
 
 # Mapeamento dos limitadores MOXY → grupos fisiológicos VST.
-# Chaves vindas de MX_ULT_US / MX_ULT_PC (tab_moxy.py).
+# Chaves: o limitador U/S e P/C do 5-1-5 (utils/interpretacao_515.py).
 _MOXY_PARA_GRUPO = {
     'Utilização':    'periferico',
     'Fornecimento':  'cardiorrespiratorio',

@@ -6,8 +6,9 @@ Tudo o que se vê aqui vem de rotas SÓ DE LEITURA (/api/moxy/painel/...,
 Abrir a tab não grava nada. Gravar, emparelhar, trocar o par e apagar são
 botões, e os que apagam ou trocam pedem confirmação.
 
-As análises detalhadas que já existiam continuam nas sub-abas Sessão,
-Verificação VST e Perfil e limitador, por baixo do resumo.
+A Sessão lê /api/moxy/dados (só leitura). As análises antigas que repetiam
+o que está aqui saíram; o que ficou de útil (Dmax, DFA-α1 por degrau, 5-1-5,
+plano por zona, rede causal) está nas sub-abas, no mesmo estilo.
 """
 
 PAINEL_CSS = r"""
@@ -101,19 +102,53 @@ PAINEL_CSS = r"""
 #mxPn .estado{font-size:12.5px;color:var(--tx3);margin-top:8px;min-height:18px}
 #pnTip{position:fixed;pointer-events:none;background:#ece6da;color:#1c1d1f;font:12px "Barlow",system-ui,sans-serif;
  padding:5px 8px;border-radius:5px;box-shadow:0 3px 10px #000a;display:none;white-space:nowrap;z-index:50}
-.pndet{margin-top:26px;border-top:1px solid #2b2f35;padding-top:10px}
-.pndet>summary{cursor:pointer;font:700 17px "Barlow Condensed",system-ui,sans-serif;color:#e8e6e1}
-@media (max-width:1000px){#mxPn .g3,#mxPn .g2{grid-template-columns:1fr}}
+#mxPn .graf{width:100%;display:block;touch-action:pan-y}
+#mxPn .graf [data-pega]:focus-visible line{stroke:#fff}
+#mxPn .pncan{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:8px}
+#mxPn .canal{display:inline-flex;align-items:center;gap:7px;font:13.5px "Barlow",system-ui,sans-serif;background:var(--asf);
+ border:1px solid var(--risca);border-radius:999px;padding:5px 12px 5px 9px;cursor:pointer;color:var(--tx2);min-height:32px}
+#mxPn .canal i{width:11px;height:11px;border-radius:50%;border:2px solid currentColor;flex:none}
+#mxPn .canal.on{color:var(--tx);border-color:#4a4f57}
+#mxPn .canal.on i{background:var(--c);border-color:var(--c)}
+#mxPn .canal:focus-visible{outline:2px solid var(--linha);outline-offset:2px}
+#mxPn .tag.inval{color:#f4d27a;border:1px solid #5c4a14}
+#mxPn .corte{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;background:var(--asf);border:1px solid var(--risca);
+ border-radius:8px;padding:9px 12px;margin-bottom:10px;font-size:14px}
+#mxPn .corte b{font:700 18px "Barlow Condensed",system-ui,sans-serif}
+#mxPn .corte .dir{margin-left:auto;display:flex;gap:6px;flex-wrap:wrap}
+#mxPn .qual{display:flex;gap:6px;flex-wrap:wrap}
+#mxPn .qual span{font-size:12.5px;border-radius:5px;padding:3px 9px;background:var(--asf);border:1px solid var(--risca);color:var(--tx2)}
+#mxPn .qual span.mau{border-color:#5c2626;color:#f2a0a0}
+#mxPn .zc{display:inline-block;font:700 12px "Barlow",system-ui,sans-serif;border-radius:4px;padding:1px 7px;color:#fff}
+#mxPn .aviso.bom{background:#14241a;border-color:#1f5a2c}
+#mxPn .aviso.bom b{color:#8fe0a0}
+#mxPn .aviso.mau{background:#2a1a1a;border-color:#5c2626}
+#mxPn .aviso.mau b{color:#f2a0a0}
+#mxPn .voto{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:center;padding:8px 0;border-bottom:1px solid var(--risca)}
+#mxPn .voto:last-child{border-bottom:0}
+#mxPn .voto .res{font:700 17px "Barlow Condensed",system-ui,sans-serif;text-align:right}
+#mxPn .grande{font:700 34px/1 "Barlow Condensed",system-ui,sans-serif;margin:6px 0 6px;color:var(--tx)}
+#mxPn .wr{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;background:var(--asf);border:1px solid var(--risca);border-radius:6px;padding:8px 10px;margin-bottom:8px}
+#mxPn .wr b{font:700 20px "Barlow Condensed",system-ui,sans-serif;white-space:nowrap}
+#mxPn .zona{background:var(--asf)}
+#mxPn .zona header b{font-size:20px}
+#mxPn .g2.igual{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+#mxPn .barra{display:grid;grid-template-columns:110px minmax(0,1fr) 48px;gap:10px;align-items:center;margin:5px 0;font-size:13.5px}
+#mxPn .barra div{background:var(--asf);border-radius:3px;height:12px}
+#mxPn .barra i{display:block;height:12px;border-radius:3px}
+#mxPn .pndet2{margin-top:12px;border-top:1px solid var(--risca);padding-top:8px}
+#mxPn .pndet2>summary{cursor:pointer;font:700 16px "Barlow Condensed",system-ui,sans-serif;color:var(--tx);padding:4px 0}
+@media (max-width:1000px){#mxPn .g3,#mxPn .g2,#mxPn .g2.igual{grid-template-columns:1fr}}
 """
 
 PAINEL_SUBTABS = r"""
   <div class="pnsub" role="tablist" id="pnTabs">
-    <button class="t on" data-t="limiares" role="tab" aria-selected="true" onclick="mxMudarSubTab('limiares')">Limiares</button>
-    <button class="t" data-t="sessao" role="tab" aria-selected="false" onclick="mxMudarSubTab('sessao')">Sessão</button>
-    <button class="t" data-t="comparar" role="tab" aria-selected="false" onclick="mxMudarSubTab('comparar')">Comparar testes</button>
-    <button class="t" data-t="verificacao" role="tab" aria-selected="false" onclick="mxMudarSubTab('verificacao')">Verificação VST</button>
-    <button class="t" data-t="perfil" role="tab" aria-selected="false" onclick="mxMudarSubTab('perfil')">Perfil e limitador</button>
-    <button class="t" data-t="dfa" role="tab" aria-selected="false" onclick="mxMudarSubTab('dfa')">DFA-α1</button>
+    <button class="t on" data-t="limiares" role="tab" aria-selected="true" onclick="pnMostrar('limiares')">Limiares</button>
+    <button class="t" data-t="sessao" role="tab" aria-selected="false" onclick="pnMostrar('sessao')">Sessão</button>
+    <button class="t" data-t="comparar" role="tab" aria-selected="false" onclick="pnMostrar('comparar')">Comparar testes</button>
+    <button class="t" data-t="verificacao" role="tab" aria-selected="false" onclick="pnMostrar('verificacao')">Verificação VST</button>
+    <button class="t" data-t="perfil" role="tab" aria-selected="false" onclick="pnMostrar('perfil')">Perfil e limitador</button>
+    <button class="t" data-t="dfa" role="tab" aria-selected="false" onclick="pnMostrar('dfa')">DFA-α1</button>
     <div class="dir" id="pnDir"></div>
   </div>
   <div id="mxPn"><div id="pnCorpo"><p class="carrega">a carregar os testes…</p></div></div>
@@ -123,7 +158,8 @@ PAINEL_SUBTABS = r"""
 PAINEL_JS = r"""
 // ══ Painel Moxy ═══════════════════════════════════════════════════════════
 const PN={tab:'limiares',mod:null,A:null,B:null,sessoes:null,testes:{},pedidos:{},
- vstLista:[],pares:[],vst:{},vstPedidos:{},estado:'',pronto:false};
+ vstLista:[],pares:[],vst:{},vstPedidos:{},estado:'',pronto:false,
+ dados:{},dadosPed:{},sesId:null,corte:{},on:{sessao:['smo2','heartrate'],vst:['smo2','heartrate']},xcanal:'smo2',plano:{}};
 const PN_MODS_ORDEM=['Bike','Row','Ski','Run'];
 function pnDd(s){return s?s.slice(8,10)+'-'+s.slice(5,7)+'-'+s.slice(0,4):'—'}
 function pnR(v){return v==null||isNaN(v)?'—':Math.round(v)}
@@ -180,7 +216,7 @@ function pnAdaptar(s,d){
  t.hrvt1=[d.hrvt1c.w,d.hrvt1c.bpm]; t.hrvt1s=[d.hrvt1s.w,d.hrvt1s.bpm];
  t.rede=[(d.rede||{}).sistema,(d.rede||{}).leitura]; t.ctrl=(d.rede||{}).controlo_pct||{};
  t.peikon=d.peikon||[]; t.perfil=d.perfil; t.mlss=d.mlss_w; t.gravado=d.gravado; t.versao=d.versao_analise;
- t.corte=d.corte; t.faixa=d.faixa;
+ t.corte=d.corte; t.faixa=d.faixa; t.sintese=d.sintese; t.cinco=d.cinco; t.dmax=d.dmax;
  return t;
 }
 function pnCarregarVst(vid){
@@ -235,27 +271,27 @@ function pnVeredicto(t,dv){
 function pnMostrar(nome){
  PN.tab=nome;
  document.querySelectorAll('#pnTabs .t').forEach(b=>{const on=b.dataset.t===nome;b.classList.toggle('on',on);b.setAttribute('aria-selected',on)});
- const pn=document.getElementById('mxPn'); if(pn) pn.style.display=(nome==='sessao')?'none':'';
- if(nome==='sessao'){pnDir('');return}
  if(!PN.pronto){document.getElementById('pnCorpo').innerHTML='<p class="carrega">a carregar os testes…</p>';
   pnIniciar().then(pnRender).catch(e=>{document.getElementById('pnCorpo').innerHTML='<p class="carrega">erro a carregar: '+pnEsc(e.message)+'</p>'});return}
  pnRender();
 }
 function pnDir(h){const d=document.getElementById('pnDir'); if(d) d.innerHTML=h}
 function pnRender(){
- if(PN.tab==='sessao'||!PN.pronto) return;
+ if(!PN.pronto) return;
  const c=document.getElementById('pnCorpo'); if(!c) return;
  const pend=pnMods().some(m=>pnEstadoMod(m).k==='novo');
  const bv=document.querySelector('#pnTabs .t[data-t="verificacao"]');
  if(bv) bv.innerHTML='Verificação VST'+(pend?'<span class="pend" title="há uma VST por emparelhar"></span>':'');
  pnDir(PN.tab==='limiares'?'versão '+pnEsc(pnVersao())+' <button class="pnbtn" onclick="pnRecalcular()">Recalcular</button><button class="pnbtn pri" onclick="pnGravarTodas()">Gravar todas</button>':'');
- const v={limiares:pnVLim,comparar:pnVCmp,verificacao:pnVVst,perfil:pnVPer,dfa:pnVDfa}[PN.tab];
+ const v={limiares:pnVLim,sessao:pnVSes,comparar:pnVCmp,verificacao:pnVVst,perfil:pnVPer,dfa:pnVDfa}[PN.tab];
  if(!v) return;
  const y=window.scrollY; c.innerHTML=v()+'<div class="estado" id="pnEstado">'+pnEsc(PN.estado)+'</div>'; window.scrollTo(0,y);
- c.querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>{PN.mod=b.dataset.m;PN.A=null;PN.B=null;pnRender()});
- c.querySelectorAll('[data-ir]').forEach(a=>a.onclick=e=>{e.preventDefault();PN.mod=a.dataset.mod||PN.mod;PN.A=null;PN.B=a.dataset.b||null;mxMudarSubTab(a.dataset.ir)});
+ c.querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>{PN.mod=b.dataset.m;PN.A=null;PN.B=null;PN.sesId=null;pnRender()});
+ c.querySelectorAll('[data-canal]').forEach(b=>b.onclick=()=>{const L=PN.on[b.dataset.vista],k=b.dataset.canal,i=L.indexOf(k);if(i>=0)L.splice(i,1);else L.push(k);pnRender()});
+ c.querySelectorAll('[data-ir]').forEach(a=>a.onclick=e=>{e.preventDefault();PN.mod=a.dataset.mod||PN.mod;PN.A=null;PN.B=a.dataset.b||null;pnMostrar(a.dataset.ir)});
  if(PN.tab==='limiares'){pnMods().forEach(pnGrafRpe);const t=pnTeste(pnUltimo(PN.mod));if(t&&t.ok)pnGrafDegraus('pnGl',[{t:t,c:'#338ced',lab:pnDd(t.data)}],[[t.bp1[0],'BP1','#d28e05'],[t.bp2[0],'BP2','#eb6263']])}
  if(PN.tab==='comparar') pnPosCmp();
+ if(PN.tab==='sessao') pnPosSes();
  if(PN.tab==='verificacao') pnPosVst();
  if(PN.tab==='perfil') pnGrafLimitador();
 }
@@ -349,10 +385,226 @@ function pnGrafRpe(m){const svg=document.getElementById('pnRp_'+m);if(!svg)retur
  for(let r=0;r<=10;r+=2)h+='<line x1="'+PL+'" x2="'+(W-PR)+'" y1="'+Y(r)+'" y2="'+Y(r)+'" stroke="#2b2f35" stroke-opacity=".7"/><text x="'+(PL-5)+'" y="'+(Y(r)+4)+'" fill="#8f8b83" font-size="10.5" text-anchor="end">'+r+'</text>';
  for(let w=w0;w<=w1;w+=40)h+='<text x="'+X(w)+'" y="'+(Hh-8)+'" fill="#a9a69e" font-size="10.5" text-anchor="middle">'+w+'</text>';
  [[b1,'BP1','#d28e05'],[b2,'BP2','#eb6263']].forEach(([w,l,c])=>h+='<line x1="'+X(w)+'" x2="'+X(w)+'" y1="'+PT+'" y2="'+(Hh-PB)+'" stroke="'+c+'" stroke-width="1.5"/><text x="'+(X(w)+3)+'" y="'+(PT+12)+'" fill="#e8e6e1" font-size="10.5" font-weight="700">'+l+' '+pnR(w)+'</text>');
- if(!pts.length&&!pv.length)h+='<text x="'+(W/2)+'" y="'+(Hh/2)+'" fill="#a9a69e" font-size="12" text-anchor="middle">sem RPE marcado — marca na sub-aba Sessão</text>';
+ if(!pts.length&&!pv.length)h+='<text x="'+(W/2)+'" y="'+(Hh/2)+'" fill="#a9a69e" font-size="12" text-anchor="middle">sem RPE marcado — marca-o na aba da atividade</text>';
  const lp=pts.slice().sort((a,b)=>a.w-b.w);if(lp.length>1)h+='<polyline points="'+lp.map(p=>X(p.w)+','+Y(p.r)).join(' ')+'" fill="none" stroke="#ece6da" stroke-opacity=".55" stroke-width="1.5"/>';
  pts.forEach(p=>h+='<circle data-tip="'+pnEsc('Teste Moxy · '+p.w+' W · RPE '+p.r+(p.hr?' · FC '+p.hr:''))+'" cx="'+X(p.w)+'" cy="'+Y(p.r)+'" r="5" fill="#ece6da" stroke="#1e2125" stroke-width="2"/>');
  pv.forEach(p=>h+='<rect data-tip="'+pnEsc('VST '+pnDd(e.vst.date)+' · '+p.w+' W · RPE '+p.r+(p.hr?' · FC fim '+pnR(p.hr):''))+'" x="'+(X(p.w)-5)+'" y="'+(Y(p.r)-5)+'" width="10" height="10" transform="rotate(45 '+X(p.w)+' '+Y(p.r)+')" fill="#338ced" stroke="#1e2125" stroke-width="2"/>');
+ svg.innerHTML=h;pnLigarTip(svg)}
+
+// ── séries da sessão (só leitura: /api/moxy/dados) ───────────────────────
+// Uma faixa por canal, todas com o mesmo tempo e cada uma com a sua escala:
+// nada de dois eixos no mesmo gráfico.
+const PN_CAN={smo2:['SmO2','%','#338ced',1],heartrate:['FC','bpm','#e76624',0],respiration:['Respiração','/min','#d28e05',1],
+ dfa_a1:['DFA-α1','','#9887ef',2],thb:['THb','g/dL','#00a888',2],hhb:['HHb','','#e24d8b',1]};
+const PN_COLS=['watts','smo2','heartrate','respiration','dfa_a1','thb','hhb'];
+const PN_ZC=['#0f6b1e','#8a5d03','#9c3a3b'];
+function pnCol(k){return 1+PN_COLS.indexOf(k)}
+function pnF(v,d){return v==null||isNaN(v)?'—':(+v).toFixed(d==null?1:d).replace('.',',')}
+function pnMmss(s){s=Math.round(s);return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')}
+function pnCarregarDados(id){
+ if(!id) return Promise.resolve(null);
+ if(PN.dados[id]) return Promise.resolve(PN.dados[id]);
+ if(PN.dadosPed[id]) return PN.dadosPed[id];
+ PN.dadosPed[id]=pnJson('/api/moxy/dados/'+encodeURIComponent(id)).then(function(d){
+  delete PN.dadosPed[id];
+  if(!d||d.status!=='ok'){PN.dados[id]={erro:(d&&(d.mensagem||d.status))||'sem dados'};pnAgendar();return PN.dados[id]}
+  const t=d.tempo||[],c=d.canais||{},n=t.length,passo=Math.max(1,Math.round(n/900)),serie=[];
+  for(let i=0;i<n;i+=passo)serie.push([t[i]].concat(PN_COLS.map(k=>{const v=(c[k]||[])[i];return v==null?null:+v})));
+  PN.dados[id]={serie:serie,t0:t[0]||0,t1:t[n-1]||0,blocos:((d.blocos||{}).blocos||[]).filter(b=>b.on),
+   proposto:d.corte_proposto||null,guardado:d.corte_guardado||null,inval:d.canais_invalidos||[],
+   cong:(d.congelados||{}).canais_congelados||{}};
+  pnAgendar(); return PN.dados[id];
+ }).catch(function(e){delete PN.dadosPed[id];PN.dados[id]={erro:e.message};pnAgendar();return PN.dados[id]});
+ return PN.dadosPed[id];
+}
+function pnMedia(S,k,a,b){const i=pnCol(k);let s=0,n=0;S.forEach(r=>{if(r[0]>=a&&r[0]<=b&&r[i]!=null){s+=r[i];n++}});return n?s/n:null}
+function pnZona(w,t){return w<t.bp1[0]?0:(w<t.bp2[0]?1:2)}
+function pnBotoesCanais(vista,inval){
+ return '<div class="pncan" role="group" aria-label="Canais no gráfico"><span class="mut">Canais:</span>'+Object.keys(PN_CAN).map(k=>{const on=PN.on[vista].includes(k);
+  return '<button class="canal'+(on?' on':'')+'" style="--c:'+PN_CAN[k][2]+'" data-canal="'+k+'" data-vista="'+vista+'" aria-pressed="'+on+'"><i></i>'+PN_CAN[k][0]+((inval||[]).includes(k)?' <span class="tag inval">inválido</span>':'')+'</button>'}).join('')
+  +'<span class="mut">· a potência fica sempre em cima</span></div>';
+}
+// o: {serie, canais, blocos:[{t0,t1,cor,lab}], bp:[w1,w2], mlss:[a,b], mlssTxt, corte:[a,b], inval, onCorte}
+function pnFaixas(svg,o){
+ if(!svg) return;
+ const S=o.serie; if(!S||S.length<2){svg.innerHTML='';return}
+ const W=Math.max(320,svg.clientWidth||1000),PL=48,PR=12,LH=92,PH=84,GAP=12,top=6;
+ const H=top+PH+GAP+o.canais.length*(LH+GAP)+20;
+ svg.setAttribute('viewBox','0 0 '+W+' '+H); svg.setAttribute('height',H);
+ const t0=S[0][0],t1=S[S.length-1][0],X=t=>PL+(t-t0)/((t1-t0)||1)*(W-PL-PR);
+ const lanes=[{k:'watts',y:top,h:PH}].concat(o.canais.map((k,i)=>({k:k,y:top+PH+GAP+i*(LH+GAP),h:LH})));
+ let h='';
+ (o.blocos||[]).forEach(b=>lanes.forEach(l=>{h+='<rect x="'+X(b.t0)+'" y="'+l.y+'" width="'+Math.max(1,X(b.t1)-X(b.t0))+'" height="'+l.h+'" fill="'+b.cor+'"/>'}));
+ lanes.forEach(l=>{
+  const i=pnCol(l.k),vs=S.map(r=>r[i]).filter(v=>v!=null),nome=l.k==='watts'?'Potência (W)':PN_CAN[l.k][0]+(PN_CAN[l.k][1]?' ('+PN_CAN[l.k][1]+')':'');
+  h+='<rect x="'+PL+'" y="'+l.y+'" width="'+(W-PL-PR)+'" height="'+l.h+'" fill="none" stroke="#2b2f35"/>';
+  if(!vs.length){h+='<text x="'+(PL+6)+'" y="'+(l.y+16)+'" fill="#a9a69e" font-size="12">'+nome+': sem dados nesta sessão</text>';return}
+  let lo=Math.min(...vs),hi=Math.max(...vs);
+  if(l.k==='watts'){lo=0;hi=Math.max(hi,...(o.bp||[]).filter(Boolean))*1.08}
+  if(hi-lo<1e-6)hi=lo+1;const pad=l.k==='watts'?0:(hi-lo)*.08;lo-=pad;hi+=pad;
+  const Y=v=>l.y+(hi-v)/(hi-lo)*l.h,dec=l.k==='dfa_a1'?2:0;
+  h+='<text x="'+(PL-6)+'" y="'+(l.y+11)+'" fill="#8f8b83" font-size="11" text-anchor="end">'+pnF(hi-pad,dec)+'</text><text x="'+(PL-6)+'" y="'+(l.y+l.h)+'" fill="#8f8b83" font-size="11" text-anchor="end">'+pnF(lo+pad,dec)+'</text>';
+  if(l.k==='watts'){
+   let p='M'+X(t0)+','+Y(0);S.forEach(r=>{if(r[i]!=null)p+='L'+X(r[0])+','+Y(r[i])});h+='<path d="'+p+'L'+X(t1)+','+Y(0)+'Z" fill="#6e7681" fill-opacity=".45" stroke="#8b949e" stroke-width="1"/>';
+   if(o.mlss){const a=Math.max(lo,o.mlss[0]),b=Math.min(hi,o.mlss[1]);h+='<rect x="'+PL+'" y="'+Y(b)+'" width="'+(W-PL-PR)+'" height="'+Math.max(2,Y(a)-Y(b))+'" fill="#338ced" fill-opacity=".3"/><text x="'+((PL+W-PR)/2)+'" y="'+(l.y+12)+'" fill="#9ccbff" font-size="11" text-anchor="middle">'+pnEsc(o.mlssTxt||'')+'</text>'}
+   (o.bp||[]).forEach((w,j)=>{if(!w)return;const c=j?'#eb6263':'#d28e05';h+='<line x1="'+PL+'" x2="'+(W-PR)+'" y1="'+Y(w)+'" y2="'+Y(w)+'" stroke="'+c+'" stroke-width="1.5" stroke-dasharray="6 4"/><text x="'+(W-PR-6-(1-j)*125)+'" y="'+(l.y+12)+'" fill="'+c+'" font-size="11" font-weight="700" text-anchor="end">'+(j?'BP2':'BP1')+' '+pnR(w)+' W (teste)</text>'});
+  } else {
+   if(l.k==='dfa_a1')[[.75,'α1 0,75'],[.5,'α1 0,50']].forEach(([v,tx])=>{if(v>lo&&v<hi)h+='<line x1="'+PL+'" x2="'+(W-PR)+'" y1="'+Y(v)+'" y2="'+Y(v)+'" stroke="#ece6da" stroke-opacity=".5" stroke-dasharray="3 4"/><text x="'+(W-PR-4)+'" y="'+(Y(v)-3)+'" fill="#a9a69e" font-size="10.5" text-anchor="end">'+tx+'</text>'});
+   let p='',up=false;S.forEach(r=>{if(r[i]==null){up=false;return}p+=(up?'L':'M')+X(r[0])+','+Y(r[i]);up=true});
+   const inv=(o.inval||[]).includes(l.k);
+   h+='<path d="'+p+'" fill="none" stroke="'+PN_CAN[l.k][2]+'" stroke-width="1.6"'+(inv?' stroke-dasharray="4 3" stroke-opacity=".7"':'')+'/>';
+   if(inv)h+='<text x="'+(PL+130)+'" y="'+(l.y+14)+'" fill="#f4d27a" font-size="11.5">canal inválido: fica fora das análises</text>';
+  }
+  h+='<text x="'+(PL+6)+'" y="'+(l.y+14)+'" fill="#e8e6e1" font-size="12" font-weight="700">'+nome+'</text>';
+ });
+ for(let m=Math.ceil(t0/300)*300;m<=t1;m+=300)h+='<text x="'+X(m)+'" y="'+(H-5)+'" fill="#8f8b83" font-size="11" text-anchor="middle">'+Math.round(m/60)+' min</text>';
+ const yb=H-20;
+ if(o.corte){const a=o.corte[0],b=o.corte[1];
+  h+='<rect class="fora-a" x="'+PL+'" y="'+top+'" height="'+(yb-top)+'" fill="#0e1117" fill-opacity=".6"/><rect class="fora-b" y="'+top+'" height="'+(yb-top)+'" fill="#0e1117" fill-opacity=".6"/>';
+  ['a','b'].forEach(k=>h+='<g data-pega="'+k+'" style="cursor:ew-resize" role="slider" aria-label="'+(k==='a'?'início':'fim')+' do intervalo" tabindex="0"><line y1="'+top+'" y2="'+yb+'" stroke="#f2c230" stroke-width="2"/><rect class="mao" y="'+(top+PH/2-14)+'" width="14" height="28" rx="4" fill="#f2c230"/><rect class="alvo" y="'+top+'" width="28" height="'+(yb-top)+'" fill="transparent"/></g>');
+ }
+ h+='<line class="cruz" x1="0" x2="0" y1="'+top+'" y2="'+yb+'" stroke="#ece6da" stroke-opacity=".6" visibility="hidden"/>';
+ svg.innerHTML=h;
+ const tip=document.getElementById('pnTip'),cruz=svg.querySelector('.cruz'),tParaX=e=>{const r=svg.getBoundingClientRect();return (e.clientX-r.left)*W/r.width};
+ const xParaT=x=>Math.max(t0,Math.min(t1,t0+(x-PL)/(W-PL-PR)*(t1-t0)));
+ svg.onmousemove=function(e){const x=tParaX(e);if(x<PL||x>W-PR){cruz.setAttribute('visibility','hidden');tip.style.display='none';return}
+  const t=xParaT(x);let r=S[0];for(const q of S){if(Math.abs(q[0]-t)<Math.abs(r[0]-t))r=q}
+  cruz.setAttribute('x1',X(r[0]));cruz.setAttribute('x2',X(r[0]));cruz.setAttribute('visibility','visible');
+  const bl=(o.blocos||[]).find(b=>r[0]>=b.t0&&r[0]<=b.t1);
+  let s='<b>'+pnMmss(r[0])+'</b>'+(bl&&bl.lab?' · '+pnEsc(bl.lab):'')+'<br>Potência '+pnR(r[pnCol('watts')])+' W';
+  o.canais.forEach(k=>{s+='<br><span style="color:'+PN_CAN[k][2]+'">●</span> '+PN_CAN[k][0]+' '+pnF(r[pnCol(k)],PN_CAN[k][3])+' '+PN_CAN[k][1]});
+  tip.innerHTML=s;tip.style.display='block';const w=tip.offsetWidth;tip.style.left=(e.clientX+14+w>innerWidth-8?e.clientX-w-14:e.clientX+14)+'px';tip.style.top=(e.clientY-12)+'px'};
+ svg.onmouseleave=function(){cruz.setAttribute('visibility','hidden');tip.style.display='none'};
+ if(o.corte&&o.onCorte)svg.querySelectorAll('[data-pega]').forEach(g=>{const k=g.dataset.pega;
+  g.onpointerdown=function(ev){ev.preventDefault();g.setPointerCapture(ev.pointerId);
+   g.onpointermove=e2=>o.onCorte(k,xParaT(tParaX(e2)));g.onpointerup=()=>{g.onpointermove=null}};
+  g.onkeydown=function(ev){const d={ArrowLeft:-10,ArrowRight:10}[ev.key];if(!d)return;ev.preventDefault();o.onCorte(k,o.corte[k==='a'?0:1]+d*(ev.shiftKey?6:1))}});
+ // mexe só no que o corte muda: redesenhar tudo largava a pega a meio do arrasto
+ svg.pnCorte=function(c){if(!c)return;const xa=X(c[0]),xb=X(c[1]);
+  svg.querySelector('.fora-a').setAttribute('width',Math.max(0,xa-PL));const fb=svg.querySelector('.fora-b');fb.setAttribute('x',xb);fb.setAttribute('width',Math.max(0,W-PR-xb));
+  [['a',xa,c[0]],['b',xb,c[1]]].forEach(([k,x,t])=>{const g=svg.querySelector('[data-pega="'+k+'"]');g.setAttribute('aria-valuetext',pnMmss(t));
+   const ln=g.querySelector('line');ln.setAttribute('x1',x);ln.setAttribute('x2',x);g.querySelector('.mao').setAttribute('x',x-7);g.querySelector('.alvo').setAttribute('x',x-14)})};
+ svg.pnCorte(o.corte);
+}
+
+// ── Sessão ────────────────────────────────────────────────────────────────
+// o intervalo que o servidor usa: o gravado, senão a proposta (_corte_por_omissao)
+function pnCorteRef(d){const g=d.guardado,p=d.proposto;
+ if(g&&g.inicio_s!=null)return [g.inicio_s,g.fim_s];if(p&&p.ok&&p.inicio_s!=null)return [p.inicio_s,p.fim_s];return null}
+function pnCorteSes(id,d){if(!PN.corte[id])PN.corte[id]=pnCorteRef(d)||[d.t0,d.t1];return PN.corte[id]}
+function pnCorteMudou(id,d){const c=PN.corte[id],r=pnCorteRef(d)||[d.t0,d.t1];return !!c&&(Math.abs(c[0]-r[0])>2||Math.abs(c[1]-r[1])>2)}
+function pnCorteTxt(c){return pnMmss(c[0])+' → '+pnMmss(c[1])+' ('+Math.round((c[1]-c[0])/60)+' min)'}
+// liga cada degrau do teste ao bloco da sessão com a potência mais próxima
+function pnDegraus(t,d,c){const livres=d.blocos.filter(b=>b.t1>c[0]&&b.t0<c[1]);
+ return t.blocos.map(b=>{let m=null;livres.forEach(x=>{if(!m||Math.abs(x.watts_medio-b[0])<Math.abs(m.watts_medio-b[0]))m=x});
+  if(m)livres.splice(livres.indexOf(m),1);return {b:b,bl:m}})}
+function pnVSes(){
+ const m=PN.mod,ss=pnSessoesMod(m);
+ let h='<div class="row">'+pnChips();
+ if(!ss.length) return h+'</div><div class="vazio">Ainda não há sessões Moxy de '+pnEsc(m||'')+'.</div>'+pnSincronizar();
+ if(!PN.sesId||!ss.find(s=>s.id===PN.sesId)) PN.sesId=ss[0].id;
+ const id=PN.sesId,t=pnTeste(id),d=PN.dados[id];
+ pnCarregarTeste(id); pnCarregarDados(id);
+ h+='<label class="mut">Teste <select id="pnSesSel">'+ss.map(x=>'<option value="'+pnEsc(x.id)+'"'+(x.id===id?' selected':'')+'>'+pnDd(x.data)+' · '+pnEsc(x.nome||'')+'</option>').join('')+'</select></label>'
+  +(t&&t.ok&&t.consenso?'<span class="mut">BP1 '+pnR(t.bp1[0])+' W · '+pnR(t.bp1[1])+' bpm · BP2 '+pnR(t.bp2[0])+' W · '+pnR(t.bp2[1])+' bpm, os mesmos dos Limiares</span>':'')+'</div>';
+ if(!d) return h+'<p class="carrega">a ler a sessão…</p>';
+ if(d.erro) return h+'<div class="vazio">Não foi possível ler esta sessão: '+pnEsc(d.erro)+'</div>'+pnSincronizar();
+ const c=pnCorteSes(id,d),mudou=pnCorteMudou(id,d),g=d.guardado&&d.guardado.inicio_s!=null;
+ h+='<div class="corte"><span>Intervalo analisado</span><b id="pnCorteTxt">'+pnCorteTxt(c)+'</b><span class="mut" id="pnCorteOri">'+(mudou?'alterado, ainda não gravado':(g?'gravado por ti':'proposta automática'+(d.proposto&&d.proposto.motivo?': '+pnEsc(d.proposto.motivo):'')))+'</span>'
+  +'<div class="dir"><button class="pnbtn" id="pnCRepor"'+(d.proposto?'':' disabled')+'>Repor proposta</button><button class="pnbtn" id="pnCTudo">Sessão inteira</button>'
+  +'<button class="pnbtn pri" id="pnCGravar">Gravar intervalo</button><button class="pnbtn" id="pnAGravar"'+(mudou?' disabled title="grava primeiro o intervalo"':'')+'>Gravar análise</button></div></div>';
+ h+=pnBotoesCanais('sessao',d.inval);
+ h+='<div class="pn" style="padding:8px"><svg class="graf" id="pnGs" role="img" aria-label="Sessão por canal"></svg>'
+  +'<div class="leg"><span><i style="background:rgba(10,172,35,.55);height:9px"></i>degraus abaixo do BP1</span><span><i style="background:rgba(210,142,5,.55);height:9px"></i>entre BP1 e BP2</span><span><i style="background:rgba(235,98,99,.55);height:9px"></i>acima do BP2</span><span><i style="background:#f2c230"></i>arrasta as pegas amarelas (ou setas do teclado) para mudar o intervalo</span></div></div>';
+ let tab='<p class="carrega">a calcular os degraus…</p>';
+ if(t&&t.ok){const L=pnDegraus(t,d,c);
+  tab=L.length?'<table><thead><tr><th>#</th><th class="n">W</th><th>zona</th><th class="n">SmO2 %</th><th class="n">FC</th><th class="n">Resp</th><th class="n">DFA-α1</th><th class="n">RPE</th></tr></thead><tbody>'
+   +L.map((x,i)=>{const b=x.b,z=t.consenso?pnZona(b[0],t):null,rs=x.bl?pnMedia(d.serie,'respiration',x.bl.t1-60,x.bl.t1):null;
+    return '<tr><td>'+(i+1)+'</td><td class="n"><b>'+pnR(b[0])+'</b></td><td>'+(z==null?'—':'<span class="zc" style="background:'+PN_ZC[z]+'">Z'+(z+1)+'</span>')+'</td><td class="n">'+pnF(b[1])+'</td><td class="n">'+pnR(b[2])+'</td><td class="n">'+pnF(rs)+'</td><td class="n">'+pnF(b[4],2)+'</td><td class="n">'+(b[3]==null?'—':b[3])+'</td></tr>'}).join('')+'</tbody></table>'
+   +'<p class="mut" style="margin-top:8px">Último minuto de cada degrau, dentro do intervalo. O RPE marca-se na aba da atividade.</p>'
+   :'<div class="vazio">Sem degraus de trabalho dentro do intervalo.</div>'}
+ else if(t) tab='<div class="vazio">Não foi possível calcular: '+pnEsc(t.erro)+'</div>';
+ const cong=Object.entries(d.cong||{});
+ h+='<div class="g2" style="margin-top:16px"><div class="pn"><h3>Degraus</h3>'+tab+'</div>'
+  +'<div class="pn"><h3>Qualidade dos canais</h3><div class="qual">'+(cong.length?cong.map(([k,v])=>{const inv=d.inval.includes(k);return '<span class="'+(inv?'mau':'')+'">'+pnEsc((PN_CAN[k]||[k])[0])+' preso '+pnF(v.pct_da_serie)+'% da sessão'+(inv?' · inválido':' · troços apagados')+'</span>'}).join(''):'<span>nenhum canal preso</span>')
+  +d.inval.filter(k=>!(d.cong||{})[k]).map(k=>'<span class="mau">'+pnEsc((PN_CAN[k]||[k])[0])+' · inválido</span>').join('')+'</div>'
+  +'<p class="mut" style="margin-top:10px">Os troços presos são apagados, não interpolados. Um canal inválido fica fora de todas as análises, incluindo o 5-1-5.</p>'
+  +'<details class="pndet2"><summary>Mais métodos deste teste</summary><svg class="graf" id="pnGdm" role="img" aria-label="Dmax do SmO2"></svg><svg class="graf" id="pnGdf" role="img" aria-label="DFA-α1 por degrau"></svg><p class="mut">A tabela com todos os métodos está em Limiares; o HRVT em DFA-α1.</p></details>'
+  +pnSincronizar()+'</div></div>';
+ return h;
+}
+function pnSincronizar(){return '<details class="pndet2"><summary>Sincronizar com a intervals.icu</summary><p class="mut">«Verificar» só compara. «Actualizar sessões» acrescenta as novas, actualiza as que mudaram e tira as que apagaste lá.</p><div style="display:flex;gap:6px;flex-wrap:wrap"><button class="pnbtn" onclick="pnSinc(true)">Verificar</button><button class="pnbtn" onclick="pnSinc(false)">Actualizar sessões</button></div></details>'}
+function pnSinc(soVer){pnMsg(soVer?'a verificar…':'a actualizar as sessões…');
+ pnJson('/api/moxy/actualizar?dias=1095'+(soVer?'&so_diagnostico=1':'')).then(function(d){
+  if(d.status!=='ok'){pnMsg('erro: '+(d.mensagem||d.status));return}
+  pnMsg((soVer?'verificação: ':'')+d.na_api+' na intervals.icu · '+d.na_base_local+' locais · '+d.n_novas+' novas · '+d.n_orfas+(soVer?' por remover':' removidas')+((d.erros_api||[]).length?' · '+d.erros_api.length+' erros da API':''));
+  if(!soVer){PN.sessoes=null;PN.pronto=false;PN.testes={};PN.dados={};return pnIniciar().then(pnRender)}
+ }).catch(e=>pnMsg('erro de rede: '+e.message))}
+function pnPosSes(){
+ const sel=document.getElementById('pnSesSel');if(sel)sel.onchange=e=>{PN.sesId=e.target.value;pnRender()};
+ const id=PN.sesId,t=pnTeste(id),d=PN.dados[id];if(!d||d.erro)return;
+ const cores=['rgba(10,172,35,.14)','rgba(210,142,5,.14)','rgba(235,98,99,.14)'];
+ const blocos=d.blocos.map((b,i)=>({t0:b.t0,t1:b.t1,cor:t&&t.ok&&t.consenso?cores[pnZona(b.watts_medio,t)]:'rgba(120,120,120,.16)',lab:'bloco '+(i+1)+' · '+pnR(b.watts_medio)+' W'}));
+ const desenhar=()=>pnFaixas(document.getElementById('pnGs'),{serie:d.serie,canais:PN.on.sessao,blocos:blocos,bp:t&&t.ok&&t.consenso?[t.bp1[0],t.bp2[0]]:[],corte:PN.corte[id],inval:d.inval,onCorte:function(k,v){
+  const c=PN.corte[id];if(k==='a')c[0]=Math.max(d.t0,Math.min(v,c[1]-60));else c[1]=Math.min(d.t1,Math.max(v,c[0]+60));
+  document.getElementById('pnCorteTxt').textContent=pnCorteTxt(c);const mud=pnCorteMudou(id,d);
+  document.getElementById('pnCorteOri').textContent=mud?'alterado, ainda não gravado':'como está gravado';
+  const ga=document.getElementById('pnAGravar');ga.disabled=mud;ga.title=mud?'grava primeiro o intervalo':'';document.getElementById('pnGs').pnCorte(c)}});
+ desenhar();
+ const b=x=>document.getElementById(x);
+ b('pnCRepor').onclick=()=>{PN.corte[id]=[d.proposto.inicio_s,d.proposto.fim_s];pnRender()};
+ b('pnCTudo').onclick=()=>{PN.corte[id]=[d.t0,d.t1];pnRender()};
+ b('pnCGravar').onclick=()=>pnGravarCorte(id);
+ b('pnAGravar').onclick=()=>pnGravarAnalise(id);
+ if(t&&t.ok){pnGrafDmax(t);pnGrafDfa(t)}
+}
+function pnGravarCorte(id){
+ const s=(PN.sessoes||[]).find(x=>x.id===id)||{},d=PN.dados[id],c=PN.corte[id];
+ pnMsg('a gravar o intervalo…');
+ fetch('/api/moxy/corte',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({activity_id:id,inicio_s:Math.round(c[0]),fim_s:Math.round(c[1]),modalidade:s.modalidade,data:s.data,proposto_s:(d.proposto||{}).inicio_s})})
+ .then(r=>r.json()).then(function(r){
+  if(r.status==='erro'){pnMsg('erro: '+r.mensagem);return}
+  // o corte muda o cálculo: ler de novo a sessão e o teste
+  d.guardado={inicio_s:Math.round(c[0]),fim_s:Math.round(c[1])};delete PN.testes[id];delete PN.corte[id];
+  pnMsg('✓ intervalo gravado'+(r.status==='gravado_sem_upload'?' (só local, o Drive falhou)':'')+' — os Limiares já usam este intervalo; «Gravar análise» para o guardar no histórico');
+  pnRender();
+ }).catch(e=>pnMsg('erro de rede: '+e.message));
+}
+function pnGravarAnalise(id){
+ pnMsg('a gravar a análise…');
+ fetch('/api/moxy/analise/'+encodeURIComponent(id),{method:'POST'}).then(r=>r.json()).then(function(r){
+  if(!(r.status==='gravado_sem_upload'||String(r.status||'').indexOf('ok')>=0)){pnMsg('não foi gravada: '+(r.mensagem||r.status));return}
+  delete PN.testes[id];pnMsg('✓ análise gravada'+(r.versao?' (versão '+r.versao+')':''));return pnCarregarTeste(id).then(pnRender);
+ }).catch(e=>pnMsg('erro de rede: '+e.message));
+}
+// gráficos pequenos por degrau, num eixo só
+function pnEixo(svg,o){const W=Math.max(300,svg.clientWidth||520),H=220,PL=42,PR=12,PT=18,PB=26;
+ svg.setAttribute('viewBox','0 0 '+W+' '+H);svg.setAttribute('height',H);
+ const X=x=>PL+(x-o.x0)/((o.x1-o.x0)||1)*(W-PL-PR),Y=y=>PT+(o.y1-y)/((o.y1-o.y0)||1)*(H-PT-PB);
+ let h='<text x="'+PL+'" y="12" fill="#e8e6e1" font-size="12.5" font-weight="700">'+pnEsc(o.tit)+'</text>';
+ o.yt.forEach(v=>h+='<line x1="'+PL+'" x2="'+(W-PR)+'" y1="'+Y(v)+'" y2="'+Y(v)+'" stroke="#2b2f35"/><text x="'+(PL-6)+'" y="'+(Y(v)+4)+'" fill="#8f8b83" font-size="11" text-anchor="end">'+(o.yf?o.yf(v):pnR(v))+'</text>');
+ let lx=-99;o.xt.forEach(v=>{if(X(v)-lx<32)return;lx=X(v);h+='<text x="'+X(v)+'" y="'+(H-8)+'" fill="#a9a69e" font-size="11" text-anchor="middle">'+pnR(v)+'</text>'});
+ return {W:W,H:H,PL:PL,PR:PR,PT:PT,PB:PB,X:X,Y:Y,h:h}}
+function pnPassos(a,b,n){const st=(b-a)/n;return [...Array(n+1)].map((_,i)=>a+i*st)}
+function pnLinhaV(g,w,l,c){return '<line x1="'+g.X(w)+'" x2="'+g.X(w)+'" y1="'+g.PT+'" y2="'+(g.H-g.PB)+'" stroke="'+c+'" stroke-width="1.5"/><text x="'+(g.X(w)+4)+'" y="'+(g.PT+11)+'" fill="'+c+'" font-size="11" font-weight="700">'+l+'</text>'}
+function pnGrafDmax(t){const svg=document.getElementById('pnGdm');if(!svg)return;const D=t.dmax;
+ const P=D?(D.pontos||[]).filter(p=>p[0]!=null&&p[1]!=null):[];
+ if(P.length<3){svg.innerHTML='<text x="10" y="20" fill="#a9a69e" font-size="12">Dmax: degraus insuficientes neste teste</text>';svg.setAttribute('height',30);return}
+ const ws=P.map(p=>p[0]),ss=P.map(p=>p[1]),y0=Math.floor(Math.min(...ss)/5)*5,y1=Math.ceil((Math.max(...ss)+2)/5)*5;
+ const g=pnEixo(svg,{tit:'Dmax — SmO2 médio por degrau',x0:Math.min(...ws)-10,x1:Math.max(...ws)+10,y0:y0,y1:y1,yt:pnPassos(y0,y1,4),xt:ws});
+ const r=D.reta_referencia||{};let h=g.h;
+ if(r.x1!=null)h+='<line x1="'+g.X(r.x1)+'" y1="'+g.Y(r.y1)+'" x2="'+g.X(r.x2)+'" y2="'+g.Y(r.y2)+'" stroke="#a9a69e" stroke-dasharray="4 4"/>';
+ h+='<polyline points="'+P.map(p=>g.X(p[0])+','+g.Y(p[1])).join(' ')+'" fill="none" stroke="#338ced" stroke-width="2"/>';
+ const mx=P.reduce((m,p)=>Math.abs(p[0]-D.bp_w)<Math.abs(m[0]-D.bp_w)?p:m,P[0]);
+ P.forEach(p=>h+='<circle data-tip="'+pnEsc(pnR(p[0])+' W · SmO2 '+pnF(p[1])+'%')+'" cx="'+g.X(p[0])+'" cy="'+g.Y(p[1])+'" r="'+(p===mx?7:5)+'" fill="'+(p===mx?'#f2c230':'#338ced')+'" stroke="#1e2125" stroke-width="2"/>');
+ h+='<text x="'+(g.X(mx[0])+11)+'" y="'+(g.Y(mx[1])+4)+'" fill="#f2c230" font-size="11.5" font-weight="700">Dmax '+pnR(D.bp_w)+' W</text>';
+ svg.innerHTML=h;pnLigarTip(svg)}
+function pnGrafDfa(t){const svg=document.getElementById('pnGdf');if(!svg)return;const P=t.blocos.filter(b=>b[0]!=null&&b[4]!=null);if(P.length<3){svg.innerHTML='';return}
+ const ws=P.map(b=>b[0]);const g=pnEixo(svg,{tit:'DFA-α1 por degrau',x0:Math.min(...ws)-10,x1:Math.max(...ws)+10,y0:.2,y1:1.5,yt:[.25,.5,.75,1,1.25,1.5],yf:v=>pnF(v,2),xt:ws});
+ let h=g.h;[[.75,'0,75 · HRVT1'],[.5,'0,50 · HRVT2']].forEach(([v,l])=>h+='<line x1="'+g.PL+'" x2="'+(g.W-g.PR)+'" y1="'+g.Y(v)+'" y2="'+g.Y(v)+'" stroke="#ece6da" stroke-opacity=".5" stroke-dasharray="4 4"/><text x="'+(g.W-g.PR-4)+'" y="'+(g.Y(v)-4)+'" fill="#a9a69e" font-size="10.5" text-anchor="end">α1 '+l+'</text>');
+ if(t.hrvt1&&t.hrvt1[0])h+=pnLinhaV(g,t.hrvt1[0],'HRVT1c '+pnR(t.hrvt1[0])+' W','#9887ef');
+ h+='<polyline points="'+P.map(p=>g.X(p[0])+','+g.Y(p[4])).join(' ')+'" fill="none" stroke="#9887ef" stroke-width="2"/>';
+ P.forEach(p=>h+='<circle data-tip="'+pnEsc(p[0]+' W · α1 '+pnF(p[4],2))+'" cx="'+g.X(p[0])+'" cy="'+g.Y(p[4])+'" r="5" fill="#9887ef" stroke="#1e2125" stroke-width="2"/>');
  svg.innerHTML=h;pnLigarTip(svg)}
 
 // ── Comparar testes ──────────────────────────────────────────────────────
@@ -436,40 +688,60 @@ function pnCartaoVst(m){
  const tit={falta:'Por confirmar — falta a VST',novo:'VST de '+pnDd((e.vst||{}).date)+' por emparelhar',antiga:'Por confirmar',emparelhado:'Emparelhado',salvo:'Verificado e salvo'}[e.k]||'';
  return '<section class="pn"><header><b>'+m+'</b><span>'+tit+'</span></header><div class="passos">'+['Teste','VST','Emparelhado','Verificado','Salvo'].map((l,i)=>'<div class="passo '+passos[i]+'"><b>'+l+'</b></div>').join('')+'</div>'+corpo+'</section>';
 }
+// teste a que a VST está ligada (pode não ser o mais recente)
+function pnTesteDaVst(e){const id=e.par?e.par.moxy_activity_id:e.teste.id;const t=pnTeste(id);if(!t)pnCarregarTeste(id);return t}
+function pnMlssVst(dv){const ml=dv.mlss||{};
+ if(ml.mlss_entre) return {r:ml.mlss_entre,txt:'MLSS da VST '+pnR(ml.mlss_entre[0])+'–'+pnR(ml.mlss_entre[1])+' W'};
+ if(ml.limite_superior) return {r:[0,ml.limite_superior],txt:'MLSS da VST abaixo de '+pnR(ml.limite_superior)+' W'};
+ return {r:null,txt:''}}
 function pnVstGraficos(e){
  const dv=PN.vst[e.vst.id]; if(!dv){pnCarregarVst(e.vst.id);return '<p class="carrega">a ler os blocos da VST…</p>'}
  if(dv.status!=='ok') return '<div class="vazio">'+pnEsc(dv.mensagem||'sem dados nesta VST')+'</div>';
- const bl=dv.blocos||[];
- return '<div class="pn"><h3 style="font-size:16px">SmO2 ao longo da sessão</h3><svg id="pnVs1" viewBox="0 0 1100 200" width="100%" role="img" aria-label="SmO2 da VST"></svg>'
- +'<h3 style="font-size:16px;margin-top:6px">FC ao longo da sessão</h3><svg id="pnVs2" viewBox="0 0 1100 150" width="100%" role="img" aria-label="FC da VST"></svg>'
- +'<div class="leg"><span><i style="background:rgba(210,142,5,.45);height:10px"></i>blocos à volta do BP1</span><span><i style="background:rgba(235,98,99,.45);height:10px"></i>blocos à volta do BP2</span><span><i style="background:#338ced"></i>SmO2</span><span><i style="background:#e76624"></i>FC</span><span>· passa o rato pelos blocos</span></div></div>'
- +'<div class="g2" style="margin-top:16px"><div class="pn"><h3 style="font-size:16px">Deriva do SmO2 em cada bloco (%/min, depois do arranque)</h3><svg id="pnVs3" viewBox="0 0 660 230" width="100%" role="img" aria-label="Deriva do SmO2 por bloco"></svg>'
- +'<p class="mut">Linha tracejada em −'+String((dv.criterio||{}).estavel_abaixo_de||0.5).replace('.',',')+' %/min: acima, o bloco estabiliza (abaixo do MLSS); abaixo, o SmO2 desce até ao fim. Ignora os primeiros '+((dv.criterio||{}).transiente_pct||35)+'% de cada bloco. É o mesmo critério do MLSS da tab.</p></div>'
- +'<div class="pn"><h3 style="font-size:16px">Blocos</h3><table><thead><tr><th>#</th><th class="n">W</th><th>grupo</th><th class="n">SmO2 início→fim</th><th class="n">deriva</th><th class="n">FC fim</th><th class="n">RPE</th></tr></thead><tbody>'
- +bl.map((b,i)=>'<tr><td>'+(i+1)+'</td><td class="n">'+pnR(b.w)+'</td><td>'+(b.grupo?String(b.grupo).toUpperCase():'—')+'</td><td class="n">'+(b.smo2_ini??'—')+' → '+(b.smo2_fim??'—')+'</td><td class="n" style="color:'+(b.declive==null?'':(b.padrao==='desce até ao fim'?'#eb6263':'#0aac23'))+'">'+(b.declive==null?'—':b.declive.toFixed(2))+'</td><td class="n">'+pnR(b.bpm_fim)+'</td><td class="n">'+(b.rpe??'—')+'</td></tr>').join('')
- +'</tbody></table></div></div>';
+ const d=PN.dados[e.vst.id]; pnCarregarDados(e.vst.id);
+ const bl=dv.blocos||[],t=pnTesteDaVst(e);
+ return pnBotoesCanais('vst',d&&!d.erro?d.inval:[])
+ +'<div class="pn" style="padding:8px">'+(d?(d.erro?'<div class="vazio">'+pnEsc(d.erro)+'</div>':'<svg class="graf" id="pnVs1" role="img" aria-label="VST por canal"></svg>'):'<p class="carrega">a ler a VST…</p>')
+ +'<div class="leg"><span><i style="background:rgba(210,142,5,.55);height:9px"></i>blocos à volta do BP1</span><span><i style="background:rgba(235,98,99,.55);height:9px"></i>blocos à volta do BP2</span><span><i style="background:#d28e05"></i>BP1 do teste</span><span><i style="background:#eb6263"></i>BP2 do teste</span><span><i style="background:rgba(51,140,237,.5);height:9px"></i>MLSS que esta VST mostra</span></div></div>'
+ +'<div class="g2" style="margin-top:16px"><div class="pn"><h3 style="font-size:16px">Deriva do SmO2 de cada bloco, contra a potência</h3><svg class="graf" id="pnVs3" role="img" aria-label="Deriva do SmO2 por potência"></svg>'
+ +'<p class="mut">Cada ponto é um bloco. Acima da linha −'+String((dv.criterio||{}).estavel_abaixo_de||0.5).replace('.',',')+' %/min o SmO2 estabiliza; abaixo desce até ao fim (ignora os primeiros '+((dv.criterio||{}).transiente_pct||35)+'% do bloco). BP1/BP2: do teste'+(t?' de '+pnDd(t.data):'')+'; faixa azul: o MLSS que esta VST mostra.</p></div>'
+ +'<div class="pn"><h3 style="font-size:16px">Teste × VST à mesma potência</h3><div class="chips" id="pnXc">'+['smo2','heartrate','respiration','dfa_a1'].map(k=>'<button data-x="'+k+'" class="'+(PN.xcanal===k?'on':'')+'">'+PN_CAN[k][0]+'</button>').join('')+'</div>'
+ +'<svg class="graf" id="pnVs4" style="margin-top:8px" role="img" aria-label="Teste e VST por potência"></svg><div class="leg"><span>● degrau do teste (último minuto)</span><span>◆ bloco da VST (último minuto)</span></div></div></div>'
+ +'<details class="pndet2"><summary>Blocos da VST</summary><table><thead><tr><th>#</th><th class="n">W</th><th>grupo</th><th class="n">SmO2 início→fim</th><th class="n">deriva %/min</th><th class="n">FC fim</th><th class="n">RPE</th></tr></thead><tbody>'
+ +bl.map((b,i)=>'<tr><td>'+(i+1)+'</td><td class="n">'+pnR(b.w)+'</td><td>'+(b.grupo?String(b.grupo).toUpperCase():'—')+'</td><td class="n">'+pnF(b.smo2_ini)+' → '+pnF(b.smo2_fim)+'</td><td class="n" style="color:'+(b.declive==null?'':(b.padrao==='desce até ao fim'?'#eb6263':'#0aac23'))+'">'+pnF(b.declive,2)+'</td><td class="n">'+pnR(b.bpm_fim)+'</td><td class="n">'+(b.rpe??'—')+'</td></tr>').join('')
+ +'</tbody></table></details>';
 }
+const PN_COL_DEGRAU={smo2:1,heartrate:2,dfa_a1:4},PN_COL_VST={smo2:'smo2_fim',heartrate:'bpm_fim'};
 function pnPosVst(){
  const e=pnEstadoMod(PN.mod); if(!e.vst) return; const dv=PN.vst[e.vst.id]; if(!dv||dv.status!=='ok') return;
- const S=dv.serie||[]; if(S.length<2) return; const bl=dv.blocos||[];
- const x0=S[0][0],x1=S[S.length-1][0],W=1100,PL=40,PR=10,X=t=>PL+(t-x0)/(x1-x0)*(W-PL-PR);
- function linha(id,idx,cor,H,passo){const el=document.getElementById(id);if(!el)return;const vs=S.map(s=>s[idx]).filter(v=>v!=null);if(!vs.length){el.innerHTML='';return}
-  const lo=Math.floor(Math.min(...vs)/passo)*passo,hi=Math.ceil(Math.max(...vs)/passo)*passo||lo+passo;const Y=y=>10+(hi-y)/((hi-lo)||1)*(H-30);let h='',lx=-99;
-  bl.forEach((b,i)=>{h+='<rect data-tip="'+pnEsc('Bloco '+(i+1)+' · '+pnR(b.w)+' W · SmO2 '+(b.smo2_ini??'—')+'→'+(b.smo2_fim??'—')+' · FC fim '+pnR(b.bpm_fim)+' · RPE '+(b.rpe??'—'))+'" x="'+X(b.t0)+'" y="10" width="'+Math.max(1,X(b.t1)-X(b.t0))+'" height="'+(H-30)+'" fill="'+(b.grupo==='bp2'?'rgba(235,98,99,.22)':(b.grupo==='bp1'?'rgba(210,142,5,.22)':'rgba(120,120,120,.18)'))+'"/>';
-   const cx=(X(b.t0)+X(b.t1))/2;
-   if(idx===2&&cx-lx>=50){lx=cx;h+='<text x="'+cx+'" y="'+(H-6)+'" fill="#a9a69e" font-size="11" text-anchor="middle">'+pnR(b.w)+' W</text>'}});
-  for(let y=lo;y<=hi;y+=passo)h+='<line x1="'+PL+'" x2="'+(W-PR)+'" y1="'+Y(y)+'" y2="'+Y(y)+'" stroke="#2b2f35"/><text x="'+(PL-6)+'" y="'+(Y(y)+4)+'" fill="#8f8b83" font-size="11" text-anchor="end">'+y+'</text>';
-  let p='';S.forEach(s=>{if(s[idx]!=null)p+=X(s[0])+','+Y(s[idx])+' '});h+='<polyline points="'+p+'" fill="none" stroke="'+cor+'" stroke-width="1.6"/>';
-  el.innerHTML=h;pnLigarTip(el)}
- linha('pnVs1',2,'#338ced',200,10); linha('pnVs2',3,'#e76624',150,20);
- const el=document.getElementById('pnVs3'); if(!el) return;
- const B=bl.filter(b=>b.declive!=null); if(!B.length){el.innerHTML='<text x="330" y="115" fill="#a9a69e" text-anchor="middle">blocos curtos demais para medir a deriva</text>';return}
- const est=(dv.criterio||{}).estavel_abaixo_de||0.5;const lo=Math.min(-3.5,...B.map(b=>b.declive)),hi=Math.max(0.5,...B.map(b=>b.declive));const Hh=230,PT=10,PB=30,W2=660;
- const Y=y=>PT+(hi-y)/(hi-lo)*(Hh-PT-PB);const bw=(W2-60)/B.length;let h='';
- for(let y=Math.ceil(lo);y<=hi;y+=1)h+='<line x1="40" x2="'+(W2-10)+'" y1="'+Y(y)+'" y2="'+Y(y)+'" stroke="#2b2f35"/><text x="34" y="'+(Y(y)+4)+'" fill="#8f8b83" font-size="11" text-anchor="end">'+y+'</text>';
- h+='<line x1="40" x2="'+(W2-10)+'" y1="'+Y(-est)+'" y2="'+Y(-est)+'" stroke="#ece6da" stroke-dasharray="4 4"/><text x="34" y="'+(Y(-est)+4)+'" fill="#ece6da" font-size="10.5" font-weight="700" text-anchor="end">−'+String(est).replace('.',',')+'</text>';
- B.forEach((b,i)=>{const x=46+i*bw,y0=Y(0),y1=Y(b.declive);const des=b.padrao==='desce até ao fim';h+='<rect data-tip="'+pnEsc(pnR(b.w)+' W · deriva '+b.declive.toFixed(2)+' %/min · '+b.padrao)+'" x="'+(x+bw*.2)+'" y="'+Math.min(y0,y1)+'" width="'+(bw*.6)+'" height="'+Math.max(2,Math.abs(y1-y0))+'" rx="3" fill="'+(des?'#eb6263':'#0aac23')+'"/><text x="'+(x+bw/2)+'" y="'+(Hh-10)+'" fill="#a9a69e" font-size="11" text-anchor="middle">'+pnR(b.w)+'</text>'});
- h+='<line x1="40" x2="'+(W2-10)+'" y1="'+Y(0)+'" y2="'+Y(0)+'" stroke="#8f8b83"/>';el.innerHTML=h;pnLigarTip(el);
+ const t=pnTesteDaVst(e),bp=t&&t.ok&&t.consenso?[t.bp1[0],t.bp2[0]]:[],ml=pnMlssVst(dv),bl=dv.blocos||[],d=PN.dados[e.vst.id];
+ const cor=g=>g==='bp2'?'rgba(235,98,99,.2)':(g==='bp1'?'rgba(210,142,5,.2)':'rgba(120,120,120,.14)');
+ if(d&&!d.erro) pnFaixas(document.getElementById('pnVs1'),{serie:d.serie,canais:PN.on.vst,inval:d.inval,bp:bp,mlss:ml.r,mlssTxt:ml.txt,
+  blocos:bl.map((b,i)=>({t0:b.t0,t1:b.t1,cor:cor(b.grupo),lab:'bloco '+(i+1)+' · '+pnR(b.w)+' W · '+(b.padrao||'curto demais')}))});
+ const xc=document.getElementById('pnXc');if(xc)xc.querySelectorAll('[data-x]').forEach(b=>b.onclick=()=>{PN.xcanal=b.dataset.x;pnRender()});
+ // deriva por potência
+ const el=document.getElementById('pnVs3'); if(el){const B=bl.filter(b=>b.declive!=null&&b.w!=null);
+  if(!B.length) el.innerHTML='<text x="20" y="30" fill="#a9a69e">blocos curtos demais para medir a deriva</text>';
+  else{const est=(dv.criterio||{}).estavel_abaixo_de||0.5,ws=B.map(b=>b.w).concat(bp),x0=Math.floor((Math.min(...ws)-15)/10)*10,x1=Math.ceil((Math.max(...ws)+15)/10)*10;
+   const lo=Math.floor(Math.min(-2,...B.map(b=>b.declive))),hi=Math.ceil(Math.max(.5,...B.map(b=>b.declive)));
+   const g=pnEixo(el,{tit:'',x0:x0,x1:x1,y0:lo,y1:hi,yt:pnPassos(lo,hi,hi-lo),xt:pnPassos(x0,x1,Math.max(1,Math.round((x1-x0)/20)))});let h=g.h;
+   if(ml.r){const a=Math.max(x0,ml.r[0]),b=Math.min(x1,ml.r[1]);if(b>a)h+='<rect x="'+g.X(a)+'" y="'+g.PT+'" width="'+(g.X(b)-g.X(a))+'" height="'+(g.H-g.PT-g.PB)+'" fill="#338ced" fill-opacity=".16"/>'}
+   h+='<line x1="'+g.PL+'" x2="'+(g.W-g.PR)+'" y1="'+g.Y(0)+'" y2="'+g.Y(0)+'" stroke="#6e7681"/><line x1="'+g.PL+'" x2="'+(g.W-g.PR)+'" y1="'+g.Y(-est)+'" y2="'+g.Y(-est)+'" stroke="#ece6da" stroke-dasharray="5 4"/><text x="'+(g.PL+4)+'" y="'+(g.Y(-est)-4)+'" fill="#ece6da" font-size="11">−'+String(est).replace('.',',')+' %/min</text>';
+   if(bp.length)h+=pnLinhaV(g,bp[0],'BP1 '+pnR(bp[0]),'#d28e05')+pnLinhaV(g,bp[1],'BP2 '+pnR(bp[1]),'#eb6263');
+   B.forEach(b=>{const des=b.padrao==='desce até ao fim';h+='<circle data-tip="'+pnEsc(pnR(b.w)+' W · deriva '+pnF(b.declive,2)+' %/min · '+b.padrao)+'" cx="'+g.X(b.w)+'" cy="'+g.Y(b.declive)+'" r="7" fill="'+(des?'#eb6263':'#0aac23')+'" stroke="#1e2125" stroke-width="2"/>'});
+   el.innerHTML=h;pnLigarTip(el)}}
+ // teste × VST à mesma potência
+ const ex=document.getElementById('pnVs4'); if(!ex) return;
+ const k=PN.xcanal,dt=t?PN.dados[t.id]:null; if(t&&!dt)pnCarregarDados(t.id);
+ const tv=t&&t.ok?pnDegraus(t,dt&&!dt.erro?dt:{blocos:[]},[-1e9,1e9]).map(x=>({w:x.b[0],v:k in PN_COL_DEGRAU?x.b[PN_COL_DEGRAU[k]]:(x.bl&&dt?pnMedia(dt.serie,k,x.bl.t1-60,x.bl.t1):null)})).filter(p=>p.w!=null&&p.v!=null):[];
+ const vv=bl.map(b=>({w:b.w,v:k in PN_COL_VST?b[PN_COL_VST[k]]:(d&&!d.erro?pnMedia(d.serie,k,b.t1-60,b.t1):null)})).filter(p=>p.w!=null&&p.v!=null);
+ const A=tv.concat(vv); if(!A.length){ex.innerHTML='<text x="20" y="30" fill="#a9a69e">sem '+PN_CAN[k][0]+' para comparar</text>';ex.setAttribute('height',50);return}
+ const ws=A.map(p=>p.w).concat(bp),vs=A.map(p=>p.v);let y0=Math.min(...vs),y1=Math.max(...vs);const pd=(y1-y0)*.12||1;y0-=pd;y1+=pd;const dec=k==='dfa_a1'?2:0;
+ const g=pnEixo(ex,{tit:PN_CAN[k][0]+(PN_CAN[k][1]?' ('+PN_CAN[k][1]+')':''),x0:Math.min(...ws)-10,x1:Math.max(...ws)+10,y0:y0,y1:y1,yt:pnPassos(y0,y1,4),yf:v=>pnF(v,dec),xt:[...new Set(ws.map(w=>Math.round(w/20)*20))].sort((a,b)=>a-b)});
+ let h=g.h; if(bp.length)h+=pnLinhaV(g,bp[0],'BP1','#d28e05')+pnLinhaV(g,bp[1],'BP2','#eb6263');
+ const ts=tv.slice().sort((a,b)=>a.w-b.w);if(ts.length>1)h+='<polyline points="'+ts.map(p=>g.X(p.w)+','+g.Y(p.v)).join(' ')+'" fill="none" stroke="#ece6da" stroke-opacity=".5" stroke-width="1.5"/>';
+ ts.forEach(p=>h+='<circle data-tip="'+pnEsc('Teste · '+pnR(p.w)+' W · '+pnF(p.v,PN_CAN[k][3])+' '+PN_CAN[k][1])+'" cx="'+g.X(p.w)+'" cy="'+g.Y(p.v)+'" r="5" fill="#ece6da" stroke="#1e2125" stroke-width="2"/>');
+ vv.forEach(p=>h+='<rect data-tip="'+pnEsc('VST · '+pnR(p.w)+' W · '+pnF(p.v,PN_CAN[k][3])+' '+PN_CAN[k][1])+'" x="'+(g.X(p.w)-5)+'" y="'+(g.Y(p.v)-5)+'" width="10" height="10" transform="rotate(45 '+g.X(p.w)+' '+g.Y(p.v)+')" fill="'+PN_CAN[k][2]+'" stroke="#1e2125" stroke-width="2"/>');
+ ex.innerHTML=h;pnLigarTip(ex);
 }
 function pnHistoricoVst(){if(!PN.pares.length) return '';
  return '<div class="pn" style="margin-top:16px"><h3>Verificações gravadas</h3><table><thead><tr><th>Modalidade</th><th>VST</th><th>Teste Moxy</th><th>Salvo</th><th>Gravado pelo método anterior (FC/RPE)</th></tr></thead><tbody>'
@@ -479,7 +751,7 @@ function pnHistoricoVst(){if(!PN.pares.length) return '';
 
 // ── acções (botões explícitos) ───────────────────────────────────────────
 function pnMsg(t){PN.estado=t;const e=document.getElementById('pnEstado');if(e)e.textContent=t}
-function pnInvalidarVst(vid){delete PN.vst[vid];if(typeof MX_VST_VERIF_CACHE!=='undefined'){for(const k in MX_VST_VERIF_CACHE)delete MX_VST_VERIF_CACHE[k]}}
+function pnInvalidarVst(vid){delete PN.vst[vid]}
 function pnPostPar(vid,mid,forcar){return fetch('/api/moxy/vst/conjunto',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({vst_activity_id:vid,moxy_activity_id:mid,forcar_vinculo:!!forcar})}).then(r=>r.json())}
 function pnEmparelhar(vid,mid){
  if(!vid||!mid) return; pnMsg('a emparelhar…');
@@ -559,7 +831,10 @@ const PN_LIMS={
  entrega:{en:'Delivery',pt:'Entrega de O₂',quem:'coração e circulação',o:'o coração e a circulação não levam O₂ suficiente ao músculo; o músculo ainda conseguia usar mais',cor:'#338ced'},
  utilizacao:{en:'Utilization',pt:'Utilização de O₂',quem:'músculo',o:'o O₂ chega, mas o músculo não o extrai nem o usa todo',cor:'#00a888'},
  respiratorio:{en:'Respiratory',pt:'Ventilação',quem:'pulmões',o:'a ventilação não chega: acumula-se CO₂ ou o O₂ não é trocado no pulmão',cor:'#9887ef'}};
-const PN_SIS2LIM={cardiaco:'entrega',periferico:'utilizacao',respiratorio:'respiratorio'};
+// sistema (rede causal) ou leitura do 5-1-5 → limitador. Espelha
+// _SISTEMA_PARA_CHAVE (api_moxy.py) e o _voto de intervencoes.sintetizar.
+const PN_SIS2LIM={cardiaco:'entrega','cardíaco':'entrega',fornecimento:'entrega',periferico:'utilizacao','periférico':'utilizacao',
+ 'utilização':'utilizacao',utilizacao:'utilizacao',pulmonar:'respiratorio',respiratorio:'respiratorio','respiratório':'respiratorio'};
 function pnTreinos(lim,t){
  const b1=pnR(t.bp1[0]),b2=pnR(t.bp2[0]),f1=t.bp1[1],f2=t.bp2[1];
  if(lim==='entrega') return [
@@ -579,34 +854,71 @@ const PN_EVITAR={entrega:'Sprints curtos com descanso muito longo (10 s : 3 min,
 function pnWrBar(wr){const m=wr.match(/(\d+)\s*(s|min)[^:]*:\s*(\d+)\s*(s|min)/);if(!m)return '';const a=+m[1]*(m[2]==='min'?60:1),b=+m[3]*(m[4]==='min'?60:1),tot=a+b;
  let h='<div style="display:flex;height:12px;border-radius:3px;overflow:hidden;gap:2px" title="proporção trabalho : descanso">';for(let i=0;i<3;i++)h+='<div style="flex:'+(a/tot)+';background:#eb6263"></div><div style="flex:'+(b/tot)+';background:#2b2f35"></div>';
  return h+'</div><div class="leg" style="margin-top:3px"><span><i style="background:#eb6263;height:8px"></i>trabalho</span><span><i style="background:#2b2f35;height:8px"></i>descanso</span></div>'}
+function pnLimDe(x){return PN_SIS2LIM[String(x||'').toLowerCase()]||null}
+const PN_RESP={'Clear increase':'sobe claramente','Slight increase':'sobe ligeiramente','Steady':'estável','Slight decrease':'desce ligeiramente','Clear decrease':'desce claramente','No Delay':'sem atraso','>3 seconds':'atraso > 3 s'};
+function pnSeta(r){const s=String(r||''),c=/increase/i.test(s)?'#e76624':(/decrease/i.test(s)?'#338ced':'#a9a69e');
+ const p=/increase/i.test(s)?'M6 12V3M2.5 6.5L6 3l3.5 3.5':(/decrease/i.test(s)?'M6 1v9M2.5 6.5L6 10l3.5-3.5':(/Steady|No Delay/i.test(s)?'M1 6h9M7 2.5L10.5 6 7 9.5':''));
+ if(!p) return '<svg width="22" height="12" aria-hidden="true"></svg>';
+ const dois=/Clear/.test(s);return '<svg width="22" height="12" viewBox="0 0 22 12" aria-hidden="true" style="vertical-align:-1px"><path d="'+p+'" fill="none" stroke="'+c+'" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>'+(dois?'<path d="'+p+'" transform="translate(8 0)" fill="none" stroke="'+c+'" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>':'')+'</svg>'}
+function pnTab515(eixo){return '<table><tbody>'+(eixo.detalhe||[]).map(q=>{
+ return '<tr><td>'+pnEsc(q.pergunta)+'</td><td>'+pnEsc(q.texto)+'</td><td style="white-space:nowrap">'+pnSeta(q.resposta)+' '+pnEsc(PN_RESP[q.resposta]||q.resposta||'sem resposta medível')+'</td><td class="n">'+(q.pontos==null?'—':pnF(q.pontos)+' / '+q.max)+'</td></tr>'}).join('')+'</tbody></table>'}
+function pnPlanoZonas(lim,t){
+ const k=[lim,pnR(t.bp1[0]),pnR(t.bp2[0])].join('|'),p=PN.plano[k];
+ if(!p){PN.plano[k]='…';pnJson('/api/moxy/intervencoes?plano_limitador='+encodeURIComponent(lim)+'&bp1_w='+t.bp1[0]+'&bp2_w='+t.bp2[0]+(t.bp1[1]?'&bp1_bpm='+t.bp1[1]:'')+(t.bp2[1]?'&bp2_bpm='+t.bp2[1]:''))
+  .then(d=>{PN.plano[k]=d;pnAgendar()}).catch(e=>{PN.plano[k]={status:'erro',mensagem:e.message};pnAgendar()});return '<p class="carrega">a preparar o plano…</p>'}
+ if(p==='…') return '<p class="carrega">a preparar o plano…</p>';
+ if(p.status!=='ok') return '<div class="vazio">Sem plano por zona: '+pnEsc(p.mensagem||p.status)+'</div>';
+ const fx=(r,u)=>!r?'—':(r[0]==null?'até '+pnR(r[1])+' '+u:(r[1]==null?'acima de '+pnR(r[0])+' '+u:pnR(r[0])+'–'+pnR(r[1])+' '+u));
+ return '<div class="g3">'+['zona1','zona2','zona3'].map((z,i)=>{const Z=(p.zonas||{})[z]||{};
+  return '<section class="pn zona" style="border-color:'+PN_ZC[i]+'"><header><b>Z'+(i+1)+'</b><span>'+fx(Z.watts,'W')+' · '+fx(Z.bpm,'bpm')+'</span></header>'
+  +(Z.protocolos||[]).map(x=>'<p style="margin:0 0 6px;color:#e8e6e1"><b>'+pnEsc(x.nome)+'</b> <span class="mut">'+pnEsc(x.tipo)+'</span><br><span class="mut">'+pnEsc(x.como)+'</span></p>').join('')
+  +((Z.evitar||[]).length?'<p style="margin:6px 0 0;color:#f2a0a0;font-size:13px">Evitar: '+Z.evitar.map(x=>'<span title="'+pnEsc(x.porque||'')+'">'+pnEsc(x.o_que||x)+'</span>').join(' · ')+'</p>':'')+'</section>'}).join('')+'</div>'}
 function pnVPer(){
  const m=PN.mod; const t=pnTeste(pnUltimo(m));
  pnCarregarVarios(pnSessoesMod(m).map(s=>s.id));
  let h='<div class="row">'+pnChips();
  if(!t) return h+'</div><p class="carrega">a calcular…</p>';
  if(!t.ok||!t.consenso) return h+'</div><div class="vazio">O teste mais recente de '+m+' não tem BP1/BP2: sem números para os treinos.</div>';
- const lim=PN_SIS2LIM[(t.rede||[])[0]]||null;
- const hist=pnSessoesMod(m).map(s=>pnTeste(s.id)).filter(x=>x&&x.ok&&x.rede&&x.rede[0]);
- const iguais=lim?hist.filter(x=>PN_SIS2LIM[x.rede[0]]===lim).length:0;
- h+='<span class="mut">teste de '+pnDd(t.data)+(lim?' · '+iguais+' de '+hist.length+' testes '+m+' com leitura dão o mesmo limitador':'')+'</span></div>';
+ const sn=t.sintese||{},c5=t.cinco||{},fora=(c5.excluidos||[]).includes('thb');
+ const lim=sn.limitador||PN_SIS2LIM[(t.rede||[])[0]]||null,conc=!!sn.unanime;
+ const hist=pnSessoesMod(m).map(s=>pnTeste(s.id)).filter(x=>x&&x.ok&&x.sintese&&x.sintese.limitador);
+ const iguais=lim?hist.filter(x=>x.sintese.limitador===lim).length:0;
+ h+='<span class="mut">teste de '+pnDd(t.data)+(lim?' · '+iguais+' de '+hist.length+' testes '+m+' dão o mesmo limitador':'')+'</span></div>';
  h+='<div class="g3" style="margin-bottom:16px">'+['entrega','utilizacao','respiratorio'].map(k=>{const X=PN_LIMS[k],on=k===lim;
-  return '<section class="pn" style="'+(on?'border-color:'+X.cor+';box-shadow:inset 0 3px 0 '+X.cor:'opacity:.62')+'"><header><b>'+X.en+'</b><span>'+(on?'<span style="color:'+X.cor+';font-weight:700">LIMITADOR DESTE TESTE</span>':'')+'</span></header><p style="margin:0 0 6px;color:#e8e6e1"><b>'+X.pt+'</b> · '+X.quem+'</p><p class="mut" style="margin:0">'+X.o+'.</p></section>'}).join('')+'</div>';
- if(!lim) return h+'<div class="vazio">A rede causal não encontrou um sistema dominante neste teste: nenhum limitador destacado, e por isso nenhum treino específico.</div>'+pnDetalheTxt();
- const L=PN_LIMS[lim]; const ctrl=t.ctrl||{}; const pk=t.peikon||[];
- const pkTxt=pk.map(c=>({utilizacao:'Utilization',entrega_ou_respiratorio:'Delivery ou Respiratory',indeterminado:'indeterminado'}[c]||c)).join(' + ');
- h+='<div class="g2"><div class="pn"><h3>Porque é '+L.en+': 3 leituras independentes</h3><table><tbody>'
-  +'<tr><td style="width:170px">Rede causal (Granger)</td><td>'+Object.entries(ctrl).filter(e=>PN_SIS2LIM[e[0]]).map(([k,v])=>'<span style="display:inline-block;margin-right:12px"><i style="display:inline-block;width:'+Math.max(3,v*1.2)+'px;height:8px;background:'+PN_LIMS[PN_SIS2LIM[k]].cor+';border-radius:2px;margin-right:4px"></i>'+PN_LIMS[PN_SIS2LIM[k]].en+' '+pnR(v)+'%</span>').join('')+'<br><span class="mut">que sinal muda primeiro e arrasta os outros</span></td></tr>'
-  +'<tr><td>Padrão Peikon (NNOXX)</td><td>'+(pkTxt||'—')+'<br><span class="mut">SmO2 a descer até ao fim e FC sem platô. Sem SpO2 não se separa Delivery de Respiratory.</span></td></tr>'
-  +'<tr><td>Perfil de resposta (Arnold)</td><td>'+pnEsc(t.perfil||'—')+'<br><span class="mut">'+(t.perfil==='parabólico'?'o SmO2 sobe até ao BP1 e depois desce':'o SmO2 desce desde o primeiro degrau; o BP1 ancora em potência e FC, não no SmO2')+'</span></td></tr>'
-  +'</tbody></table><p class="mut" style="margin-top:8px">Um teste mostra o que está <i>limitado</i>; só a repetição em vários testes diz o que é <i>limitante</i>. Aqui: '+iguais+' de '+hist.length+'.</p></div>'
-  +'<div class="pn"><h3>Limitador por teste ('+m+')</h3><svg id="pnGp" viewBox="0 0 420 '+(40+pnSessoesMod(m).length*22)+'" width="100%" role="img" aria-label="Limitador por teste"></svg></div></div>';
- const T=pnTreinos(lim,t);
- h+='<h3 style="margin:22px 0 4px">3 treinos que encaixam com '+L.en+' · '+m+'</h3><p class="mut" style="margin:0 0 10px">Potências e FC do teste de '+pnDd(t.data)+'. Work : rest = trabalho : descanso.</p><div class="g3">'
-  +T.map((x,i)=>'<section class="pn"><header><b style="font-size:19px">'+(i+1)+'. '+x.n+'</b></header><div style="display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;background:#16181b;border:1px solid #2b2f35;border-radius:6px;padding:8px 10px;margin-bottom:8px"><span class="mut">work : rest</span><b style="font:700 20px \'Barlow Condensed\',system-ui,sans-serif;white-space:nowrap">'+x.wr+'</b><span class="mut" style="margin-left:auto">'+x.razao+'</span></div>'+pnWrBar(x.wr)+'<p style="font-size:13.5px;color:#e8e6e1;margin:8px 0 6px">'+x.como+'</p><p class="mut" style="margin:0">'+x.porque+' <i>('+x.fonte+')</i></p></section>').join('')+'</div>';
- h+='<div class="aviso" style="margin-top:14px;background:#2a1a1a;border-color:#5c2626">'+PN_ICON.no+'<span><b style="color:#f2a0a0">Evitar com '+L.en+':</b> '+PN_EVITAR[lim]+'</span></div>';
- return h+pnDetalheTxt();
+  return '<section class="pn" style="'+(on?'border-color:'+X.cor+';background:color-mix(in srgb,'+X.cor+' 9%,#1e2125)':'opacity:.62')+'"><header><b>'+X.en+'</b><span>'+(on?'<span style="color:'+X.cor+';font-weight:700">'+(conc?'limitador deste teste':'provável, a confirmar')+'</span>':'')+'</span></header><p style="margin:0 0 6px;color:#e8e6e1"><b>'+X.pt+'</b> · '+X.quem+'</p><p class="mut" style="margin:0">'+X.o+'.</p></section>'}).join('')+'</div>';
+ // os métodos votam
+ const voto=(met,lido,nota)=>{const k=pnLimDe(lido);return '<div class="voto"><div><b>'+met+'</b><br><span class="mut">'+nota+'</span></div><div class="res" style="color:'+(k?PN_LIMS[k].cor:'#a9a69e')+'">'+(k?PN_LIMS[k].en:'sem voto'+(lido?' ('+pnEsc(lido)+')':''))+'</div></div>'};
+ const ctrl=t.ctrl||{},us=c5.us||{},pc=c5.pc||{};
+ const vt=sn.votos||{};
+ h+='<div class="g2"><div class="pn"><h3>Os métodos votam</h3>'
+  +voto('Rede causal (Granger)',(t.rede||[])[0],'que sinal muda primeiro e arrasta os outros'+(ctrl.cardiaco!=null?' · cardíaco '+pnR(ctrl.cardiaco)+'%':''))
+  +voto('5-1-5 · eixo U/S',us.limitador,'SmO2 de trabalho e as suas tendências'+(us.pontos!=null?' · '+pnF(us.pontos,0)+'/'+us.max:''))
+  +voto('5-1-5 · eixo P/C',pc.limitador,(fora?'sem as perguntas do THb (canal inválido) · ':'')+'THb, SmO2 e FC de repouso'+(pc.score!=null?' · '+pnF(pc.score,2):''))
+  +'<div class="voto"><div><b>Padrão Peikon</b><br><span class="mut">SmO2 a descer até ao fim e FC sem platô; sem SpO2 não separa Delivery de Respiratory</span></div><div class="res" style="color:#a9a69e">não vota</div></div>'
+  +'<div class="voto"><div><b>Perfil de resposta (Arnold)</b><br><span class="mut">'+pnEsc(t.perfil||'—')+(t.perfil==='monotónico'?': o BP1 ancora em potência e FC, não no SmO2':(t.perfil==='parabólico'?': o SmO2 sobe até ao BP1 e depois desce':''))+'</span></div><div class="res" style="color:#a9a69e">não vota</div></div></div>'
+  +'<div class="pn"><h3>Resultado</h3>'+(lim?'<div class="grande" style="color:'+PN_LIMS[lim].cor+'">'+PN_LIMS[lim].en+'</div><p>'+pnEsc(sn.concordancia||'')+' · confiança '+pnEsc(sn.confianca||'—')+'</p>':'<div class="grande">Sem limitador dominante</div>')
+  +(sn.erro?'<div class="aviso">'+PN_ICON.esp+'<span>A síntese falhou ('+pnEsc(sn.erro)+'); o limitador vem só da rede causal.</span></div>':'')
+  +(lim&&conc?'<div class="aviso bom">'+PN_ICON.ok+'<span><b>Os métodos concordam.</b> Os 3 treinos de '+PN_LIMS[lim].en+' abaixo valem para este teste.</span></div>':'')
+  +(lim&&!conc&&Object.keys(vt).length>1?'<div class="aviso mau">'+PN_ICON.no+'<span><b>Os métodos discordam</b> ('+Object.entries(vt).map(([k,n])=>(PN_LIMS[k]||{en:k}).en+' '+n).join(' · ')+'). Um teste não chega: trabalhar as fundações e repetir. Os treinos de '+PN_LIMS[lim].en+' ficam como «a confirmar».</span></div>':'')
+  +(fora?'<div class="aviso">'+PN_ICON.esp+'<span><b>THb inválido neste teste.</b> As 4 perguntas do THb ficam fora do 5-1-5.</span></div>':'')
+  +(!conc&&(sn.fundacoes||[]).length?'<details class="pndet2" open><summary>Fundações</summary><ul style="margin:4px 0 0 18px;padding:0">'+sn.fundacoes.map(f=>'<li><b>'+pnEsc(f.item)+'</b> <span class="mut">'+pnEsc(f.porque)+'</span></li>').join('')+'</ul></details>':'')
+  +'</div></div>';
+ if(lim){const L=PN_LIMS[lim],T=pnTreinos(lim,t);
+  h+='<h3 style="margin:22px 0 4px">3 treinos que encaixam com '+L.en+' · '+m+(conc?'':' <span class="tag inval">a confirmar</span>')+'</h3><p class="mut" style="margin:0 0 10px">Potências e FC do teste de '+pnDd(t.data)+'. Work : rest = trabalho : descanso.</p><div class="g3">'
+   +T.map((x,i)=>'<section class="pn"><header><b style="font-size:19px">'+(i+1)+'. '+x.n+'</b></header><div class="wr"><span class="mut">work : rest</span><b>'+x.wr+'</b><span class="mut" style="margin-left:auto">'+x.razao+'</span></div>'+pnWrBar(x.wr)+'<p style="font-size:13.5px;color:#e8e6e1;margin:8px 0 6px">'+x.como+'</p><p class="mut" style="margin:0">'+x.porque+' <i>('+x.fonte+')</i></p></section>').join('')+'</div>';
+  h+='<div class="aviso mau" style="margin-top:14px">'+PN_ICON.no+'<span><b>Evitar com '+L.en+':</b> '+PN_EVITAR[lim]+'</span></div>';
+  h+='<h3 style="margin:22px 0 8px">Plano por zona · '+m+'</h3>'+pnPlanoZonas(lim,t);}
+ else h+='<div class="vazio" style="margin-top:16px">Nenhum método aponta um sistema: sem treino específico. Trabalho de base (D1 e D2) e fundações.</div>';
+ // 5-1-5
+ if(us.detalhe||pc.detalhe) h+='<div class="pn" style="margin-top:18px"><h3>5-1-5: o que o SmO2, o THb e a FC fazem ao longo do teste</h3><p class="mut">Tendências de repouso, de trabalho e entre blocos, dentro do intervalo analisado.'+(fora?' As perguntas do THb (6A, 7A, 8A, 9) ficam fora: o THb é inválido neste teste.':'')+'</p>'
+  +'<div class="g2 igual"><div><h3 style="font-size:15px">Eixo U/S → <span style="color:'+((PN_LIMS[pnLimDe(us.limitador)]||{}).cor||'#a9a69e')+'">'+pnEsc(us.limitador||'—')+'</span></h3>'+pnTab515(us)+'</div>'
+  +'<div><h3 style="font-size:15px">Eixo P/C → <span style="color:'+((PN_LIMS[pnLimDe(pc.limitador)]||{}).cor||'#a9a69e')+'">'+pnEsc(pc.limitador||'—')+'</span> <span class="mut">('+pnF(pc.score,2)+'; cardíaco ≤ −0,15, pulmonar ≥ 0,35)</span></h3>'+pnTab515(pc)+'</div></div></div>';
+ // rede causal
+ h+='<div class="g2" style="margin-top:18px"><div class="pn"><h3>Rede causal: quanto cada sistema controla os outros</h3>'+Object.entries(ctrl).sort((a,b)=>b[1]-a[1]).map(([k,v])=>'<div class="barra"><span>'+pnEsc(k)+'</span><div><i style="width:'+Math.max(0,Math.min(100,v))+'%;background:'+((PN_LIMS[PN_SIS2LIM[k]]||{}).cor||'#6e7681')+'"></i></div><span class="n">'+pnR(v)+'%</span></div>').join('')
+  +'<p class="mut" style="margin-top:8px">'+pnEsc((t.rede||[])[1]||'')+'</p><p class="mut">Um teste mostra o que está <i>limitado</i>; só a repetição em vários testes diz o que é <i>limitante</i>.</p></div>'
+  +'<div class="pn"><h3>Limitador da rede causal, por teste ('+m+')</h3><svg id="pnGp" viewBox="0 0 420 '+(40+pnSessoesMod(m).length*22)+'" width="100%" role="img" aria-label="Limitador por teste"></svg></div></div>';
+ return h;
 }
-function pnDetalheTxt(){return '<p class="mut" style="margin-top:20px">Mais abaixo: a rede causal e as intervenções em detalhe, da sessão aberta na sub-aba Sessão.</p>'}
 function pnGrafLimitador(){const svg=document.getElementById('pnGp');if(!svg)return;const ss=pnSessoesMod(PN.mod);const cols=['entrega','utilizacao','respiratorio'];let h='';
  cols.forEach((k,i)=>h+='<text x="'+(150+i*90)+'" y="16" fill="#a9a69e" font-size="11" text-anchor="middle">'+PN_LIMS[k].en+'</text>');
  ss.forEach((s,j)=>{const t=pnTeste(s.id);const y=34+j*22;h+='<text x="8" y="'+(y+4)+'" fill="#a9a69e" font-size="11.5">'+pnDd(s.data)+'</text>';
@@ -625,4 +937,8 @@ function pnVDfa(){
   h+='<tr><td>'+pnDd(t.data)+'</td><td>'+pnEsc(t.mod)+'</td><td class="n">'+pnR(t.bp1[0])+' · '+pnR(t.bp1[1])+'</td><td class="n">'+pnR(h1[0])+' · '+pnR(h1[1])+'</td><td class="n">'+pnR(h2[0])+' · '+pnR(h2[1])+'</td><td class="n" style="color:'+(d==null?'':(Math.abs(d)<=15?'#0aac23':'#d28e05'))+'">'+(d==null?'—':(d>=0?'+':'')+pnR(d)+' W')+'</td></tr>'});
  return h+'</tbody></table><p class="mut" style="margin-top:8px">«—»: o α1 não atingiu o alvo nessa sessão ou a FC não foi gravada. A verde: a menos de 15 W do BP1.'+(faltam?' A calcular '+faltam+' testes…':'')+'</p></div>';
 }
+
+// ── arranque ─────────────────────────────────────────────────────────────
+let PN_RS=null;window.addEventListener('resize',()=>{clearTimeout(PN_RS);PN_RS=setTimeout(pnAgendar,150)});
+pnMostrar('limiares');
 """

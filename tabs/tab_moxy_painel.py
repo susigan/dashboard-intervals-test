@@ -16,8 +16,8 @@ PAINEL_CSS = r"""
 @font-face{font-family:"Barlow Condensed";font-weight:700;font-display:swap;src:url("/static/fonts/barlow-condensed-700-latin.woff2") format("woff2")}
 @font-face{font-family:"Barlow";font-weight:400;font-display:swap;src:url("/static/fonts/barlow-400-latin.woff2") format("woff2")}
 @font-face{font-family:"Barlow";font-weight:700;font-display:swap;src:url("/static/fonts/barlow-700-latin.woff2") format("woff2")}
-#mxPn,.pnsub{--asf:#16181b;--asf2:#1e2125;--risca:#2b2f35;--linha:#f2c230;--pedra:#ece6da;--ptx:#1c1d1f;
- --psub:#5a574f;--tx:#e8e6e1;--tx2:#a9a69e;--tx3:#8f8b83;--bp1:#d28e05;--bp2:#eb6263;--a:#338ced;--b:#e76624;
+#mxPn,.pnsub,#pnAviso{--asf:#16181b;--asf2:#1e2125;--risca:#2b2f35;--linha:#f2c230;--pedra:#ece6da;--ptx:#1c1d1f;
+ --psub:#5a574f;--tx:#e8e6e1;--tx2:#a9a69e;--tx3:#8f8b83;--bp1:#d28e05;--bp2:#eb6263;--a:#338ced;--b:#e76624;--ok:#0aac23;
  font-family:"Barlow",system-ui,sans-serif;font-variant-numeric:tabular-nums}
 .pnsub{display:flex;flex-wrap:wrap;align-items:center;gap:4px;padding:8px 10px;margin-bottom:14px;
  border:1px solid var(--risca);border-radius:8px;background:var(--asf2)}
@@ -38,10 +38,11 @@ PAINEL_CSS = r"""
 .pnbtn.pri{background:var(--linha);border-color:var(--linha);color:#1a1600}
 .pnbtn.perigo{color:#f2a0a0}
 .pnbtn:disabled{opacity:.5;cursor:default}
-.pnbtn:focus-visible,.pnsub .t:focus-visible,#mxPn select:focus-visible{outline:2px solid var(--linha);outline-offset:2px}
+.pnbtn:focus-visible,.pnsub .t:focus-visible,#mxPn select:focus-visible,#mxPn a.pnlink:focus-visible,#mxPn .chips button:focus-visible{outline:2px solid var(--linha);outline-offset:2px}
+#pnCorpo:focus{outline:none}
 #mxPn select{font:14px "Barlow",system-ui,sans-serif;background:var(--asf);color:var(--tx);border:1px solid var(--risca);
  border-radius:6px;padding:5px 8px;min-width:0}
-#mxPn a.pnlink{color:var(--linha);font-size:inherit}
+#mxPn a.pnlink{color:var(--linha);font-size:inherit;display:inline-block;padding:4px 2px;min-height:24px;text-underline-offset:3px}
 #mxPn .aviso{display:flex;gap:12px;align-items:center;background:#2a2415;border:1px solid #5c4a14;border-radius:8px;
  padding:10px 14px;margin-bottom:16px;font-size:14px}
 #mxPn .aviso b{color:#f4d27a}
@@ -56,7 +57,7 @@ PAINEL_CSS = r"""
 #mxPn .marcos::after{content:"";position:absolute;left:-14px;right:-14px;bottom:0;height:6px;border-top:1px solid var(--risca);
  background:var(--asf) linear-gradient(90deg,var(--linha) 0 18px,transparent 18px 34px) 0 2px/34px 2px repeat-x}
 #mxPn .borne{flex:1;background:var(--pedra);color:var(--ptx);border-radius:14px 14px 3px 3px;overflow:hidden;box-shadow:0 2px 6px #0008}
-#mxPn .borne .cap{font:700 14px "Barlow Condensed",system-ui,sans-serif;letter-spacing:.06em;text-align:center;padding:3px 0;color:#fff}
+#mxPn .borne .cap{font:700 14px "Barlow Condensed",system-ui,sans-serif;letter-spacing:.06em;text-align:center;padding:3px 0;color:#16181b}
 #mxPn .borne .w{font:700 34px/1 "Barlow Condensed",system-ui,sans-serif;text-align:center;padding:9px 0 0}
 #mxPn .borne .w small{font-size:16px;font-weight:400}
 #mxPn .borne .bpm{text-align:center;font-size:13px;color:var(--psub);padding:2px 0 7px}
@@ -99,7 +100,35 @@ PAINEL_CSS = r"""
 #mxPn .tag{font-size:11px;border-radius:4px;padding:0 6px}
 #mxPn .dif{font:700 13px "Barlow",system-ui,sans-serif}
 #mxPn .carrega{color:var(--tx3);font-size:13px;padding:18px 0}
-#mxPn .estado{font-size:12.5px;color:var(--tx3);margin-top:8px;min-height:18px}
+/* aviso das acções: fixo, perto de onde se olha; em baixo no telemóvel */
+#pnAviso{position:fixed;top:72px;right:20px;z-index:60;max-width:min(460px,calc(100vw - 40px));display:none;
+ align-items:flex-start;gap:10px;padding:11px 12px 11px 14px;border-radius:8px;border:1px solid #2b2f35;background:#1e2125;
+ color:#e8e6e1;font:14px/1.45 "Barlow",system-ui,sans-serif;box-shadow:0 8px 24px rgba(0,0,0,.45);
+ opacity:0;transform:translateY(-6px);transition:opacity .18s ease-out,transform .22s cubic-bezier(.2,.8,.2,1)}
+#pnAviso.on{display:flex;opacity:1;transform:none}
+#pnAviso svg{flex:none;margin-top:2px}
+#pnAviso .tx{flex:1;min-width:0}
+#pnAviso.ok{background:#14261a;border-color:#1f5a2c}
+#pnAviso.aviso{background:#2a2415;border-color:#5c4a14}
+#pnAviso.erro{background:#2b1718;border-color:#6b2a2c}
+#pnAviso.trab{color:#e8e6e1}
+#pnAviso.pergunta{flex-wrap:wrap;border-color:#5c4a14}
+#pnAviso.pergunta .tx{flex-basis:100%}
+#pnAviso .bt{display:flex;gap:8px;margin-left:auto}
+#pnAviso select{font:14px "Barlow",system-ui,sans-serif;background:#16181b;color:#e8e6e1;border:1px solid #2b2f35;border-radius:6px;padding:3px 6px;margin:0 4px}
+#pnAviso .x{background:none;border:0;color:#a9a69e;cursor:pointer;padding:4px;margin:-2px -4px 0 0;min-width:24px;min-height:24px;border-radius:4px}
+#pnAviso .x:hover{color:#e8e6e1}
+#pnAviso button:focus-visible,#pnAviso select:focus-visible{outline:2px solid #f2c230;outline-offset:2px}
+@media (max-width:640px){#pnAviso{top:auto;bottom:14px;left:12px;right:12px;max-width:none}}
+.roda{animation:pnRoda .9s linear infinite}
+@keyframes pnRoda{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.roda{animation:none}#pnAviso{transition:none}}
+/* botões durante e depois de uma acção */
+.pnbtn{display:inline-flex;align-items:center;gap:6px}
+.pnbtn.ocup{opacity:1;cursor:progress}
+.pnbtn.feito{border-color:#1f5a2c;background:#14261a;color:#cfeed6}
+.pnbtn.falhou{border-color:#6b2a2c;background:#2b1718;color:#f2c0c0}
+#mxPn .agora{color:#cfeed6}
 #pnTip{position:fixed;pointer-events:none;background:#ece6da;color:#1c1d1f;font:12px "Barlow",system-ui,sans-serif;
  padding:5px 8px;border-radius:5px;box-shadow:0 3px 10px #000a;display:none;white-space:nowrap;z-index:50}
 #mxPn .graf{width:100%;display:block;touch-action:pan-y}
@@ -143,23 +172,27 @@ PAINEL_CSS = r"""
 
 PAINEL_SUBTABS = r"""
   <div class="pnsub" role="tablist" id="pnTabs">
-    <button class="t on" data-t="limiares" role="tab" aria-selected="true" onclick="pnMostrar('limiares')">Limiares</button>
-    <button class="t" data-t="sessao" role="tab" aria-selected="false" onclick="pnMostrar('sessao')">Sessão</button>
-    <button class="t" data-t="comparar" role="tab" aria-selected="false" onclick="pnMostrar('comparar')">Comparar testes</button>
-    <button class="t" data-t="verificacao" role="tab" aria-selected="false" onclick="pnMostrar('verificacao')">Verificação VST</button>
-    <button class="t" data-t="perfil" role="tab" aria-selected="false" onclick="pnMostrar('perfil')">Perfil e limitador</button>
-    <button class="t" data-t="dfa" role="tab" aria-selected="false" onclick="pnMostrar('dfa')">DFA-α1</button>
+    <button class="t on" data-t="limiares" role="tab" aria-controls="pnCorpo" aria-selected="true" onclick="pnMostrar('limiares')">Limiares</button>
+    <button class="t" data-t="sessao" role="tab" aria-controls="pnCorpo" tabindex="-1" aria-selected="false" onclick="pnMostrar('sessao')">Sessão</button>
+    <button class="t" data-t="comparar" role="tab" aria-controls="pnCorpo" tabindex="-1" aria-selected="false" onclick="pnMostrar('comparar')">Comparar testes</button>
+    <button class="t" data-t="verificacao" role="tab" aria-controls="pnCorpo" tabindex="-1" aria-selected="false" onclick="pnMostrar('verificacao')">Verificação VST</button>
+    <button class="t" data-t="perfil" role="tab" aria-controls="pnCorpo" tabindex="-1" aria-selected="false" onclick="pnMostrar('perfil')">Perfil e limitador</button>
+    <button class="t" data-t="dfa" role="tab" aria-controls="pnCorpo" tabindex="-1" aria-selected="false" onclick="pnMostrar('dfa')">DFA-α1</button>
     <div class="dir" id="pnDir"></div>
   </div>
-  <div id="mxPn"><div id="pnCorpo"><p class="carrega">a carregar os testes…</p></div></div>
+  <div id="mxPn"><div id="pnCorpo" role="tabpanel" tabindex="-1"><p class="carrega">a carregar os testes…</p></div></div>
   <div id="pnTip"></div>
+  <div id="pnAviso" aria-live="polite"></div>
 """
 
 PAINEL_JS = r"""
 // ══ Painel Moxy ═══════════════════════════════════════════════════════════
 const PN={tab:'limiares',mod:null,A:null,B:null,sessoes:null,testes:{},pedidos:{},
- vstLista:[],pares:[],vst:{},vstPedidos:{},estado:'',pronto:false,
+ vstLista:[],pares:[],vst:{},vstPedidos:{},ocup:{},feito:{},vstAgora:{},pronto:false,
  dados:{},dadosPed:{},sesId:null,corte:{},on:{sessao:['smo2','heartrate'],vst:['smo2','heartrate']},xcanal:'smo2',plano:{}};
+// cores do painel: as variáveis CSS de .pnsub/#mxPn são a fonte
+const PN_COR=(function(){const cs=getComputedStyle(document.getElementById('pnTabs')),v=(k,f)=>(cs.getPropertyValue(k).trim()||f);
+ return {bp1:v('--bp1','#d28e05'),bp2:v('--bp2','#eb6263'),smo2:v('--a','#338ced'),fc:v('--b','#e76624'),ok:v('--ok','#0aac23'),tx2:v('--tx2','#a9a69e')}})();
 const PN_MODS_ORDEM=['Bike','Row','Ski','Run'];
 function pnDd(s){return s?s.slice(8,10)+'-'+s.slice(5,7)+'-'+s.slice(0,4):'—'}
 function pnR(v){return v==null||isNaN(v)?'—':Math.round(v)}
@@ -173,10 +206,12 @@ const PN_ICON={
  ok:'<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="7" fill="none" stroke="#0aac23" stroke-width="1.6"/><path d="M4.5 8.3l2.2 2.2 4.6-4.8" fill="none" stroke="#0aac23" stroke-width="1.8" stroke-linecap="round"/></svg>',
  no:'<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="7" fill="none" stroke="#eb6263" stroke-width="1.6"/><path d="M5.5 5.5l5 5M10.5 5.5l-5 5" stroke="#eb6263" stroke-width="1.8" stroke-linecap="round"/></svg>',
  esp:'<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="7" fill="none" stroke="#d28e05" stroke-width="1.6"/><path d="M8 4.5V8l2.4 1.6" fill="none" stroke="#d28e05" stroke-width="1.8" stroke-linecap="round"/></svg>'};
-function pnCor(k){return k==='ok'?'#0aac23':(k==='no'?'#eb6263':'#f4d27a')}
+function pnCor(k){return k==='ok'?PN_COR.ok:(k==='no'?PN_COR.bp2:'#f4d27a')}
 
 // ── dados (só leitura) ────────────────────────────────────────────────────
-function pnJson(u){return fetch(u).then(r=>r.json())}
+function pnLer(r){return r.text().then(function(t){try{return JSON.parse(t)}catch(_){throw new Error(r.ok?'resposta inválida do servidor':'falha no servidor ('+r.status+')')}})}
+function pnJson(u,o){return fetch(u,o).then(pnLer)}
+function pnPost(u,b){return pnJson(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b||{})})}
 function pnIniciar(){
  if(PN.sessoes) return Promise.resolve();
  return Promise.all([
@@ -269,8 +304,8 @@ function pnVeredicto(t,dv){
 
 // ── sub-abas ──────────────────────────────────────────────────────────────
 function pnMostrar(nome){
- PN.tab=nome;
- document.querySelectorAll('#pnTabs .t').forEach(b=>{const on=b.dataset.t===nome;b.classList.toggle('on',on);b.setAttribute('aria-selected',on)});
+ PN.tab=nome; if(!Object.keys(PN.ocup).length) pnMsg('');
+ document.querySelectorAll('#pnTabs .t').forEach(b=>{const on=b.dataset.t===nome;b.classList.toggle('on',on);b.setAttribute('aria-selected',on);b.tabIndex=on?0:-1});
  if(!PN.pronto){document.getElementById('pnCorpo').innerHTML='<p class="carrega">a carregar os testes…</p>';
   pnIniciar().then(pnRender).catch(e=>{document.getElementById('pnCorpo').innerHTML='<p class="carrega">erro a carregar: '+pnEsc(e.message)+'</p>'});return}
  pnRender();
@@ -282,22 +317,27 @@ function pnRender(){
  const pend=pnMods().some(m=>pnEstadoMod(m).k==='novo');
  const bv=document.querySelector('#pnTabs .t[data-t="verificacao"]');
  if(bv) bv.innerHTML='Verificação VST'+(pend?'<span class="pend" title="há uma VST por emparelhar"></span>':'');
- pnDir(PN.tab==='limiares'?'versão '+pnEsc(pnVersao())+' <button class="pnbtn" onclick="pnRecalcular()">Recalcular</button><button class="pnbtn pri" onclick="pnGravarTodas()">Gravar todas</button>':'');
+ pnDir(PN.tab==='limiares'?'<span style="white-space:nowrap">versão '+pnEsc(pnVersao())+'</span> <button class="pnbtn" data-acao="recalc" onclick="pnRecalcular()" title="lê de novo os dados e recalcula; não grava nada">Recalcular (sem gravar)</button><button class="pnbtn pri" data-acao="todas" onclick="pnGravarTodas()">Gravar todas</button>':'');
  const v={limiares:pnVLim,sessao:pnVSes,comparar:pnVCmp,verificacao:pnVVst,perfil:pnVPer,dfa:pnVDfa}[PN.tab];
  if(!v) return;
- const y=window.scrollY; c.innerHTML=v()+'<div class="estado" id="pnEstado">'+pnEsc(PN.estado)+'</div>'; window.scrollTo(0,y);
+ // o foco volta ao mesmo controlo depois de redesenhar
+ const fa=document.activeElement,ds=fa&&fa.dataset||{};
+ const foco=ds.acao?'[data-acao="'+ds.acao+'"]':ds.canal?'[data-canal="'+ds.canal+'"][data-vista="'+ds.vista+'"]':ds.m?'[data-m="'+ds.m+'"]':(fa&&fa.id&&c.contains(fa)?'#'+fa.id:null);
+ const y=window.scrollY; c.innerHTML=v(); window.scrollTo(0,y);
  c.querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>{PN.mod=b.dataset.m;PN.A=null;PN.B=null;PN.sesId=null;pnRender()});
  c.querySelectorAll('[data-canal]').forEach(b=>b.onclick=()=>{const L=PN.on[b.dataset.vista],k=b.dataset.canal,i=L.indexOf(k);if(i>=0)L.splice(i,1);else L.push(k);pnRender()});
  c.querySelectorAll('[data-ir]').forEach(a=>a.onclick=e=>{e.preventDefault();PN.mod=a.dataset.mod||PN.mod;PN.A=null;PN.B=a.dataset.b||null;pnMostrar(a.dataset.ir)});
- if(PN.tab==='limiares'){pnMods().forEach(pnGrafRpe);const t=pnTeste(pnUltimo(PN.mod));if(t&&t.ok)pnGrafDegraus('pnGl',[{t:t,c:'#338ced',lab:pnDd(t.data)}],[[t.bp1[0],'BP1','#d28e05'],[t.bp2[0],'BP2','#eb6263']])}
+ if(PN.tab==='limiares'){pnMods().forEach(pnGrafRpe);const t=pnTeste(pnUltimo(PN.mod));if(t&&t.ok)pnGrafDegraus('pnGl',[{t:t,c:PN_COR.smo2,lab:pnDd(t.data)}],[[t.bp1[0],'BP1',PN_COR.bp1],[t.bp2[0],'BP2',PN_COR.bp2]])}
  if(PN.tab==='comparar') pnPosCmp();
  if(PN.tab==='sessao') pnPosSes();
  if(PN.tab==='verificacao') pnPosVst();
  if(PN.tab==='perfil') pnGrafLimitador();
+ pnBotoes();
+ if(foco){const f=document.querySelector(foco);if(f)f.focus({preventScroll:true})}
 }
 function pnVersao(){const t=pnTeste(pnUltimo(PN.mod));if(t&&t.versao)PN.versao=t.versao;return PN.versao||''}
-function pnChips(){return '<div class="chips">'+pnMods().map(m=>'<button class="'+(m===PN.mod?'on':'')+'" data-m="'+m+'">'+m+'</button>').join('')+'</div>'}
-function pnBorne(lbl,w,bpm,fx,extra){return '<div class="borne"><div class="cap" style="background:'+(lbl==='BP1'?'#d28e05':'#eb6263')+'">'+lbl+'</div><div class="w">'+pnR(w)+'<small> W</small></div><div class="bpm">'+(bpm==null?'sem FC':pnR(bpm)+' bpm')+'</div>'+(extra||'')+(fx?'<div class="fx">faixa '+fx+' W</div>':'')+'</div>'}
+function pnChips(){return '<div class="chips">'+pnMods().map(m=>'<button class="'+(m===PN.mod?'on':'')+'" data-m="'+m+'" aria-pressed="'+(m===PN.mod)+'">'+m+'</button>').join('')+'</div>'}
+function pnBorne(lbl,w,bpm,fx,extra){return '<div class="borne"><div class="cap" style="background:'+(lbl==='BP1'?PN_COR.bp1:PN_COR.bp2)+'">'+lbl+'</div><div class="w">'+pnR(w)+'<small> W</small></div><div class="bpm">'+(bpm==null?'sem FC':pnR(bpm)+' bpm')+'</div>'+(extra||'')+(fx?'<div class="fx">faixa '+fx+' W</div>':'')+'</div>'}
 function pnFaixa(t,i){const f=t&&t.faixa;const x=f&&f[i?'bp2_w':'bp1_w'];return Array.isArray(x)?x[0]+'–'+x[1]:null}
 function pnGravadoTxt(t){const g=t.gravado;
  if(!g) return 'ainda não gravado';
@@ -337,15 +377,15 @@ function pnTxtVst(m,e){
  if(e.k==='antiga') return {k:'esp',txt:'Por confirmar — a VST de '+pnDd(e.vst.date)+' confirmou outro teste',sub:'Essa VST está ligada ao teste de '+pnDd((e.testeVst||{}).data)+', não a este.'};
  const dv=PN.vst[e.vst.id]; if(!dv){pnCarregarVst(e.vst.id);return {k:'esp',txt:'VST de '+pnDd(e.vst.date)+' emparelhada',sub:'a ler os blocos da VST…'}}
  const vd=pnVeredicto(pnTeste(t.id),dv); if(!vd) return {k:'esp',txt:'VST de '+pnDd(e.vst.date)+' emparelhada',sub:pnEsc(dv.mensagem||'sem blocos utilizáveis')};
- return {k:vd.k,txt:vd.txt+' (VST de '+pnDd(e.vst.date)+')',sub:vd.sub+(e.k==='salvo'?'':' · verificação ainda não salva')};
+ return {k:vd.k,txt:vd.txt+' (VST de '+pnDd(e.vst.date)+')',sub:vd.sub+(e.k==='salvo'?'':' · verificação ainda não gravada')};
 }
 function pnDifTxt(m){const ts=pnSessoesMod(m).map(s=>pnTeste(s.id)).filter(t=>t&&t.ok&&t.consenso);
  if(ts.length<2) return pnSessoesMod(m).length>1?'Os testes anteriores estão em Comparar.':'Primeiro teste desta modalidade.';
  const a=ts[1],b=ts[0];const d1=b.bp1[0]-a.bp1[0],d2=b.bp2[0]-a.bp2[0];
- const c=x=>'<span class="dif" style="color:'+(x>=0?'#0aac23':'#eb6263')+'">'+(x>=0?'+':'')+pnR(x)+' W</span>';
+ const c=x=>'<span class="dif" style="color:'+(x>=0?PN_COR.ok:PN_COR.bp2)+'">'+(x>=0?'+':'')+pnR(x)+' W</span>';
  return 'Desde '+pnDd(a.data)+': BP1 '+c(d1)+', BP2 '+c(d2)+'.'}
 function pnTabMetodos(t){const L=t.est||[];if(!L.length)return '<div class="vazio">Sem estimativas por bloco neste teste.</div>';
- return '<table><thead><tr><th></th><th>Método</th><th class="n">W</th><th class="n">bpm</th></tr></thead><tbody>'+L.map(e=>'<tr style="'+(e[4]?'color:#8f8b83;text-decoration:line-through':'')+'"><td style="color:'+(e[0]==='BP1'?'#d28e05':'#eb6263')+';font-weight:700">'+e[0]+'</td><td>'+pnEsc(e[1])+'</td><td class="n">'+pnR(e[2])+'</td><td class="n">'+pnR(e[3])+'</td></tr>').join('')
+ return '<table><thead><tr><th></th><th>Método</th><th class="n">W</th><th class="n">bpm</th></tr></thead><tbody>'+L.map(e=>'<tr style="'+(e[4]?'color:#8f8b83;text-decoration:line-through':'')+'"><td style="color:'+(e[0]==='BP1'?PN_COR.bp1:PN_COR.bp2)+';font-weight:700">'+e[0]+'</td><td>'+pnEsc(e[1])+'</td><td class="n">'+pnR(e[2])+'</td><td class="n">'+pnR(e[3])+'</td></tr>').join('')
  +'<tr style="font-weight:700"><td></td><td>Gravado (mediana)</td><td class="n">'+pnR(t.bp1[0])+' / '+pnR(t.bp2[0])+'</td><td class="n">'+pnR(t.bp1[1])+' / '+pnR(t.bp2[1])+'</td></tr></tbody></table>'}
 
 // ── gráficos (SVG, com tooltip) ──────────────────────────────────────────
@@ -384,7 +424,7 @@ function pnGrafRpe(m){const svg=document.getElementById('pnRp_'+m);if(!svg)retur
   h+='<text x="'+((X(a)+X(b))/2)+'" y="'+(PT-6)+'" fill="#e8e6e1" font-size="11" text-anchor="middle"><tspan font-weight="700">'+z+'</tspan> '+txt+'</text>'});
  for(let r=0;r<=10;r+=2)h+='<line x1="'+PL+'" x2="'+(W-PR)+'" y1="'+Y(r)+'" y2="'+Y(r)+'" stroke="#2b2f35" stroke-opacity=".7"/><text x="'+(PL-5)+'" y="'+(Y(r)+4)+'" fill="#8f8b83" font-size="10.5" text-anchor="end">'+r+'</text>';
  for(let w=w0;w<=w1;w+=40)h+='<text x="'+X(w)+'" y="'+(Hh-8)+'" fill="#a9a69e" font-size="10.5" text-anchor="middle">'+w+'</text>';
- [[b1,'BP1','#d28e05'],[b2,'BP2','#eb6263']].forEach(([w,l,c])=>h+='<line x1="'+X(w)+'" x2="'+X(w)+'" y1="'+PT+'" y2="'+(Hh-PB)+'" stroke="'+c+'" stroke-width="1.5"/><text x="'+(X(w)+3)+'" y="'+(PT+12)+'" fill="#e8e6e1" font-size="10.5" font-weight="700">'+l+' '+pnR(w)+'</text>');
+ [[b1,'BP1',PN_COR.bp1],[b2,'BP2',PN_COR.bp2]].forEach(([w,l,c])=>h+='<line x1="'+X(w)+'" x2="'+X(w)+'" y1="'+PT+'" y2="'+(Hh-PB)+'" stroke="'+c+'" stroke-width="1.5"/><text x="'+(X(w)+3)+'" y="'+(PT+12)+'" fill="#e8e6e1" font-size="10.5" font-weight="700">'+l+' '+pnR(w)+'</text>');
  if(!pts.length&&!pv.length)h+='<text x="'+(W/2)+'" y="'+(Hh/2)+'" fill="#a9a69e" font-size="12" text-anchor="middle">sem RPE marcado — marca-o na aba da atividade</text>';
  const lp=pts.slice().sort((a,b)=>a.w-b.w);if(lp.length>1)h+='<polyline points="'+lp.map(p=>X(p.w)+','+Y(p.r)).join(' ')+'" fill="none" stroke="#ece6da" stroke-opacity=".55" stroke-width="1.5"/>';
  pts.forEach(p=>h+='<circle data-tip="'+pnEsc('Teste Moxy · '+p.w+' W · RPE '+p.r+(p.hr?' · FC '+p.hr:''))+'" cx="'+X(p.w)+'" cy="'+Y(p.r)+'" r="5" fill="#ece6da" stroke="#1e2125" stroke-width="2"/>');
@@ -394,7 +434,7 @@ function pnGrafRpe(m){const svg=document.getElementById('pnRp_'+m);if(!svg)retur
 // ── séries da sessão (só leitura: /api/moxy/dados) ───────────────────────
 // Uma faixa por canal, todas com o mesmo tempo e cada uma com a sua escala:
 // nada de dois eixos no mesmo gráfico.
-const PN_CAN={smo2:['SmO2','%','#338ced',1],heartrate:['FC','bpm','#e76624',0],respiration:['Respiração','/min','#d28e05',1],
+const PN_CAN={smo2:['SmO2','%',PN_COR.smo2,1],heartrate:['FC','bpm',PN_COR.fc,0],respiration:['Respiração','/min',PN_COR.bp1,1],
  dfa_a1:['DFA-α1','','#9887ef',2],thb:['THb','g/dL','#00a888',2],hhb:['HHb','','#e24d8b',1]};
 const PN_COLS=['watts','smo2','heartrate','respiration','dfa_a1','thb','hhb'];
 const PN_ZC=['#0f6b1e','#8a5d03','#9c3a3b'];
@@ -447,7 +487,7 @@ function pnFaixas(svg,o){
   if(l.k==='watts'){
    let p='M'+X(t0)+','+Y(0);S.forEach(r=>{if(r[i]!=null)p+='L'+X(r[0])+','+Y(r[i])});h+='<path d="'+p+'L'+X(t1)+','+Y(0)+'Z" fill="#6e7681" fill-opacity=".45" stroke="#8b949e" stroke-width="1"/>';
    if(o.mlss){const a=Math.max(lo,o.mlss[0]),b=Math.min(hi,o.mlss[1]);h+='<rect x="'+PL+'" y="'+Y(b)+'" width="'+(W-PL-PR)+'" height="'+Math.max(2,Y(a)-Y(b))+'" fill="#338ced" fill-opacity=".3"/><text x="'+((PL+W-PR)/2)+'" y="'+(l.y+12)+'" fill="#9ccbff" font-size="11" text-anchor="middle">'+pnEsc(o.mlssTxt||'')+'</text>'}
-   (o.bp||[]).forEach((w,j)=>{if(!w)return;const c=j?'#eb6263':'#d28e05';h+='<line x1="'+PL+'" x2="'+(W-PR)+'" y1="'+Y(w)+'" y2="'+Y(w)+'" stroke="'+c+'" stroke-width="1.5" stroke-dasharray="6 4"/><text x="'+(W-PR-6-(1-j)*125)+'" y="'+(l.y+12)+'" fill="'+c+'" font-size="11" font-weight="700" text-anchor="end">'+(j?'BP2':'BP1')+' '+pnR(w)+' W (teste)</text>'});
+   (o.bp||[]).forEach((w,j)=>{if(!w)return;const c=j?PN_COR.bp2:PN_COR.bp1;h+='<line x1="'+PL+'" x2="'+(W-PR)+'" y1="'+Y(w)+'" y2="'+Y(w)+'" stroke="'+c+'" stroke-width="1.5" stroke-dasharray="6 4"/><text x="'+(W-PR-6-(1-j)*125)+'" y="'+(l.y+12)+'" fill="'+c+'" font-size="11" font-weight="700" text-anchor="end">'+(j?'BP2':'BP1')+' '+pnR(w)+' W (teste)</text>'});
   } else {
    if(l.k==='dfa_a1')[[.75,'α1 0,75'],[.5,'α1 0,50']].forEach(([v,tx])=>{if(v>lo&&v<hi)h+='<line x1="'+PL+'" x2="'+(W-PR)+'" y1="'+Y(v)+'" y2="'+Y(v)+'" stroke="#ece6da" stroke-opacity=".5" stroke-dasharray="3 4"/><text x="'+(W-PR-4)+'" y="'+(Y(v)-3)+'" fill="#a9a69e" font-size="10.5" text-anchor="end">'+tx+'</text>'});
    let p='',up=false;S.forEach(r=>{if(r[i]==null){up=false;return}p+=(up?'L':'M')+X(r[0])+','+Y(r[i]);up=true});
@@ -482,7 +522,7 @@ function pnFaixas(svg,o){
  // mexe só no que o corte muda: redesenhar tudo largava a pega a meio do arrasto
  svg.pnCorte=function(c){if(!c)return;const xa=X(c[0]),xb=X(c[1]);
   svg.querySelector('.fora-a').setAttribute('width',Math.max(0,xa-PL));const fb=svg.querySelector('.fora-b');fb.setAttribute('x',xb);fb.setAttribute('width',Math.max(0,W-PR-xb));
-  [['a',xa,c[0]],['b',xb,c[1]]].forEach(([k,x,t])=>{const g=svg.querySelector('[data-pega="'+k+'"]');g.setAttribute('aria-valuetext',pnMmss(t));
+  [['a',xa,c[0]],['b',xb,c[1]]].forEach(([k,x,t])=>{const g=svg.querySelector('[data-pega="'+k+'"]');g.setAttribute('aria-valuetext',pnMmss(t));g.setAttribute('aria-valuenow',Math.round(t));g.setAttribute('aria-valuemin',Math.round(t0));g.setAttribute('aria-valuemax',Math.round(t1));
    const ln=g.querySelector('line');ln.setAttribute('x1',x);ln.setAttribute('x2',x);g.querySelector('.mao').setAttribute('x',x-7);g.querySelector('.alvo').setAttribute('x',x-14)})};
  svg.pnCorte(o.corte);
 }
@@ -512,7 +552,7 @@ function pnVSes(){
  const c=pnCorteSes(id,d),mudou=pnCorteMudou(id,d),g=d.guardado&&d.guardado.inicio_s!=null;
  h+='<div class="corte"><span>Intervalo analisado</span><b id="pnCorteTxt">'+pnCorteTxt(c)+'</b><span class="mut" id="pnCorteOri">'+(mudou?'alterado, ainda não gravado':(g?'gravado por ti':'proposta automática'+(d.proposto&&d.proposto.motivo?': '+pnEsc(d.proposto.motivo):'')))+'</span>'
   +'<div class="dir"><button class="pnbtn" id="pnCRepor"'+(d.proposto?'':' disabled')+'>Repor proposta</button><button class="pnbtn" id="pnCTudo">Sessão inteira</button>'
-  +'<button class="pnbtn pri" id="pnCGravar">Gravar intervalo</button><button class="pnbtn" id="pnAGravar"'+(mudou?' disabled title="grava primeiro o intervalo"':'')+'>Gravar análise</button></div></div>';
+  +'<button class="pnbtn'+(mudou||!g?' pri':'')+'" id="pnCGravar" data-acao="corte:'+id+'">Gravar intervalo</button><button class="pnbtn'+(mudou||!g?'':' pri')+'" id="pnAGravar" data-acao="analise:'+id+'"'+(mudou?' disabled title="grava primeiro o intervalo"':'')+'>Gravar análise</button></div></div>';
  h+=pnBotoesCanais('sessao',d.inval);
  h+='<div class="pn" style="padding:8px"><svg class="graf" id="pnGs" role="img" aria-label="Sessão por canal"></svg>'
   +'<div class="leg"><span><i style="background:rgba(10,172,35,.55);height:9px"></i>degraus abaixo do BP1</span><span><i style="background:rgba(210,142,5,.55);height:9px"></i>entre BP1 e BP2</span><span><i style="background:rgba(235,98,99,.55);height:9px"></i>acima do BP2</span><span><i style="background:#f2c230"></i>arrasta as pegas amarelas (ou setas do teclado) para mudar o intervalo</span></div></div>';
@@ -533,13 +573,16 @@ function pnVSes(){
   +pnSincronizar()+'</div></div>';
  return h;
 }
-function pnSincronizar(){return '<details class="pndet2"><summary>Sincronizar com a intervals.icu</summary><p class="mut">«Verificar» só compara. «Actualizar sessões» acrescenta as novas, actualiza as que mudaram e tira as que apagaste lá.</p><div style="display:flex;gap:6px;flex-wrap:wrap"><button class="pnbtn" onclick="pnSinc(true)">Verificar</button><button class="pnbtn" onclick="pnSinc(false)">Actualizar sessões</button></div></details>'}
-function pnSinc(soVer){pnMsg(soVer?'a verificar…':'a actualizar as sessões…');
- pnJson('/api/moxy/actualizar?dias=1095'+(soVer?'&so_diagnostico=1':'')).then(function(d){
-  if(d.status!=='ok'){pnMsg('erro: '+(d.mensagem||d.status));return}
-  pnMsg((soVer?'verificação: ':'')+d.na_api+' na intervals.icu · '+d.na_base_local+' locais · '+d.n_novas+' novas · '+d.n_orfas+(soVer?' por remover':' removidas')+((d.erros_api||[]).length?' · '+d.erros_api.length+' erros da API':''));
-  if(!soVer){PN.sessoes=null;PN.pronto=false;PN.testes={};PN.dados={};return pnIniciar().then(pnRender)}
- }).catch(e=>pnMsg('erro de rede: '+e.message))}
+function pnSincronizar(){return '<details class="pndet2"><summary>Sincronizar com a intervals.icu</summary><p class="mut">«Verificar» só compara. «Actualizar sessões» acrescenta as novas, actualiza as que mudaram e tira as que apagaste lá.</p><div style="display:flex;gap:6px;flex-wrap:wrap"><button class="pnbtn" data-acao="sinc-ver" onclick="pnSinc(true)">Verificar</button><button class="pnbtn" data-acao="sinc" onclick="pnSinc(false)">Actualizar sessões</button></div></details>'}
+function pnSinc(soVer){
+ return pnAcao(soVer?'sinc-ver':'sinc',soVer?'A verificar':'A actualizar',()=>pnJson('/api/moxy/actualizar?dias=1095'+(soVer?'&so_diagnostico=1':'')).then(function(d){
+  if(d.status!=='ok') return {txt:'Não foi possível: '+(d.mensagem||d.status),tipo:'erro'};
+  const txt=(soVer?'Verificação: ':'Actualizado: ')+d.na_api+' na intervals.icu, '+d.na_base_local+' locais, '+d.n_novas+' novas, '+d.n_orfas+(soVer?' por remover':' removidas')+((d.erros_api||[]).length?', '+d.erros_api.length+' erros da API':'')+'.';
+  if(soVer) return {txt:txt,tipo:(d.erros_api||[]).length?'aviso':'ok',rot:'Verificado'};
+  PN.sessoes=null;PN.pronto=false;PN.testes={};PN.dados={};
+  return pnIniciar().then(pnRender).then(()=>({txt:txt,tipo:(d.erros_api||[]).length?'aviso':'ok',rot:'Actualizado'}));
+ }));
+}
 function pnPosSes(){
  const sel=document.getElementById('pnSesSel');if(sel)sel.onchange=e=>{PN.sesId=e.target.value;pnRender()};
  const id=PN.sesId,t=pnTeste(id),d=PN.dados[id];if(!d||d.erro)return;
@@ -549,7 +592,8 @@ function pnPosSes(){
   const c=PN.corte[id];if(k==='a')c[0]=Math.max(d.t0,Math.min(v,c[1]-60));else c[1]=Math.min(d.t1,Math.max(v,c[0]+60));
   document.getElementById('pnCorteTxt').textContent=pnCorteTxt(c);const mud=pnCorteMudou(id,d);
   document.getElementById('pnCorteOri').textContent=mud?'alterado, ainda não gravado':'como está gravado';
-  const ga=document.getElementById('pnAGravar');ga.disabled=mud;ga.title=mud?'grava primeiro o intervalo':'';document.getElementById('pnGs').pnCorte(c)}});
+  const ga=document.getElementById('pnAGravar');ga.disabled=mud;ga.dataset.dis=mud?'1':'0';ga.title=mud?'grava primeiro o intervalo':'';
+  const gc=document.getElementById('pnCGravar');gc.classList.toggle('pri',mud||!(d.guardado&&d.guardado.inicio_s!=null));ga.classList.toggle('pri',!gc.classList.contains('pri'));document.getElementById('pnGs').pnCorte(c)}});
  desenhar();
  const b=x=>document.getElementById(x);
  b('pnCRepor').onclick=()=>{PN.corte[id]=[d.proposto.inicio_s,d.proposto.fim_s];pnRender()};
@@ -560,22 +604,20 @@ function pnPosSes(){
 }
 function pnGravarCorte(id){
  const s=(PN.sessoes||[]).find(x=>x.id===id)||{},d=PN.dados[id],c=PN.corte[id];
- pnMsg('a gravar o intervalo…');
- fetch('/api/moxy/corte',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({activity_id:id,inicio_s:Math.round(c[0]),fim_s:Math.round(c[1]),modalidade:s.modalidade,data:s.data,proposto_s:(d.proposto||{}).inicio_s})})
- .then(r=>r.json()).then(function(r){
-  if(r.status==='erro'){pnMsg('erro: '+r.mensagem);return}
-  // o corte muda o cálculo: ler de novo a sessão e o teste
-  d.guardado={inicio_s:Math.round(c[0]),fim_s:Math.round(c[1])};delete PN.testes[id];delete PN.corte[id];
-  pnMsg('✓ intervalo gravado'+(r.status==='gravado_sem_upload'?' (só local, o Drive falhou)':'')+' — os Limiares já usam este intervalo; «Gravar análise» para o guardar no histórico');
-  pnRender();
- }).catch(e=>pnMsg('erro de rede: '+e.message));
+ return pnAcao('corte:'+id,'A gravar',()=>pnPost('/api/moxy/corte',{activity_id:id,inicio_s:Math.round(c[0]),fim_s:Math.round(c[1]),modalidade:s.modalidade,data:s.data,proposto_s:(d.proposto||{}).inicio_s}).then(function(r){
+  if(r.status==='erro') return {txt:'O intervalo não foi gravado: '+r.mensagem,tipo:'erro'};
+  // o corte muda o cálculo: o teste lê-se de novo
+  d.guardado={inicio_s:Math.round(c[0]),fim_s:Math.round(c[1])};delete PN.testes[id];delete PN.corte[id];pnRender();
+  const local=r.status==='gravado_sem_upload';
+  return {txt:'Intervalo '+pnCorteTxt(c)+' gravado'+(local?', só neste servidor (o Drive falhou)':'')+'. Os Limiares já o usam. Para o guardar no histórico, carrega em «Gravar análise».',tipo:local?'aviso':'ok'};
+ }));
 }
 function pnGravarAnalise(id){
- pnMsg('a gravar a análise…');
- fetch('/api/moxy/analise/'+encodeURIComponent(id),{method:'POST'}).then(r=>r.json()).then(function(r){
-  if(!(r.status==='gravado_sem_upload'||String(r.status||'').indexOf('ok')>=0)){pnMsg('não foi gravada: '+(r.mensagem||r.status));return}
-  delete PN.testes[id];pnMsg('✓ análise gravada'+(r.versao?' (versão '+r.versao+')':''));return pnCarregarTeste(id).then(pnRender);
- }).catch(e=>pnMsg('erro de rede: '+e.message));
+ return pnAcao('analise:'+id,'A gravar',()=>pnJson('/api/moxy/analise/'+encodeURIComponent(id),{method:'POST'}).then(function(r){
+  if(!(r.status==='gravado_sem_upload'||String(r.status||'').indexOf('ok')>=0)) return {txt:'A análise não foi gravada: '+(r.mensagem||r.status),tipo:'erro'};
+  delete PN.testes[id];
+  return pnCarregarTeste(id).then(pnRender).then(()=>({txt:'Análise gravada'+(r.versao?' na versão '+r.versao:'')+'.',tipo:'ok'}));
+ }));
 }
 // gráficos pequenos por degrau, num eixo só
 function pnEixo(svg,o){const W=Math.max(300,svg.clientWidth||520),H=220,PL=42,PR=12,PT=18,PB=26;
@@ -596,7 +638,7 @@ function pnGrafDmax(t){const svg=document.getElementById('pnGdm');if(!svg)return
  if(r.x1!=null)h+='<line x1="'+g.X(r.x1)+'" y1="'+g.Y(r.y1)+'" x2="'+g.X(r.x2)+'" y2="'+g.Y(r.y2)+'" stroke="#a9a69e" stroke-dasharray="4 4"/>';
  h+='<polyline points="'+P.map(p=>g.X(p[0])+','+g.Y(p[1])).join(' ')+'" fill="none" stroke="#338ced" stroke-width="2"/>';
  const mx=P.reduce((m,p)=>Math.abs(p[0]-D.bp_w)<Math.abs(m[0]-D.bp_w)?p:m,P[0]);
- P.forEach(p=>h+='<circle data-tip="'+pnEsc(pnR(p[0])+' W · SmO2 '+pnF(p[1])+'%')+'" cx="'+g.X(p[0])+'" cy="'+g.Y(p[1])+'" r="'+(p===mx?7:5)+'" fill="'+(p===mx?'#f2c230':'#338ced')+'" stroke="#1e2125" stroke-width="2"/>');
+ P.forEach(p=>h+='<circle data-tip="'+pnEsc(pnR(p[0])+' W · SmO2 '+pnF(p[1])+'%')+'" cx="'+g.X(p[0])+'" cy="'+g.Y(p[1])+'" r="'+(p===mx?7:5)+'" fill="'+(p===mx?'#f2c230':PN_COR.smo2)+'" stroke="#1e2125" stroke-width="2"/>');
  h+='<text x="'+(g.X(mx[0])+11)+'" y="'+(g.Y(mx[1])+4)+'" fill="#f2c230" font-size="11.5" font-weight="700">Dmax '+pnR(D.bp_w)+' W</text>';
  svg.innerHTML=h;pnLigarTip(svg)}
 function pnGrafDfa(t){const svg=document.getElementById('pnGdf');if(!svg)return;const P=t.blocos.filter(b=>b[0]!=null&&b[4]!=null);if(P.length<3){svg.innerHTML='';return}
@@ -621,7 +663,7 @@ function pnVCmp(){
  if(!PN.B||!ts.find(t=>t.id===PN.B)) PN.B=ts[0].id;
  const ta=ts.find(t=>t.id===PN.A),tb=ts.find(t=>t.id===PN.B);
  const opt=sel=>ts.map(t=>'<option value="'+t.id+'" '+(t.id===sel?'selected':'')+'>'+pnDd(t.data)+(t.id===ts[0].id?' (último)':'')+'</option>').join('');
- const dl=(x,y)=>x==null||y==null?'':'<div class="d" style="color:'+(y-x>=0?'#0aac23':'#eb6263')+'">'+(y-x>=0?'+':'')+pnR(y-x)+' W</div>';
+ const dl=(x,y)=>x==null||y==null?'':'<div class="d" style="color:'+(y-x>=0?PN_COR.ok:PN_COR.bp2)+'">'+(y-x>=0?'+':'')+pnR(y-x)+' W</div>';
  h+='<label class="mut">Teste A <select id="pnSa">'+opt(PN.A)+'</select></label><label class="mut">Teste B <select id="pnSb">'+opt(PN.B)+'</select></label><span class="mut">'+ts.length+' testes '+m+' com BP1/BP2'+(faltam?' · a calcular '+faltam:'')+'</span></div>';
  h+='<div class="g2"><div class="pn"><h3>SmO2 por degrau: A × B</h3><svg id="pnGc" viewBox="0 0 660 260" width="100%" role="img" aria-label="SmO2 por degrau, A e B"></svg><div class="leg"><span><i style="background:#338ced"></i>A · '+pnDd(ta.data)+'</span><span><i style="background:#e76624"></i>B · '+pnDd(tb.data)+'</span><span>marcos: BP do teste B</span></div></div>'
   +'<div class="pn"><h3>Marcos lado a lado</h3><div style="display:grid;grid-template-columns:1fr 1fr;gap:14px"><div><p class="mut" style="text-align:center">A · '+pnDd(ta.data)+'</p><div class="marcos">'+pnBorne('BP1',ta.bp1[0],ta.bp1[1],null,'<div class="d">&nbsp;</div>')+pnBorne('BP2',ta.bp2[0],ta.bp2[1],null,'<div class="d">&nbsp;</div>')+'</div></div>'
@@ -632,14 +674,14 @@ function pnVCmp(){
 function pnTabTodos(m,todos){
  return '<div class="pn"><h3>Todos os testes '+m+'</h3><table><thead><tr><th>Data</th><th class="n">BP1</th><th class="n">BP2</th><th class="n">degraus</th><th>VST</th><th>Gravado</th></tr></thead><tbody>'+todos.map(s=>{const t=pnTeste(s.id);const par=PN.pares.find(p=>p.moxy_activity_id===s.id);
   const vst=par?'<span class="mut">VST '+pnDd((PN.vstLista.find(v=>v.id===par.vst_activity_id)||{}).date)+'</span>':'<span class="mut">—</span>';
-  const grav=!t?'':(t.gravado&&!t.gravado.erro?'<span class="mut">'+(t.gravado.actual?'sim':'versão antiga')+'</span> <a href="#" class="pnlink" onclick="pnApagarAnalise(\''+s.id+'\');return false">apagar</a>':'<span class="mut">não</span>');
+  const grav=!t?'':(t.gravado&&!t.gravado.erro?'<span class="mut">'+(t.gravado.actual?'sim':'versão antiga')+'</span> <a href="#" class="pnlink" data-acao="apagarA:'+s.id+'" onclick="pnApagarAnalise(\''+s.id+'\');return false">apagar</a>':'<span class="mut">não</span>');
   return '<tr class="'+(s.id===PN.A||s.id===PN.B?'sel':'')+'"><td>'+pnDd(s.data)+(s.id===PN.A?' <span class="tag" style="background:#0c2240;color:#9ccbff">A</span>':'')+(s.id===PN.B?' <span class="tag" style="background:#3b2410;color:#ffb37a">B</span>':'')+'</td>'
    +'<td class="n">'+(!t?'…':(t.ok&&t.consenso?pnR(t.bp1[0]):'—'))+'</td><td class="n">'+(!t?'…':(t.ok&&t.consenso?pnR(t.bp2[0]):'—'))+'</td><td class="n">'+(t&&t.blocos.length?t.blocos.length:'—')+'</td><td>'+vst+'</td><td>'+grav+'</td></tr>'}).join('')
  +'</tbody></table><p class="mut" style="margin-top:8px">«—»: o cálculo não encontrou consenso nesse teste (poucos degraus ou sinal fraco).</p></div>'}
 function pnPosCmp(){
  const ts=pnSessoesMod(PN.mod).map(s=>pnTeste(s.id)).filter(t=>t&&t.ok&&t.consenso);if(ts.length<2)return;
  const ta=ts.find(t=>t.id===PN.A),tb=ts.find(t=>t.id===PN.B);
- pnGrafDegraus('pnGc',[{t:ta,c:'#338ced',lab:'A '+pnDd(ta.data)},{t:tb,c:'#e76624',lab:'B '+pnDd(tb.data)}],[[tb.bp1[0],'BP1','#d28e05'],[tb.bp2[0],'BP2','#eb6263']]);
+ pnGrafDegraus('pnGc',[{t:ta,c:PN_COR.smo2,lab:'A '+pnDd(ta.data)},{t:tb,c:PN_COR.fc,lab:'B '+pnDd(tb.data)}],[[tb.bp1[0],'BP1',PN_COR.bp1],[tb.bp2[0],'BP2',PN_COR.bp2]]);
  pnGrafTempo(ts);
  const sa=document.getElementById('pnSa'),sb=document.getElementById('pnSb');
  if(sa)sa.onchange=e=>{PN.A=e.target.value;pnRender()}; if(sb)sb.onchange=e=>{PN.B=e.target.value;pnRender()};
@@ -651,7 +693,7 @@ function pnGrafTempo(ts0){
  const X=d=>PL+((tm(d)-t0)/((t1-t0)||1))*(W-PL-PR),Y=v=>PT+(v1-v)/(v1-v0)*(Hh-PT-PB);let h='';
  for(let v=v0;v<=v1;v+=20)h+='<line x1="'+PL+'" x2="'+(W-PR)+'" y1="'+Y(v)+'" y2="'+Y(v)+'" stroke="#2b2f35"/><text x="'+(PL-6)+'" y="'+(Y(v)+4)+'" fill="#8f8b83" font-size="11" text-anchor="end">'+v+'</text>';
  let lx=-99;ts.forEach(t=>{if(X(t.data)-lx<34)return;lx=X(t.data);h+='<text x="'+X(t.data)+'" y="'+(Hh-8)+'" fill="#a9a69e" font-size="10.5" text-anchor="middle">'+t.data.slice(5,7)+'/'+t.data.slice(2,4)+'</text>'});
- [['bp1','#d28e05','BP1'],['bp2','#eb6263','BP2']].forEach(([k,c,l])=>{h+='<polyline points="'+ts.map(t=>X(t.data)+','+Y(t[k][0])).join(' ')+'" fill="none" stroke="'+c+'" stroke-width="2"/>';
+ [['bp1',PN_COR.bp1,'BP1'],['bp2',PN_COR.bp2,'BP2']].forEach(([k,c,l])=>{h+='<polyline points="'+ts.map(t=>X(t.data)+','+Y(t[k][0])).join(' ')+'" fill="none" stroke="'+c+'" stroke-width="2"/>';
   ts.forEach(t=>h+='<circle data-id="'+t.id+'" data-tip="'+pnEsc(pnDd(t.data)+' · '+l+' '+pnR(t[k][0])+' W'+(t[k][1]?' · '+pnR(t[k][1])+' bpm':''))+'" cx="'+X(t.data)+'" cy="'+Y(t[k][0])+'" r="'+(t.id===PN.B||t.id===PN.A?7:5)+'" fill="'+c+'" stroke="'+(t.id===PN.B?'#ece6da':'#1e2125')+'" stroke-width="2" style="cursor:pointer"/>')});
  svg.innerHTML=h;pnLigarTip(svg);svg.querySelectorAll('[data-id]').forEach(c=>c.onclick=()=>{if(c.dataset.id!==PN.B){PN.A=PN.B;PN.B=c.dataset.id}pnRender()});
 }
@@ -665,7 +707,7 @@ function pnVVst(){
  if(comPar.length){
   if(!comPar.includes(PN.mod)) PN.mod=comPar[0];
   const e=pnEstadoMod(PN.mod);
-  h+='<div class="row" style="margin-top:18px"><h3 style="margin:0">Gráficos da VST · '+PN.mod+' · '+pnDd(e.vst.date)+'</h3><div class="chips">'+comPar.map(m=>'<button class="'+(m===PN.mod?'on':'')+'" data-m="'+m+'">'+m+'</button>').join('')+'</div></div>'+pnVstGraficos(e);
+  h+='<div class="row" style="margin-top:18px"><h3 style="margin:0">Gráficos da VST · '+PN.mod+' · '+pnDd(e.vst.date)+'</h3><div class="chips">'+comPar.map(m=>'<button class="'+(m===PN.mod?'on':'')+'" data-m="'+m+'" aria-pressed="'+(m===PN.mod)+'">'+m+'</button>').join('')+'</div></div>'+pnVstGraficos(e);
  }
  h+=pnHistoricoVst();
  return h;
@@ -678,15 +720,15 @@ function pnCartaoVst(m){
  else if(e.k==='antiga') corpo='<div class="vazio">A VST de '+pnDd(e.vst.date)+' confirmou o teste de '+pnDd((e.testeVst||{}).data)+'.<br><span class="mut">Este teste ('+pnDd(e.teste.data)+') fica por confirmar até haver uma VST nova.</span></div>';
  else if(e.k==='novo'){const p=e.proposta||{};const outros=pnSessoesMod(m).filter(s=>s.id!==p.id&&(s.data||'')<=(e.vst.date||'')).slice(0,6);
   corpo='<div class="it"><span>VST <b>'+pnDd(e.vst.date)+'</b> → teste Moxy <b>'+pnDd(p.data)+'</b><br><span class="mut">último '+m+' antes da VST · '+Math.round((new Date(e.vst.date)-new Date(p.data))/864e5)+' dias de intervalo</span></span>'
-   +'<button class="pnbtn pri" onclick="pnEmparelhar(\''+e.vst.id+'\',document.getElementById(\'pnOut_'+m+'\').value)">Emparelhar e verificar</button></div>'
+   +'<button class="pnbtn pri" data-acao="par:'+e.vst.id+'" onclick="pnEmparelhar(\''+e.vst.id+'\',document.getElementById(\'pnOut_'+m+'\').value)">Emparelhar e verificar</button></div>'
    +'<p class="mut" style="margin-top:8px">Outro teste? <select id="pnOut_'+m+'"><option value="'+p.id+'">'+pnDd(p.data)+' (proposto)</option>'+outros.map(x=>'<option value="'+x.id+'">'+pnDd(x.data)+'</option>').join('')+'</select></p>'}
  else{const dv=PN.vst[e.vst.id];const vd=dv?pnVeredicto(t,dv):null;
   corpo=(vd?'<div class="ver" style="margin-top:0">'+PN_ICON[vd.k==='ok'?'ok':(vd.k==='no'?'no':'esp')]+'<span><b style="color:'+pnCor(vd.k)+'">'+vd.txt+'</b><br><span class="mut">'+vd.sub+'</span></span></div>':'<p class="carrega">'+(dv?pnEsc(dv.mensagem||'sem blocos utilizáveis'):'a ler os blocos da VST…')+'</p>')
-   +'<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px">'+(e.k==='salvo'?'<button class="pnbtn" onclick="pnSalvarVst(\''+e.vst.id+'\')">Recalcular e salvar</button>':'<button class="pnbtn pri" onclick="pnSalvarVst(\''+e.vst.id+'\')">Salvar verificação</button>')
-   +'<button class="pnbtn" onclick="pnTrocarPar(\''+e.vst.id+'\',\''+m+'\')">Trocar par</button><button class="pnbtn perigo" onclick="pnApagarVst(\''+e.vst.id+'\')">Apagar</button></div>'
-   +'<p class="mut" style="margin:8px 0 0">'+(e.k==='salvo'?'Salvo a '+pnDd(String(e.par.analisado_em).slice(0,10)):'Emparelhado, ainda não salvo')+' · VST '+pnDd(e.vst.date)+' ↔ teste '+pnDd(e.teste.data)+'</p>'}
- const tit={falta:'Por confirmar — falta a VST',novo:'VST de '+pnDd((e.vst||{}).date)+' por emparelhar',antiga:'Por confirmar',emparelhado:'Emparelhado',salvo:'Verificado e salvo'}[e.k]||'';
- return '<section class="pn"><header><b>'+m+'</b><span>'+tit+'</span></header><div class="passos">'+['Teste','VST','Emparelhado','Verificado','Salvo'].map((l,i)=>'<div class="passo '+passos[i]+'"><b>'+l+'</b></div>').join('')+'</div>'+corpo+'</section>';
+   +'<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px">'+(e.k==='salvo'?'<button class="pnbtn" data-acao="vst:'+e.vst.id+'" onclick="pnSalvarVst(\''+e.vst.id+'\')">Recalcular e gravar</button>':'<button class="pnbtn pri" data-acao="vst:'+e.vst.id+'" onclick="pnSalvarVst(\''+e.vst.id+'\')">Gravar verificação</button>')
+   +'<button class="pnbtn" data-acao="troca:'+e.vst.id+'" onclick="pnTrocarPar(\''+e.vst.id+'\',\''+m+'\')">Trocar par</button><button class="pnbtn perigo" data-acao="apagar:'+e.vst.id+'" onclick="pnApagarVst(\''+e.vst.id+'\')">Apagar</button></div>'
+   +'<p class="mut" style="margin:8px 0 0">'+(PN.vstAgora[e.vst.id]?'<b class="agora">Gravado agora, às '+PN.vstAgora[e.vst.id]+'</b>':e.k==='salvo'?'Gravado a '+pnDd(String(e.par.analisado_em).slice(0,10))+(String(e.par.analisado_em).length>15?' às '+String(e.par.analisado_em).slice(11,16):''):'Emparelhado, ainda não gravado')+' · VST '+pnDd(e.vst.date)+' ↔ teste '+pnDd(e.teste.data)+'</p>'}
+ const tit={falta:'Por confirmar — falta a VST',novo:'VST de '+pnDd((e.vst||{}).date)+' por emparelhar',antiga:'Por confirmar',emparelhado:'Emparelhado',salvo:'Verificado e gravado'}[e.k]||'';
+ return '<section class="pn"><header><b>'+m+'</b><span>'+tit+'</span></header><div class="passos">'+['Teste','VST','Emparelhado','Verificado','Gravado'].map((l,i)=>'<div class="passo '+passos[i]+'"><b>'+l+'</b></div>').join('')+'</div>'+corpo+'</section>';
 }
 // teste a que a VST está ligada (pode não ser o mais recente)
 function pnTesteDaVst(e){const id=e.par?e.par.moxy_activity_id:e.teste.id;const t=pnTeste(id);if(!t)pnCarregarTeste(id);return t}
@@ -707,7 +749,7 @@ function pnVstGraficos(e){
  +'<div class="pn"><h3 style="font-size:16px">Teste × VST à mesma potência</h3><div class="chips" id="pnXc">'+['smo2','heartrate','respiration','dfa_a1'].map(k=>'<button data-x="'+k+'" class="'+(PN.xcanal===k?'on':'')+'">'+PN_CAN[k][0]+'</button>').join('')+'</div>'
  +'<svg class="graf" id="pnVs4" style="margin-top:8px" role="img" aria-label="Teste e VST por potência"></svg><div class="leg"><span>● degrau do teste (último minuto)</span><span>◆ bloco da VST (último minuto)</span></div></div></div>'
  +'<details class="pndet2"><summary>Blocos da VST</summary><table><thead><tr><th>#</th><th class="n">W</th><th>grupo</th><th class="n">SmO2 início→fim</th><th class="n">deriva %/min</th><th class="n">FC fim</th><th class="n">RPE</th></tr></thead><tbody>'
- +bl.map((b,i)=>'<tr><td>'+(i+1)+'</td><td class="n">'+pnR(b.w)+'</td><td>'+(b.grupo?String(b.grupo).toUpperCase():'—')+'</td><td class="n">'+pnF(b.smo2_ini)+' → '+pnF(b.smo2_fim)+'</td><td class="n" style="color:'+(b.declive==null?'':(b.padrao==='desce até ao fim'?'#eb6263':'#0aac23'))+'">'+pnF(b.declive,2)+'</td><td class="n">'+pnR(b.bpm_fim)+'</td><td class="n">'+(b.rpe??'—')+'</td></tr>').join('')
+ +bl.map((b,i)=>'<tr><td>'+(i+1)+'</td><td class="n">'+pnR(b.w)+'</td><td>'+(b.grupo?String(b.grupo).toUpperCase():'—')+'</td><td class="n">'+pnF(b.smo2_ini)+' → '+pnF(b.smo2_fim)+'</td><td class="n" style="color:'+(b.declive==null?'':(b.padrao==='desce até ao fim'?PN_COR.bp2:PN_COR.ok))+'">'+pnF(b.declive,2)+'</td><td class="n">'+pnR(b.bpm_fim)+'</td><td class="n">'+(b.rpe??'—')+'</td></tr>').join('')
  +'</tbody></table></details>';
 }
 const PN_COL_DEGRAU={smo2:1,heartrate:2,dfa_a1:4},PN_COL_VST={smo2:'smo2_fim',heartrate:'bpm_fim'};
@@ -726,8 +768,8 @@ function pnPosVst(){
    const g=pnEixo(el,{tit:'',x0:x0,x1:x1,y0:lo,y1:hi,yt:pnPassos(lo,hi,hi-lo),xt:pnPassos(x0,x1,Math.max(1,Math.round((x1-x0)/20)))});let h=g.h;
    if(ml.r){const a=Math.max(x0,ml.r[0]),b=Math.min(x1,ml.r[1]);if(b>a)h+='<rect x="'+g.X(a)+'" y="'+g.PT+'" width="'+(g.X(b)-g.X(a))+'" height="'+(g.H-g.PT-g.PB)+'" fill="#338ced" fill-opacity=".16"/>'}
    h+='<line x1="'+g.PL+'" x2="'+(g.W-g.PR)+'" y1="'+g.Y(0)+'" y2="'+g.Y(0)+'" stroke="#6e7681"/><line x1="'+g.PL+'" x2="'+(g.W-g.PR)+'" y1="'+g.Y(-est)+'" y2="'+g.Y(-est)+'" stroke="#ece6da" stroke-dasharray="5 4"/><text x="'+(g.PL+4)+'" y="'+(g.Y(-est)-4)+'" fill="#ece6da" font-size="11">−'+String(est).replace('.',',')+' %/min</text>';
-   if(bp.length)h+=pnLinhaV(g,bp[0],'BP1 '+pnR(bp[0]),'#d28e05')+pnLinhaV(g,bp[1],'BP2 '+pnR(bp[1]),'#eb6263');
-   B.forEach(b=>{const des=b.padrao==='desce até ao fim';h+='<circle data-tip="'+pnEsc(pnR(b.w)+' W · deriva '+pnF(b.declive,2)+' %/min · '+b.padrao)+'" cx="'+g.X(b.w)+'" cy="'+g.Y(b.declive)+'" r="7" fill="'+(des?'#eb6263':'#0aac23')+'" stroke="#1e2125" stroke-width="2"/>'});
+   if(bp.length)h+=pnLinhaV(g,bp[0],'BP1 '+pnR(bp[0]),PN_COR.bp1)+pnLinhaV(g,bp[1],'BP2 '+pnR(bp[1]),PN_COR.bp2);
+   B.forEach(b=>{const des=b.padrao==='desce até ao fim';h+='<circle data-tip="'+pnEsc(pnR(b.w)+' W · deriva '+pnF(b.declive,2)+' %/min · '+b.padrao)+'" cx="'+g.X(b.w)+'" cy="'+g.Y(b.declive)+'" r="7" fill="'+(des?PN_COR.bp2:PN_COR.ok)+'" stroke="#1e2125" stroke-width="2"/>'});
    el.innerHTML=h;pnLigarTip(el)}}
  // teste × VST à mesma potência
  const ex=document.getElementById('pnVs4'); if(!ex) return;
@@ -737,98 +779,160 @@ function pnPosVst(){
  const A=tv.concat(vv); if(!A.length){ex.innerHTML='<text x="20" y="30" fill="#a9a69e">sem '+PN_CAN[k][0]+' para comparar</text>';ex.setAttribute('height',50);return}
  const ws=A.map(p=>p.w).concat(bp),vs=A.map(p=>p.v);let y0=Math.min(...vs),y1=Math.max(...vs);const pd=(y1-y0)*.12||1;y0-=pd;y1+=pd;const dec=k==='dfa_a1'?2:0;
  const g=pnEixo(ex,{tit:PN_CAN[k][0]+(PN_CAN[k][1]?' ('+PN_CAN[k][1]+')':''),x0:Math.min(...ws)-10,x1:Math.max(...ws)+10,y0:y0,y1:y1,yt:pnPassos(y0,y1,4),yf:v=>pnF(v,dec),xt:[...new Set(ws.map(w=>Math.round(w/20)*20))].sort((a,b)=>a-b)});
- let h=g.h; if(bp.length)h+=pnLinhaV(g,bp[0],'BP1','#d28e05')+pnLinhaV(g,bp[1],'BP2','#eb6263');
+ let h=g.h; if(bp.length)h+=pnLinhaV(g,bp[0],'BP1',PN_COR.bp1)+pnLinhaV(g,bp[1],'BP2',PN_COR.bp2);
  const ts=tv.slice().sort((a,b)=>a.w-b.w);if(ts.length>1)h+='<polyline points="'+ts.map(p=>g.X(p.w)+','+g.Y(p.v)).join(' ')+'" fill="none" stroke="#ece6da" stroke-opacity=".5" stroke-width="1.5"/>';
  ts.forEach(p=>h+='<circle data-tip="'+pnEsc('Teste · '+pnR(p.w)+' W · '+pnF(p.v,PN_CAN[k][3])+' '+PN_CAN[k][1])+'" cx="'+g.X(p.w)+'" cy="'+g.Y(p.v)+'" r="5" fill="#ece6da" stroke="#1e2125" stroke-width="2"/>');
  vv.forEach(p=>h+='<rect data-tip="'+pnEsc('VST · '+pnR(p.w)+' W · '+pnF(p.v,PN_CAN[k][3])+' '+PN_CAN[k][1])+'" x="'+(g.X(p.w)-5)+'" y="'+(g.Y(p.v)-5)+'" width="10" height="10" transform="rotate(45 '+g.X(p.w)+' '+g.Y(p.v)+')" fill="'+PN_CAN[k][2]+'" stroke="#1e2125" stroke-width="2"/>');
  ex.innerHTML=h;pnLigarTip(ex);
 }
 function pnHistoricoVst(){if(!PN.pares.length) return '';
- return '<div class="pn" style="margin-top:16px"><h3>Verificações gravadas</h3><table><thead><tr><th>Modalidade</th><th>VST</th><th>Teste Moxy</th><th>Salvo</th><th>Gravado pelo método anterior (FC/RPE)</th></tr></thead><tbody>'
+ return '<div class="pn" style="margin-top:16px"><h3>Verificações gravadas</h3><table><thead><tr><th>Modalidade</th><th>VST</th><th>Teste Moxy</th><th>Gravado</th><th>Gravado pelo método anterior (FC/RPE)</th></tr></thead><tbody>'
  +PN.pares.map(p=>{const v=PN.vstLista.find(x=>x.id===p.vst_activity_id)||{};const s=(PN.sessoes||[]).find(x=>x.id===p.moxy_activity_id)||{};
   return '<tr><td>'+pnEsc(p.modalidade||pnModDe(v.type)||'—')+'</td><td>'+pnDd(v.date)+'</td><td>'+pnDd(s.data)+'</td><td>'+(p.analisado_em?pnDd(String(p.analisado_em).slice(0,10)):'<span class="mut">não</span>')+'</td><td class="mut">'+(p.bp1_status?'BP1 '+pnEsc(String(p.bp1_status).toLowerCase())+' · BP2 '+pnEsc(String(p.bp2_status||'—').toLowerCase()):'—')+'</td></tr>'}).join('')
- +'</tbody></table><p class="mut" style="margin-top:8px">Cada «Salvar» só cria uma versão nova quando o resultado muda; as versões anteriores ficam no histórico (moxy_vst_historico.db).</p></div>'}
+ +'</tbody></table><p class="mut" style="margin-top:8px">Cada «Gravar» só cria uma versão nova quando o resultado muda; as versões anteriores ficam no histórico (moxy_vst_historico.db).</p></div>'}
 
 // ── acções (botões explícitos) ───────────────────────────────────────────
-function pnMsg(t){PN.estado=t;const e=document.getElementById('pnEstado');if(e)e.textContent=t}
+function pnHora(){return new Date().toTimeString().slice(0,5)}
+const PN_AV_IC={trab:'<svg class="roda" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-opacity=".3" stroke-width="2"/><path d="M8 2a6 6 0 0 1 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
+ ok:PN_ICON.ok,erro:PN_ICON.no,aviso:PN_ICON.esp,
+ x:'<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>'};
+let PN_AV=null;
+// Aviso fixo no topo (em baixo no telemóvel). tipo: '' a trabalhar, ok, aviso, erro.
+// O de sucesso some ao fim de 6 s; os outros ficam até se fecharem.
+function pnMsg(t,tipo){
+ const e=document.getElementById('pnAviso');if(!e)return;clearTimeout(PN_AV);
+ if(!t){e.className='';e.innerHTML='';return}
+ const k=tipo||'trab';e.setAttribute('aria-live',k==='erro'?'assertive':'polite');e.className='on '+k;
+ e.innerHTML=PN_AV_IC[k]+'<span class="tx">'+pnEsc(t)+'</span>'+(k==='ok'||k==='trab'?'':'<button class="x" aria-label="fechar aviso">'+PN_AV_IC.x+'</button>');
+ const x=e.querySelector('.x');if(x)x.onclick=()=>pnMsg('');
+ if(k==='ok')PN_AV=setTimeout(()=>pnMsg(''),6000);
+}
+// Pergunta no lugar do aviso, em vez do confirm() do browser.
+// Resolve com false, ou com o valor do <select> da pergunta (ou true).
+function pnConfirmar(html,sim,perigo){return new Promise(function(res){
+ const e=document.getElementById('pnAviso');clearTimeout(PN_AV);e.className='on pergunta';e.setAttribute('aria-live','polite');
+ e.innerHTML='<span class="tx">'+html+'</span><span class="bt"><button class="pnbtn" data-r="0">Cancelar</button><button class="pnbtn '+(perigo?'perigo':'pri')+'" data-r="1">'+pnEsc(sim)+'</button></span>';
+ const esc=ev=>{if(ev.key==='Escape')fim(false)};
+ function fim(v){document.removeEventListener('keydown',esc);const sel=e.querySelector('select');const r=v?(sel?sel.value:true):false;pnMsg('');res(r)}
+ document.addEventListener('keydown',esc);
+ e.querySelectorAll('[data-r]').forEach(b=>b.onclick=()=>fim(b.dataset.r==='1'));
+ (e.querySelector('select')||e.querySelector(perigo?'[data-r="0"]':'[data-r="1"]')).focus();
+})}
+// Uma acção de cada vez por botão: o botão fica «A gravar…» e desligado e,
+// no fim, mostra «Gravado hh:mm» (ou «Falhou») durante 5 s.
+// fn devolve {txt, tipo, rot}, ou nada quando foi cancelada.
+function pnAcao(k,ocup,fn){
+ if(PN.ocup[k]) return Promise.resolve();
+ PN.ocup[k]=ocup;delete PN.feito[k];pnBotoes();pnMsg(ocup+'…');
+ return Promise.resolve().then(fn).then(function(r){delete PN.ocup[k];
+   if(!r){pnMsg('');return}
+   PN.feito[k]={ok:r.tipo!=='erro',h:pnHora(),rot:r.rot};pnMsg(r.txt,r.tipo||'ok');
+  },function(e){delete PN.ocup[k];PN.feito[k]={ok:false};pnMsg('Não foi possível: '+e.message,'erro')})
+  .then(function(){pnBotoes();setTimeout(()=>{delete PN.feito[k];pnBotoes()},5000)});
+}
+function pnBotoes(){document.querySelectorAll('[data-acao]').forEach(function(b){const k=b.dataset.acao;
+ if(b.dataset.rot==null){b.dataset.rot=b.textContent;if(b.dataset.dis==null)b.dataset.dis=b.disabled?'1':'0'}
+ const o=PN.ocup[k],f=PN.feito[k];
+ b.classList.toggle('ocup',!!o);b.classList.toggle('feito',!o&&!!(f&&f.ok));b.classList.toggle('falhou',!o&&!!(f&&!f.ok));
+ if(o){b.disabled=true;b.setAttribute('aria-busy','true');b.innerHTML=PN_AV_IC.trab+' '+pnEsc(o)+'…';return}
+ b.removeAttribute('aria-busy');b.disabled=b.dataset.dis==='1';
+ if(f)b.innerHTML=(f.ok?PN_ICON.ok+' '+pnEsc(f.rot||'Gravado')+' '+f.h:PN_ICON.no+' Falhou, tentar de novo');else b.textContent=b.dataset.rot;
+})}
+// o veredicto antigo fica no ecrã até chegar o novo
+function pnRefrescarVst(vid){return pnJson('/api/moxy/painel/vst/'+encodeURIComponent(vid)).then(d=>{PN.vst[vid]=d}).catch(()=>{})}
 function pnInvalidarVst(vid){delete PN.vst[vid]}
-function pnPostPar(vid,mid,forcar){return fetch('/api/moxy/vst/conjunto',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({vst_activity_id:vid,moxy_activity_id:mid,forcar_vinculo:!!forcar})}).then(r=>r.json())}
+function pnPostPar(vid,mid,forcar){return pnPost('/api/moxy/vst/conjunto',{vst_activity_id:vid,moxy_activity_id:mid,forcar_vinculo:!!forcar})}
 function pnEmparelhar(vid,mid){
- if(!vid||!mid) return; pnMsg('a emparelhar…');
- pnPostPar(vid,mid,false).then(function(d){
-  if(d.status==='vinculo_existente'){
-   const s=(PN.sessoes||[]).find(x=>x.id===d.moxy_activity_id_atual)||{};
-   if(!confirm('Esta VST já está ligada ao teste de '+pnDd(s.data)+'. Trocar para o teste escolhido? O resultado salvo do par antigo deixa de aparecer (as versões antigas ficam no histórico).')){pnMsg('par mantido');return null}
-   return pnPostPar(vid,mid,true);
-  }
-  return d;
- }).then(function(d){if(!d)return;
-  if(d.status!=='ok'&&d.status!=='gravado_sem_upload'){pnMsg('erro: '+(d.mensagem||d.status));return}
-  pnInvalidarVst(vid); pnMsg(d.vinculo==='trocado'?'par trocado — falta salvar a verificação':'emparelhado — confere os gráficos e carrega em «Salvar verificação»');
-  return pnCarregarPares().then(()=>{PN.mod=pnModDe((PN.vstLista.find(v=>v.id===vid)||{}).type)||PN.mod;pnRender()});
- }).catch(e=>pnMsg('erro de rede: '+e.message));
+ if(!vid||!mid) return;
+ return pnAcao('par:'+vid,'A emparelhar',()=>pnPostPar(vid,mid,false).then(function(d){
+  if(d.status!=='vinculo_existente') return d;
+  const s=(PN.sessoes||[]).find(x=>x.id===d.moxy_activity_id_atual)||{};
+  return pnConfirmar('Esta VST já está ligada ao teste de '+pnDd(s.data)+'. Trocar para o teste escolhido? O resultado gravado do par antigo deixa de aparecer; as versões antigas ficam no histórico.','Trocar o par')
+   .then(ok=>ok?pnPostPar(vid,mid,true):null);
+ }).then(function(d){
+  if(!d) return {txt:'O par ficou como estava.',tipo:'ok',rot:'Mantido'};
+  if(d.status!=='ok'&&d.status!=='gravado_sem_upload') return {txt:'Não foi emparelhado: '+(d.mensagem||d.status),tipo:'erro'};
+  pnInvalidarVst(vid);
+  return pnCarregarPares().then(()=>{PN.mod=pnModDe((PN.vstLista.find(v=>v.id===vid)||{}).type)||PN.mod;pnRender()})
+   .then(()=>({txt:(d.vinculo==='trocado'?'Par trocado.':'Emparelhado.')+' Confere os gráficos e carrega em «Gravar verificação».',tipo:'ok',rot:'Emparelhado'}));
+ }));
 }
 function pnTrocarPar(vid,m){
  const v=PN.vstLista.find(x=>x.id===vid)||{};const par=pnParDaVst(vid)||{};
  const op=pnSessoesMod(m).filter(s=>s.id!==par.moxy_activity_id&&(s.data||'')<=(v.date||'9999'));
- if(!op.length){alert('Não há outro teste '+m+' anterior a esta VST.');return}
- const lista=op.slice(0,8).map((s,i)=>(i+1)+') '+pnDd(s.data)).join('\n');
- const r=prompt('Ligar a VST de '+pnDd(v.date)+' a que teste?\n'+lista,'1'); if(!r) return;
- const s=op[parseInt(r,10)-1]; if(!s){pnMsg('escolha inválida');return}
- if(!confirm('Trocar o par: VST '+pnDd(v.date)+' ↔ teste '+pnDd(s.data)+'? O resultado salvo do par antigo deixa de aparecer.')) return;
- pnMsg('a trocar o par…');
- pnPostPar(vid,s.id,true).then(function(d){
-  if(d.status!=='ok'&&d.status!=='gravado_sem_upload'){pnMsg('erro: '+(d.mensagem||d.status));return}
-  pnInvalidarVst(vid); pnMsg('par trocado — falta salvar a verificação'); return pnCarregarPares().then(pnRender);
- }).catch(e=>pnMsg('erro de rede: '+e.message));
+ if(!op.length){pnMsg('Não há outro teste '+m+' anterior a esta VST.','aviso');return}
+ pnConfirmar('<label>Ligar a VST de '+pnDd(v.date)+' ao teste <select>'+op.slice(0,8).map(s=>'<option value="'+pnEsc(s.id)+'">'+pnDd(s.data)+'</option>').join('')+'</select></label>. O resultado gravado do par antigo deixa de aparecer.','Trocar o par').then(function(sid){
+  if(!sid) return;
+  pnAcao('troca:'+vid,'A trocar',()=>pnPostPar(vid,sid,true).then(function(d){
+   if(d.status!=='ok'&&d.status!=='gravado_sem_upload') return {txt:'O par não foi trocado: '+(d.mensagem||d.status),tipo:'erro'};
+   pnInvalidarVst(vid);
+   return pnCarregarPares().then(pnRender).then(()=>({txt:'Par trocado. Falta gravar a verificação.',tipo:'ok',rot:'Trocado'}));
+  }));
+ });
 }
 function pnSalvarVst(vid){
- pnMsg('a calcular e salvar a verificação (pode demorar até 2 min)…');
- const ctl=new AbortController(); const to=setTimeout(()=>ctl.abort(),150000);
- fetch('/api/moxy/vst/comparar/'+encodeURIComponent(vid)+'?persistir=1',{signal:ctl.signal}).then(r=>r.json()).then(function(d){
-  clearTimeout(to);
-  if(d.status!=='ok'||d.persistido!==true){pnMsg('não foi salvo: '+(d.erro_persistencia||d.mensagem||'erro'));return}
-  pnInvalidarVst(vid);
-  pnMsg(d.legado_gravado===false?'⚠ salvo no histórico, mas a lista de verificações não foi actualizada: '+(d.erro_legado||'sem detalhe'):'✓ verificação salva');
-  return pnCarregarPares().then(pnRender);
- }).catch(e=>{clearTimeout(to);pnMsg('erro: '+e.message)});
+ return pnAcao('vst:'+vid,'A calcular e gravar',function(){
+  const ctl=new AbortController(); const to=setTimeout(()=>ctl.abort(),150000);
+  pnMsg('A calcular e gravar a verificação. Pode demorar até 2 min…');
+  return pnJson('/api/moxy/vst/comparar/'+encodeURIComponent(vid)+'?persistir=1',{signal:ctl.signal}).then(function(d){
+   clearTimeout(to);
+   if(d.status!=='ok'||d.persistido!==true) return {txt:'A verificação não foi gravada: '+(d.erro_persistencia||d.mensagem||'erro'),tipo:'erro'};
+   PN.vstAgora[vid]=pnHora();
+   const parcial=d.legado_gravado===false;
+   return pnCarregarPares().then(()=>pnRefrescarVst(vid)).then(pnRender).then(()=>(parcial
+    ?{txt:'Gravada no histórico, mas a lista de verificações não foi actualizada: '+(d.erro_legado||'sem detalhe'),tipo:'aviso'}
+    :{txt:'Verificação gravada às '+PN.vstAgora[vid]+'.',tipo:'ok'}));
+  },function(e){clearTimeout(to);throw e.name==='AbortError'?new Error('passaram 2 min sem resposta do servidor'):e});
+ });
 }
 function pnApagarVst(vid){
  const v=PN.vstLista.find(x=>x.id===vid)||{};
- if(!confirm('Apagar o par e as verificações salvas da VST de '+pnDd(v.date)+'?\nO RPE que marcaste nos blocos fica. Depois podes emparelhar e salvar de novo.')) return;
- pnMsg('a apagar…');
- fetch('/api/moxy/apagar_vst/'+encodeURIComponent(vid),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({confirmar:true})}).then(r=>r.json()).then(function(d){
-  if(d.status==='erro'){pnMsg('erro: '+d.mensagem);return}
-  const a=d.apagados||{}; pnInvalidarVst(vid);
-  pnMsg('apagado: '+(a.vst_conjuntos_legado||0)+' par, '+(a.vst_results||0)+' versões de resultado'+(d.status!=='ok'?' (Drive: '+(d.upload_detalhe||'sem upload')+')':''));
-  return pnCarregarPares().then(pnRender);
- }).catch(e=>pnMsg('erro de rede: '+e.message));
+ pnConfirmar('Apagar o par e as verificações gravadas da VST de '+pnDd(v.date)+'? O RPE que marcaste nos blocos fica. Depois podes emparelhar e gravar de novo.','Apagar',true).then(function(ok){
+  if(!ok) return;
+  pnAcao('apagar:'+vid,'A apagar',()=>pnPost('/api/moxy/apagar_vst/'+encodeURIComponent(vid),{confirmar:true}).then(function(d){
+   if(d.status==='erro') return {txt:'Não foi apagado: '+d.mensagem,tipo:'erro'};
+   const a=d.apagados||{}; pnInvalidarVst(vid); delete PN.vstAgora[vid];
+   return pnCarregarPares().then(pnRender).then(()=>({txt:'Apagado: '+(a.vst_conjuntos_legado||0)+' par e '+(a.vst_results||0)+' versões de resultado'+(d.status!=='ok'?' (Drive: '+(d.upload_detalhe||'sem upload')+')':'')+'.',tipo:d.status!=='ok'?'aviso':'ok',rot:'Apagado'}));
+  }));
+ });
 }
 function pnApagarAnalise(id){
  const s=(PN.sessoes||[]).find(x=>x.id===id)||{};
- if(!confirm('Apagar a análise gravada do teste de '+pnDd(s.data)+' (versão '+pnVersao()+')?\nO corte e o RPE ficam. Podes recalcular e gravar de novo.')) return;
- pnMsg('a apagar…');
- fetch('/api/moxy/apagar_analise/'+encodeURIComponent(id),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({confirmar:true})}).then(r=>r.json()).then(function(d){
-  if(d.status==='erro'){pnMsg('erro: '+d.mensagem);return}
-  const a=d.apagados||{}; delete PN.testes[id];
-  pnMsg('apagado: '+((a.moxy_limiares||0)+(a.moxy_analyses||0)+(a.moxy_analises||0))+' registo(s) do teste de '+pnDd(s.data));
-  return pnCarregarTeste(id).then(pnRender);
- }).catch(e=>pnMsg('erro de rede: '+e.message));
+ pnConfirmar('Apagar a análise gravada do teste de '+pnDd(s.data)+' (versão '+pnEsc(pnVersao())+')? O corte e o RPE ficam. Podes recalcular e gravar de novo.','Apagar',true).then(function(ok){
+  if(!ok) return;
+  pnAcao('apagarA:'+id,'A apagar',()=>pnPost('/api/moxy/apagar_analise/'+encodeURIComponent(id),{confirmar:true}).then(function(d){
+   if(d.status==='erro') return {txt:'Não foi apagado: '+d.mensagem,tipo:'erro'};
+   const a=d.apagados||{}; delete PN.testes[id];
+   return pnCarregarTeste(id).then(pnRender).then(()=>({txt:'Apagado: '+((a.moxy_limiares||0)+(a.moxy_analyses||0)+(a.moxy_analises||0))+' registo(s) do teste de '+pnDd(s.data)+'.',tipo:'ok',rot:'Apagado'}));
+  }));
+ });
 }
-function pnRecalcular(){PN.testes={};PN.vst={};pnMsg('a recalcular…');pnCarregarPares().then(()=>Promise.all(pnMods().map(m=>pnCarregarTeste(pnUltimo(m))))).then(()=>{pnMsg('recalculado (nada foi gravado)');pnRender()})}
+function pnRecalcular(){
+ return pnAcao('recalc','A recalcular',function(){PN.testes={};
+  return pnCarregarPares().then(()=>Promise.all(pnMods().map(m=>pnCarregarTeste(pnUltimo(m)))))
+   .then(()=>Promise.all(Object.keys(PN.vst).map(pnRefrescarVst))).then(pnRender)
+   .then(()=>({txt:'Recalculado com os dados de agora. Nada foi gravado.',tipo:'ok',rot:'Recalculado'}));
+ });
+}
 function pnGravarTodas(){
- if(!confirm('Gravar a análise de todos os testes Moxy na versão '+pnVersao()+'? Gravar de novo a mesma versão substitui, não duplica.')) return;
- pnMsg('a gravar todas…');
- fetch('/api/moxy/gravar_todas',{method:'POST'}).then(r=>r.json()).then(function(d){
-  if(d.status!=='ok'){pnMsg('erro: '+(d.mensagem||d.status));return}
-  pnMsg('✓ '+d.n_gravadas+' gravada(s)'+(d.n_saltadas?' · '+d.n_saltadas+' já estavam na versão actual':'')+(d.n_erros?' · '+d.n_erros+' com erro':''));
-  PN.testes={}; return Promise.all(pnMods().map(m=>pnCarregarTeste(pnUltimo(m)))).then(pnRender);
- }).catch(e=>pnMsg('erro: '+e.message));
+ const ver=pnVersao();
+ pnConfirmar('Gravar a análise dos testes Moxy na versão '+pnEsc(ver)+'? Gravar de novo a mesma versão substitui, não duplica.','Gravar todas').then(function(ok){
+  if(!ok) return;
+  pnAcao('todas','A gravar',()=>pnJson('/api/moxy/gravar_todas',{method:'POST'}).then(function(d){
+   if(d.status!=='ok') return {txt:'Não foi gravado: '+(d.mensagem||d.status),tipo:'erro'};
+   PN.testes={};
+   const n=d.n_gravadas||0,sal=d.n_saltadas||0,err=d.n_erros||0;
+   const txt=n===0&&!err?'Nada a gravar: os '+sal+' testes já estavam na versão '+ver+'.'
+    :n+' análise(s) gravada(s) na versão '+ver+(sal?'; '+sal+' já estavam em dia':'')+(err?'; '+err+' com erro':'')+'.';
+   return Promise.all(pnMods().map(m=>pnCarregarTeste(pnUltimo(m)))).then(pnRender)
+    .then(()=>({txt:txt,tipo:err?'aviso':'ok',rot:n===0&&!err?'Em dia':'Gravado'}));
+  }));
+ });
 }
 
 // ── Perfil e limitador ───────────────────────────────────────────────────
 const PN_LIMS={
- entrega:{en:'Delivery',pt:'Entrega de O₂',quem:'coração e circulação',o:'o coração e a circulação não levam O₂ suficiente ao músculo; o músculo ainda conseguia usar mais',cor:'#338ced'},
+ entrega:{en:'Delivery',pt:'Entrega de O₂',quem:'coração e circulação',o:'o coração e a circulação não levam O₂ suficiente ao músculo; o músculo ainda conseguia usar mais',cor:PN_COR.smo2},
  utilizacao:{en:'Utilization',pt:'Utilização de O₂',quem:'músculo',o:'o O₂ chega, mas o músculo não o extrai nem o usa todo',cor:'#00a888'},
  respiratorio:{en:'Respiratory',pt:'Ventilação',quem:'pulmões',o:'a ventilação não chega: acumula-se CO₂ ou o O₂ não é trocado no pulmão',cor:'#9887ef'}};
 // sistema (rede causal) ou leitura do 5-1-5 → limitador. Espelha
@@ -856,7 +960,7 @@ function pnWrBar(wr){const m=wr.match(/(\d+)\s*(s|min)[^:]*:\s*(\d+)\s*(s|min)/)
  return h+'</div><div class="leg" style="margin-top:3px"><span><i style="background:#eb6263;height:8px"></i>trabalho</span><span><i style="background:#2b2f35;height:8px"></i>descanso</span></div>'}
 function pnLimDe(x){return PN_SIS2LIM[String(x||'').toLowerCase()]||null}
 const PN_RESP={'Clear increase':'sobe claramente','Slight increase':'sobe ligeiramente','Steady':'estável','Slight decrease':'desce ligeiramente','Clear decrease':'desce claramente','No Delay':'sem atraso','>3 seconds':'atraso > 3 s'};
-function pnSeta(r){const s=String(r||''),c=/increase/i.test(s)?'#e76624':(/decrease/i.test(s)?'#338ced':'#a9a69e');
+function pnSeta(r){const s=String(r||''),c=/increase/i.test(s)?PN_COR.fc:(/decrease/i.test(s)?PN_COR.smo2:PN_COR.tx2);
  const p=/increase/i.test(s)?'M6 12V3M2.5 6.5L6 3l3.5 3.5':(/decrease/i.test(s)?'M6 1v9M2.5 6.5L6 10l3.5-3.5':(/Steady|No Delay/i.test(s)?'M1 6h9M7 2.5L10.5 6 7 9.5':''));
  if(!p) return '<svg width="22" height="12" aria-hidden="true"></svg>';
  const dois=/Clear/.test(s);return '<svg width="22" height="12" viewBox="0 0 22 12" aria-hidden="true" style="vertical-align:-1px"><path d="'+p+'" fill="none" stroke="'+c+'" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>'+(dois?'<path d="'+p+'" transform="translate(8 0)" fill="none" stroke="'+c+'" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>':'')+'</svg>'}
@@ -887,7 +991,7 @@ function pnVPer(){
  h+='<div class="g3" style="margin-bottom:16px">'+['entrega','utilizacao','respiratorio'].map(k=>{const X=PN_LIMS[k],on=k===lim;
   return '<section class="pn" style="'+(on?'border-color:'+X.cor+';background:color-mix(in srgb,'+X.cor+' 9%,#1e2125)':'opacity:.62')+'"><header><b>'+X.en+'</b><span>'+(on?'<span style="color:'+X.cor+';font-weight:700">'+(conc?'limitador deste teste':'provável, a confirmar')+'</span>':'')+'</span></header><p style="margin:0 0 6px;color:#e8e6e1"><b>'+X.pt+'</b> · '+X.quem+'</p><p class="mut" style="margin:0">'+X.o+'.</p></section>'}).join('')+'</div>';
  // os métodos votam
- const voto=(met,lido,nota)=>{const k=pnLimDe(lido);return '<div class="voto"><div><b>'+met+'</b><br><span class="mut">'+nota+'</span></div><div class="res" style="color:'+(k?PN_LIMS[k].cor:'#a9a69e')+'">'+(k?PN_LIMS[k].en:'sem voto'+(lido?' ('+pnEsc(lido)+')':''))+'</div></div>'};
+ const voto=(met,lido,nota)=>{const k=pnLimDe(lido);return '<div class="voto"><div><b>'+met+'</b><br><span class="mut">'+nota+'</span></div><div class="res" style="color:'+(k?PN_LIMS[k].cor:PN_COR.tx2)+'">'+(k?PN_LIMS[k].en:'sem voto'+(lido?' ('+pnEsc(lido)+')':''))+'</div></div>'};
  const ctrl=t.ctrl||{},us=c5.us||{},pc=c5.pc||{};
  const vt=sn.votos||{};
  h+='<div class="g2"><div class="pn"><h3>Os métodos votam</h3>'
@@ -911,8 +1015,8 @@ function pnVPer(){
  else h+='<div class="vazio" style="margin-top:16px">Nenhum método aponta um sistema: sem treino específico. Trabalho de base (D1 e D2) e fundações.</div>';
  // 5-1-5
  if(us.detalhe||pc.detalhe) h+='<div class="pn" style="margin-top:18px"><h3>5-1-5: o que o SmO2, o THb e a FC fazem ao longo do teste</h3><p class="mut">Tendências de repouso, de trabalho e entre blocos, dentro do intervalo analisado.'+(fora?' As perguntas do THb (6A, 7A, 8A, 9) ficam fora: o THb é inválido neste teste.':'')+'</p>'
-  +'<div class="g2 igual"><div><h3 style="font-size:15px">Eixo U/S → <span style="color:'+((PN_LIMS[pnLimDe(us.limitador)]||{}).cor||'#a9a69e')+'">'+pnEsc(us.limitador||'—')+'</span></h3>'+pnTab515(us)+'</div>'
-  +'<div><h3 style="font-size:15px">Eixo P/C → <span style="color:'+((PN_LIMS[pnLimDe(pc.limitador)]||{}).cor||'#a9a69e')+'">'+pnEsc(pc.limitador||'—')+'</span> <span class="mut">('+pnF(pc.score,2)+'; cardíaco ≤ −0,15, pulmonar ≥ 0,35)</span></h3>'+pnTab515(pc)+'</div></div></div>';
+  +'<div class="g2 igual"><div><h3 style="font-size:15px">Eixo U/S → <span style="color:'+((PN_LIMS[pnLimDe(us.limitador)]||{}).cor||PN_COR.tx2)+'">'+pnEsc(us.limitador||'—')+'</span></h3>'+pnTab515(us)+'</div>'
+  +'<div><h3 style="font-size:15px">Eixo P/C → <span style="color:'+((PN_LIMS[pnLimDe(pc.limitador)]||{}).cor||PN_COR.tx2)+'">'+pnEsc(pc.limitador||'—')+'</span> <span class="mut">('+pnF(pc.score,2)+'; cardíaco ≤ −0,15, pulmonar ≥ 0,35)</span></h3>'+pnTab515(pc)+'</div></div></div>';
  // rede causal
  h+='<div class="g2" style="margin-top:18px"><div class="pn"><h3>Rede causal: quanto cada sistema controla os outros</h3>'+Object.entries(ctrl).sort((a,b)=>b[1]-a[1]).map(([k,v])=>'<div class="barra"><span>'+pnEsc(k)+'</span><div><i style="width:'+Math.max(0,Math.min(100,v))+'%;background:'+((PN_LIMS[PN_SIS2LIM[k]]||{}).cor||'#6e7681')+'"></i></div><span class="n">'+pnR(v)+'%</span></div>').join('')
   +'<p class="mut" style="margin-top:8px">'+pnEsc((t.rede||[])[1]||'')+'</p><p class="mut">Um teste mostra o que está <i>limitado</i>; só a repetição em vários testes diz o que é <i>limitante</i>.</p></div>'
@@ -934,11 +1038,15 @@ function pnVDfa(){
  const faltam=ids.filter(id=>!pnTeste(id)).length;
  let h='<div class="pn"><h3>DFA-α1: HRVT1 (α1 individual e 0,75) contra o BP1 gravado</h3><table><thead><tr><th>Teste</th><th>Modalidade</th><th class="n">BP1 (W · bpm)</th><th class="n">HRVT1c (W · bpm)</th><th class="n">HRVT1 0,75 (W · bpm)</th><th class="n">Δ HRVT1c − BP1</th></tr></thead><tbody>';
  ts.forEach(t=>{const h1=t.hrvt1||[],h2=t.hrvt1s||[];const d=(h1[0]!=null)?h1[0]-t.bp1[0]:null;
-  h+='<tr><td>'+pnDd(t.data)+'</td><td>'+pnEsc(t.mod)+'</td><td class="n">'+pnR(t.bp1[0])+' · '+pnR(t.bp1[1])+'</td><td class="n">'+pnR(h1[0])+' · '+pnR(h1[1])+'</td><td class="n">'+pnR(h2[0])+' · '+pnR(h2[1])+'</td><td class="n" style="color:'+(d==null?'':(Math.abs(d)<=15?'#0aac23':'#d28e05'))+'">'+(d==null?'—':(d>=0?'+':'')+pnR(d)+' W')+'</td></tr>'});
+  h+='<tr><td>'+pnDd(t.data)+'</td><td>'+pnEsc(t.mod)+'</td><td class="n">'+pnR(t.bp1[0])+' · '+pnR(t.bp1[1])+'</td><td class="n">'+pnR(h1[0])+' · '+pnR(h1[1])+'</td><td class="n">'+pnR(h2[0])+' · '+pnR(h2[1])+'</td><td class="n" style="color:'+(d==null?'':(Math.abs(d)<=15?PN_COR.ok:PN_COR.bp1))+'">'+(d==null?'—':(d>=0?'+':'')+pnR(d)+' W')+'</td></tr>'});
  return h+'</tbody></table><p class="mut" style="margin-top:8px">«—»: o α1 não atingiu o alvo nessa sessão ou a FC não foi gravada. A verde: a menos de 15 W do BP1.'+(faltam?' A calcular '+faltam+' testes…':'')+'</p></div>';
 }
 
 // ── arranque ─────────────────────────────────────────────────────────────
+document.getElementById('pnTabs').addEventListener('keydown',function(ev){
+ const ts=[...this.querySelectorAll('.t')],i=ts.indexOf(document.activeElement);if(i<0)return;
+ const j={ArrowRight:i+1,ArrowLeft:i-1,Home:0,End:ts.length-1}[ev.key];if(j==null)return;ev.preventDefault();
+ const b=ts[(j+ts.length)%ts.length];b.focus();pnMostrar(b.dataset.t)});
 let PN_RS=null;window.addEventListener('resize',()=>{clearTimeout(PN_RS);PN_RS=setTimeout(pnAgendar,150)});
 pnMostrar('limiares');
 """

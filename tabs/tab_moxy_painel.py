@@ -334,6 +334,7 @@ function pnRender(){
  if(PN.tab==='sessao') pnPosSes();
  if(PN.tab==='verificacao') pnPosVst();
  if(PN.tab==='perfil') pnGrafLimitador();
+ if(PN.tab==='dfa') pnPosDfa();
  pnBotoes();
  if(foco){const f=document.querySelector(foco);if(f)f.focus({preventScroll:true})}
 }
@@ -1073,7 +1074,88 @@ function pnGrafLimitador(){const svg=document.getElementById('pnGp');if(!svg)ret
  svg.innerHTML=h;pnLigarTip(svg)}
 
 // ── DFA-α1 ───────────────────────────────────────────────────────────────
+// ── DFA-α1 individual ────────────────────────────────────────────────────
+// O α1 do atleta no BP1 e no BP2, tirado dos treinos (/api/moxy/dfa/individual).
+const PN_DFA_FONTE={aquecimento:'Aquecimento',series:'Séries (sessões c/ aquecimento)',outros:'Outros treinos'};
+const PN_DFA_CONF={alta:['alta','#0aac23'],media:['média','#d28e05'],baixa:['baixa','#eb6263']};
+const PN_DFA_VER={ganha:['ganha','#0aac23'],empata:['empata','#d28e05'],perde:['perde','#eb6263']};
+function pnF2(v){return v==null?'—':Number(v).toFixed(2).replace('.',',')}
+function pnPc(v){return v==null?'—':Math.round(v*100)+'%'}
+function pnTagCor(x){return x?'<span class="tag" style="border:1px solid '+x[1]+';color:'+x[1]+'">'+x[0]+'</span>':'<span class="tag" style="color:var(--tx3)">sem dados</span>'}
+function pnDfaCarregar(){
+ if(PN.dfaInd||PN.dfaPed) return;
+ PN.dfaPed=pnJson('/api/moxy/dfa/individual').then(d=>{PN.dfaInd=d},e=>{PN.dfaInd={status:'erro',mensagem:e.message}}).then(()=>{PN.dfaPed=null;pnAgendar()});
+}
+function pnDfaLer(){
+ pnConfirmar('Ler o α1 dos treinos de Bike, Row e Ski que ainda não foram lidos? Lê 15 de cada vez e grava na tabela do DFA-α1. Ler de novo substitui, não duplica; os testes e as análises gravadas não mudam.','Ler treinos').then(function(ok){
+  if(!ok) return;
+  let lidas=0,com=0,err=0;
+  pnAcao('dfaler','A ler',function(){
+   function lote(){return pnPost('/api/moxy/dfa/ler_treinos',{confirmar:true,lote:15}).then(function(d){
+    if(d.status==='erro') throw new Error(d.mensagem||'erro');
+    lidas+=d.lidas||0;com+=d.com_alfa1||0;err+=(d.erros||[]).length;
+    pnMsg('A ler… '+lidas+' treinos lidos ('+com+' com α1), faltam '+d.faltam+'.');
+    return d.faltam>0&&d.lidas>0?lote():d;
+   })}
+   return lote().then(function(d){PN.dfaInd=null;pnDfaCarregar();
+    return {txt:(lidas?lidas+' treinos lidos, '+com+' com α1 válido':'Nada a ler: os treinos já estavam lidos')+(err?'; '+err+' não se conseguiram ler (tenta outra vez mais tarde)':'')+(d.status!=='ok'?' (gravado só neste servidor: '+(d.upload_detalhe||'o Drive falhou')+')':'')+'.',tipo:d.status==='ok'&&!err?'ok':'aviso',rot:lidas?'Lido':'Em dia'}});
+  });
+ });
+}
+function pnDfaCartao(m,r){
+ const L=r.limiares,lin=k=>{const x=L[k];return '<div style="margin-top:8px"><div class="w" style="font:700 26px/1 Barlow Condensed,system-ui,sans-serif">'+pnF2(x.usar)+' <small style="font:400 12.5px Barlow,system-ui;color:var(--tx3)">α1 no '+k+'</small> '+pnTagCor(PN_DFA_CONF[x.confianca])+'</div>'
+  +'<p class="mut" style="margin:3px 0 0">'+(x.corte==null?'blocos insuficientes nos treinos':'treinos: '+pnF2(x.corte)+' (acerto '+pnPc(x.acerto)+'; com '+pnF2(D_FIXO[k])+': '+pnPc(x.acerto_fixo)+')')+(x.confianca==='baixa'&&x.corte!=null?' · fica '+pnF2(D_FIXO[k]):'')+'</p></div>'};
+ const e=r.estados||{};
+ return '<section class="pn"><header><b>'+m+'</b><span>'+r.n_sessoes+' treinos · '+r.n_blocos+' blocos</span></header>'+lin('BP1')+lin('BP2')
+  +'<p class="mut" style="margin-top:10px">Lidos: '+((e.ok||0)+(e.sem_alfa1||0)+(e.sem_blocos||0)+(e.sem_dados||0))+' treinos, '+(e.ok||0)+' com α1'+(r.so_inicio?' · só os '+r.so_inicio+' primeiros blocos de cada sessão':'')+'</p></section>';
+}
+let D_FIXO={BP1:.75,BP2:.5};
 function pnVDfa(){
+ pnDfaCarregar();
+ const D=PN.dfaInd;
+ let h='<div class="pn"><div class="row" style="margin-bottom:6px"><h3 style="margin:0">O teu α1 no BP1 e no BP2</h3><button class="pnbtn" data-acao="dfaler" onclick="pnDfaLer()">Ler treinos novos</button></div>'
+  +'<p class="mut" style="margin:0">Cada bloco de trabalho dos treinos (3 min ou mais) dá um ponto: a potência e o α1 entre os 2 e os 4 min. A zona vem do teste Moxy gravado antes do treino. O valor individual é o α1 que melhor separa as zonas. Só conta quando ganha ao 0,75/0,50 também nos treinos de onde não saiu (validação entre fontes). O consenso do BP1/BP2 continua a usar 0,75/0,50.</p></div>';
+ if(!D) return h+'<p class="carrega">a calcular…</p>'+pnDfaHrvt();
+ if(D.status!=='ok') return h+'<div class="vazio">Não foi possível calcular: '+pnEsc(D.mensagem||D.status)+'</div>'+pnDfaHrvt();
+ D_FIXO=D.fixo||D_FIXO;
+ const M=D.modalidades||{},ms=Object.keys(M);
+ if(!ms.some(m=>M[m].n_blocos)) return h+'<div class="vazio">Ainda não há treinos lidos. Carrega em «Ler treinos novos»: lê os treinos de Bike, Row e Ski desde '+pnDd(D.desde)+'.</div>'+pnDfaHrvt();
+ h+='<div class="g3" style="margin-top:14px">'+ms.map(m=>pnDfaCartao(m,M[m])).join('')+'</div>';
+ const m=M[PN.mod]?PN.mod:ms[0],r=M[m],L=r.limiares,f=PN.dfaF||'todas';
+ h+='<div class="pn" style="margin-top:18px"><div class="row" style="margin-bottom:6px"><h3 style="margin:0">α1 de cada bloco contra a potência · '+pnEsc(m)+'</h3>'+pnChips()+'</div>'
+  +'<div class="chips" id="pnDfaF" role="group" aria-label="Fonte">'+[['todas','Todas as fontes']].concat(Object.entries(PN_DFA_FONTE)).map(([k,v])=>'<button data-f="'+k+'" class="'+(k===f?'on':'')+'" aria-pressed="'+(k===f)+'">'+v+'</button>').join('')+'</div>'
+  +'<svg class="graf" id="pnGdfa" role="img" aria-label="α1 por bloco contra a potência em % do BP2"></svg>'
+  +'<div class="leg"><span><i style="background:#0aac23;height:8px;width:8px;border-radius:4px"></i>abaixo do BP1</span><span><i style="background:'+PN_COR.bp1+';height:8px;width:8px;border-radius:4px"></i>entre BP1 e BP2</span><span><i style="background:'+PN_COR.bp2+';height:8px;width:8px;border-radius:4px"></i>no BP2 ou acima</span><span><i style="background:#ece6da;opacity:.6"></i>0,75 e 0,50 (tracejado)</span></div></div>';
+ const cel=(c,a,n)=>c==null?'<td class="mut">poucos blocos</td>':'<td class="n"><b>'+pnF2(c)+'</b> <span class="mut">acerto '+pnPc(a)+' · n '+n.join('/')+'</span></td>';
+ h+='<div class="g2" style="margin-top:18px"><div class="pn"><h3>Cortes · '+pnEsc(m)+'</h3><table><thead><tr><th>Limiar</th><th class="n">Zona pela potência</th><th class="n">Com 0,75 / 0,50</th><th class="n">Zona pela FC</th></tr></thead><tbody>'
+  +['BP1','BP2'].map(k=>{const x=L[k];return '<tr><td>'+k+'</td>'+cel(x.corte,x.acerto,x.n)+'<td class="n">'+pnPc(x.acerto_fixo)+'</td>'+cel(x.corte_fc,x.acerto_fc,x.n_fc)+'</tr>'}).join('')
+  +'</tbody></table><p class="mut" style="margin-top:8px">Acerto: média do acerto nas duas zonas. n: blocos abaixo / acima.</p></div>'
+  +'<div class="pn"><h3>Validação entre fontes · '+pnEsc(m)+'</h3><table><thead><tr><th>Limiar</th><th>Fonte testada</th><th class="n">Corte das outras</th><th class="n">Acerto</th><th class="n">Com 0,75 / 0,50</th><th></th></tr></thead><tbody>'
+  +['BP1','BP2'].map(k=>(L[k].cruzada||[]).map(c=>'<tr><td>'+k+'</td><td>'+PN_DFA_FONTE[c.fonte]+'</td><td class="n">'+pnF2(c.corte)+'</td><td class="n">'+pnPc(c.acerto)+'</td><td class="n">'+pnPc(c.acerto_fixo)+'</td><td>'+pnTagCor(PN_DFA_VER[c.veredicto])+'</td></tr>').join('')||'<tr><td>'+k+'</td><td colspan="5" class="mut">fontes com poucos blocos</td></tr>').join('')
+  +'</tbody></table><p class="mut" style="margin-top:8px">Confiança alta: ganha em todas as fontes e há 10+ blocos em cada zona; média: ganha em pelo menos uma e não perde em nenhuma; baixa: no resto (fica 0,75/0,50).</p></div></div>';
+ const fx=(lst,bp)=>'<table><thead><tr><th>Potência</th><th class="n">α1 (mediana)</th><th class="n">Blocos</th></tr></thead><tbody>'+(lst.length?lst.map(x=>'<tr><td>'+(x.de>=0?'+':'')+x.de+' a '+(x.ate>=0?'+':'')+x.ate+' W do '+bp+'</td><td class="n">'+pnF2(x.a1)+'</td><td class="n">'+x.n+'</td></tr>').join(''):'<tr><td colspan="3" class="mut">sem blocos</td></tr>')+'</tbody></table>';
+ h+='<div class="g2" style="margin-top:18px"><div class="pn"><h3>α1 por faixas de potência à volta do BP1</h3>'+fx(r.faixas_bp1,'BP1')+'</div><div class="pn"><h3>α1 por faixas de potência à volta do BP2</h3>'+fx(r.faixas_bp2,'BP2')+'</div></div>';
+ h+='<div class="pn" style="margin-top:18px"><h3>Nos testes Moxy · '+pnEsc(m)+'</h3><table><thead><tr><th>Teste</th><th class="n">BP1 gravado</th><th class="n">α1 individual</th><th class="n">α1 0,75</th><th class="n">BP2 gravado</th><th class="n">α1 individual</th><th class="n">α1 0,50</th></tr></thead><tbody>'
+  +(r.testes||[]).map(t=>{const ok=t.lido&&t.rho!=null&&t.rho<=-0.5,v=x=>ok?pnR(x):'—',nota=!t.lido?'não lido':(ok?'':'α1 não desce com a carga'+(t.rho!=null?' (ρ '+pnF2(t.rho)+')':''));
+   return '<tr><td>'+pnDd(t.data)+(nota?' <span class="mut">· '+nota+'</span>':'')+'</td><td class="n">'+pnR(t.bp1)+' W</td><td class="n">'+v(t.bp1_alfa)+'</td><td class="n">'+v(t.bp1_fixo)+'</td><td class="n">'+pnR(t.bp2)+' W</td><td class="n">'+v(t.bp2_alfa)+'</td><td class="n">'+v(t.bp2_fixo)+'</td></tr>'}).join('')
+  +'</tbody></table><p class="mut" style="margin-top:8px">Potência em que o α1 dos degraus (2–4 min) cruza cada valor. «—»: não cruza, ou o α1 não desce com a carga nesse teste (Spearman acima de −0,5). «não lido»: o teste é anterior a '+pnDd(D.desde)+' ou ainda não foi lido. Os testes não entram nos pontos dos treinos.</p></div>';
+ return h+pnDfaHrvt();
+}
+function pnPosDfa(){
+ const fb=document.getElementById('pnDfaF');if(fb)fb.querySelectorAll('[data-f]').forEach(b=>b.onclick=()=>{PN.dfaF=b.dataset.f;pnRender()});
+ const svg=document.getElementById('pnGdfa'),D=PN.dfaInd;if(!svg||!D||!D.modalidades)return;
+ const M=D.modalidades,m=M[PN.mod]?PN.mod:Object.keys(M)[0],r=M[m],f=PN.dfaF||'todas';
+ const P=(r.pontos||[]).filter(p=>f==='todas'||p[5]===f);
+ const g=pnEixo(svg,{tit:'α1 aos 2–4 min · potência em % do BP2 · '+P.length+' blocos',x0:20,x1:130,y0:0,y1:1.6,yt:[0,.4,.8,1.2,1.6],yf:pnF2,xt:[20,30,40,50,60,70,80,90,100,110,120,130]});
+ let h=g.h;const cl=v=>Math.min(Math.max(v,20),130),Z=[null,'#0aac23',PN_COR.bp1,PN_COR.bp2];
+ const hl=(v,c,tr,t)=>'<line x1="'+g.PL+'" x2="'+(g.W-g.PR)+'" y1="'+g.Y(v)+'" y2="'+g.Y(v)+'" stroke="'+c+'"'+(tr?' stroke-dasharray="5 4" stroke-opacity=".6"':' stroke-width="2"')+'/><text x="'+(tr?g.W-g.PR-4:g.PL+4)+'" y="'+(g.Y(v)+(tr?-4:12))+'" fill="'+c+'" font-size="11" text-anchor="'+(tr?'end':'start')+'">'+t+'</text>';
+ h+=hl(.75,'#ece6da',1,'0,75')+hl(.5,'#ece6da',1,'0,50');
+ ['BP1','BP2'].forEach(k=>{const x=r.limiares[k];if(x.corte!=null)h+=hl(x.usar,k==='BP1'?PN_COR.bp1:PN_COR.bp2,0,k+' '+pnF2(x.usar))});
+ h+=pnLinhaV(g,100,'BP2',PN_COR.bp2);
+ P.forEach(p=>h+='<circle data-tip="'+pnEsc(pnDd(p[3])+' · '+PN_DFA_FONTE[p[5]]+' · bloco '+p[7]+' · '+p[4]+' W ('+p[0]+'% do BP2) · α1 '+pnF2(p[1])+(p[6]!=null?' · RPE '+p[6]:''))+'" cx="'+g.X(cl(p[0]))+'" cy="'+g.Y(Math.min(p[1],1.6))+'" r="4" fill="'+Z[p[2]]+'" fill-opacity=".8" stroke="#1e2125"/>');
+ svg.innerHTML=h;pnLigarTip(svg);
+}
+function pnDfaHrvt(){
  const ids=(PN.sessoes||[]).map(s=>s.id); pnCarregarVarios(ids);
  const ts=(PN.sessoes||[]).map(s=>pnTeste(s.id)).filter(t=>t&&t.ok&&t.consenso);
  const faltam=ids.filter(id=>!pnTeste(id)).length;

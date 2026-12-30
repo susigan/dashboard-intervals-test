@@ -1285,6 +1285,10 @@ def fc_utilizavel(congelados, artefactos=None, limiar_pct=40):
     }
 
 
+# Canais do aparelho (ergómetro, potenciómetro), não do corpo.
+MECANICOS = frozenset({'watts', 'cadence', 'torque', 'velocity_smooth', 'speed', 'distance'})
+
+
 def canais_invalidos(res):
     """Que canais NÃO são de confiança nesta sessão, e o que isso invalida.
 
@@ -1298,6 +1302,11 @@ def canais_invalidos(res):
     maus, motivos = set(), {}
 
     for k, v in (cg.get('canais_congelados') or {}).items():
+        # Potência, cadência, torque e velocidade ficam parados nas pausas
+        # (0 W no remo e no ski entre blocos): é o atleta parado, não o
+        # sensor preso. Tirar a potência deixava a rede causal sem controlo.
+        if k.lower() in MECANICOS:
+            continue
         # abaixo de 20% da sessão o troço apaga-se e o resto ainda serve
         if (v.get('pct_da_serie') or 0) >= 20:
             maus.add(k.lower())

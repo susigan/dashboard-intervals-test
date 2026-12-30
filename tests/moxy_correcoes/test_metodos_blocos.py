@@ -93,6 +93,23 @@ class TestConfirmacao(unittest.TestCase):
         self.assertEqual(cf['mlss_smo2']['entre'], [215, 240])
         self.assertTrue(cf['confirmacao_bp2']['confirma'])
 
+    def test_fr_e_o_terceiro_sinal(self):
+        # fR estável nos 3 blocos leves, a subir 3 resp/min por min nos 2 de cima
+        cargas = [190, 205, 215, 240, 250]
+        t, c, b = _sessao(cargas, dur=420, fc=[145, 150, 155, 160, 165],
+                          smo2=[65] * 5)
+        fr, k = [], 0
+        for bl_ in b:
+            n = int(bl_['t1'] - bl_['t0'])
+            sobe = bl_['on'] and bl_['watts_medio'] >= 240
+            fr += [40 + (3 * i / 60 if sobe else 0) for i in range(n)]
+        c['respiration'] = fr
+        cf = mb.confirmacao_blocos(mb.valores_por_bloco(t, c, b, {}), bp2_de=232)
+        self.assertEqual([l['fr_estavel'] for l in cf['blocos']],
+                         [True, True, True, False, False])
+        self.assertEqual(cf['mlss_fr']['entre'], [215, 240])
+        self.assertIn('fR', cf['criterio'])
+
     def test_avaliar(self):
         self.assertEqual(mb.avaliar(190, (180, 203))['estado'], 'dentro')
         self.assertEqual(mb.avaliar(210, (180, 203))['diferenca'], 7)

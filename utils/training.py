@@ -53,7 +53,7 @@ except Exception:
     }
 
 # ── Mapeamento rede_causal.sistema → chave canónica ──────────────────────
-# Equivalente ao SISTEMA_PARA_CHAVE em tab_moxy.py — mantido aqui para
+# Equivalente ao PN_SIS2LIM em tabs/tab_moxy_painel.py — mantido aqui para
 # que training.py seja autónomo sem depender do módulo de frontend.
 _SISTEMA_PARA_CHAVE: dict[str, str] = {
     'cardiaco': 'entrega',

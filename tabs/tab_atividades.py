@@ -139,7 +139,7 @@ BODY = r"""
   <select id="typeFilter"><option value="">Todos os tipos</option></select>
   <select id="tagFilter"><option value="">Todas as tags</option></select>
   <label class="sel">De <input id="dtDe" type="date" style="min-width:auto"></label>
-  <label class="sel">Ate <input id="dtAte" type="date" style="min-width:auto"></label>
+  <label class="sel">Até <input id="dtAte" type="date" style="min-width:auto"></label>
   <a href="/api/atividades" target="_blank">JSON</a>
   <button id="btnCsv" type="button">Exportar CSV</button>
   <button id="btnPacote" type="button" title="Streams do banco local: reduzidos a ate 1500 pontos quando aplicavel, sem stream de tempo e sem unidades. Ver manifest.json no ZIP.">Exportar dados completos</button>
@@ -160,8 +160,9 @@ const COLS=[['date','Data',0],['name','Nome',0],['type','Tipo',0],['type_raw','T
  ['avg_hr','HR',1],['max_hr','HR max',1],['tags','Tags',0],['source','Fonte',0]];
 let data=[],CORES={},sortKey='date',sortAsc=false;
 
+function esc(v){return String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 function fmt(v,num){if(v===null||v===undefined||v==='')return '-';
- if(num&&typeof v==='number')return v.toLocaleString('pt-PT');return v;}
+ if(num&&typeof v==='number')return v.toLocaleString('pt-PT');return esc(v);}
 
 function filtrados(){
  const q=document.getElementById('search').value.toLowerCase();
@@ -183,12 +184,12 @@ function render(){
   x=String(x||'');y=String(y||'');return sortAsc?x.localeCompare(y):y.localeCompare(x);});
  document.getElementById('count').textContent=rows.length+' de '+data.length+' atividades';
  document.getElementById('body').innerHTML=rows.map(r=>
-  '<tr class="clickable" onclick="location.href=\'/activity/'+r.id+'\'">'+
+  '<tr class="clickable" onclick="location.href=\'/activity/'+encodeURIComponent(r.id)+'\'">'+
   COLS.map(function(c){
    let v;
    if(c[0]==='tags'){
     v=(r.tags&&r.tags.length)
-      ? r.tags.map(t=>'<span class="pill">'+t+'</span>').join('') : '-';
+      ? r.tags.map(t=>'<span class="pill">'+esc(t)+'</span>').join('') : '-';
    } else {
     v=fmt(r[c[0]],c[2]);
     if(c[0]==='type')v='<span style="color:'+(CORES[r.type]||'#8b949e')+'">'+v+'</span>';
@@ -210,16 +211,16 @@ async function load(){
  data=d.activities||[];CORES=d.cores||{};
  const datas=data.map(r=>r.date).filter(Boolean).sort();
  document.getElementById('sub').textContent=
-  data.length+' sessoes de '+(datas[0]||'?')+' a '+(datas[datas.length-1]||'?')+
+  data.length+' sessões de '+(datas[0]||'?')+' a '+(datas[datas.length-1]||'?')+
   ' - clica numa linha para ver o detalhe';
  const types=Array.from(new Set(data.map(r=>r.type))).sort();
  document.getElementById('typeFilter').innerHTML='<option value="">Todos os tipos</option>'+
-  types.map(t=>'<option>'+t+'</option>').join('');
+  types.map(t=>'<option>'+esc(t)+'</option>').join('');
  const tags=d.tags||[];
  const selTag=document.getElementById('tagFilter');
  if(tags.length){
   selTag.innerHTML='<option value="">Todas as tags ('+tags.length+')</option>'+
-   tags.map(t=>'<option>'+t+'</option>').join('');
+   tags.map(t=>'<option>'+esc(t)+'</option>').join('');
  } else {
   selTag.innerHTML='<option value="">Sem tags</option>';
   selTag.disabled=true;

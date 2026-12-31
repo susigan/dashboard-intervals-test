@@ -452,6 +452,73 @@ def ids_existentes():
     return {r[0] for r in rows}
 
 
+def ids_entre(depois_de, antes_de=None):
+    """Ids das actividades com data estritamente entre as duas datas (ISO).
+
+    Estritamente: o dia da fronteira pode vir incompleto da API (fuso), e uma
+    actividade que so faltou por isso nao pode ser dada como apagada.
+    """
+    if not ENABLED:
+        return set()
+    sql, params = "SELECT id FROM activities WHERE date > ?", [depois_de]
+    if antes_de:
+        sql += " AND date < ?"
+        params.append(antes_de)
+    return {r[0] for r in (_exec(sql, tuple(params), fetch='all') or [])}
+
+
+# Dados calculados a partir da actividade: saem com ela. Os que tu
+# introduziste (analises Moxy gravadas, cortes, RPE, pares VST, classes,
+# esforcos excluidos) e o historico append-only do modelo ficam, e sao
+# contados em 'mantidas' para decidires.
+TABELAS_DERIVADAS = ('streams', 'power_curves', 'zone_times', 'activity_streams',
+                     'run_curvas', 'aquecimento_blocos', 'fisiologia_intervalos',
+                     'wprime_sessao', 'wprime_rep', 'dfa_sessoes', 'activity_snapshot')
+TABELAS_DO_UTILIZADOR = ('moxy_activities', 'vst_activities', 'moxy_analyses',
+                         'moxy_analises', 'moxy_cortes', 'moxy_modo_blocos', 'moxy_rpe',
+                         'moxy_limiares', 'activity_interval_rpe', 'vst_intervals',
+                         'classe_treino', 'esforcos_excluidos', 'training_executions',
+                         'modelo_testes_revisoes', 'modelo_observacoes_auto',
+                         'modelo_mmp3_yes_historico', 'modelo_mmp3_yes_revisoes')
+
+
+def _tem_activity_id(tabela):
+    return any(c['nome'] == 'activity_id' for c in colunas_de(tabela))
+
+
+def apagar_atividades(ids):
+    """Apaga actividades que ja nao existem na Intervals.icu e os dados derivados.
+
+    Devolve quantas linhas saiu de cada tabela derivada e quantas ficaram nas
+    tabelas com dados teus.
+    """
+    ids = sorted({str(i) for i in ids if i})
+    if not ENABLED or not ids:
+        return {'linhas': 0, 'derivadas': {}, 'mantidas': {}}
+    marcas = ','.join('?' * len(ids))
+
+    def _contar(t):
+        r = _exec(f"SELECT COUNT(*) FROM {t} WHERE activity_id IN ({marcas})",
+                  tuple(ids), fetch='one')
+        return int(r[0]) if r else 0
+
+    derivadas, mantidas = {}, {}
+    for t in TABELAS_DERIVADAS:
+        if _tem_activity_id(t):
+            n = _contar(t)
+            if n:
+                _exec(f"DELETE FROM {t} WHERE activity_id IN ({marcas})", tuple(ids))
+                derivadas[t] = n
+    for t in TABELAS_DO_UTILIZADOR:
+        if _tem_activity_id(t):
+            n = _contar(t)
+            if n:
+                mantidas[t] = n
+    r = _exec(f"SELECT COUNT(*) FROM activities WHERE id IN ({marcas})", tuple(ids), fetch='one')
+    _exec(f"DELETE FROM activities WHERE id IN ({marcas})", tuple(ids))
+    return {'linhas': int(r[0]) if r else 0, 'derivadas': derivadas, 'mantidas': mantidas}
+
+
 def ultima_data():
     """Data mais recente na base, como date. None se vazia."""
     row = _exec("SELECT MAX(date) FROM activities", fetch='one')

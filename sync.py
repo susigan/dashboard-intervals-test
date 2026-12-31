@@ -21,6 +21,26 @@ def _ts(v):
 
 
 RECONCILIACAO_MAX_DIAS = 365
+# Acima disto, numa so sincronizacao, nao se apaga nada: e mais provavel a API
+# ter devolvido uma lista incompleta do que teres apagado tantas actividades.
+LIMITE_APAGAR = 20
+
+
+def remover_apagadas(acts_recebidas, depois_de, antes_de=None):
+    """Apaga da base as actividades da janela que a Intervals.icu ja nao devolve.
+
+    So corre com uma resposta valida e nao vazia da API para essa mesma janela.
+    Os dias da fronteira ficam de fora (ver db.ids_entre).
+    """
+    ids_api = {a.get('id') for a in acts_recebidas if isinstance(a, dict) and a.get('id')}
+    em_falta = sorted(db.ids_entre(depois_de, antes_de) - ids_api)
+    if not em_falta:
+        return {'apagadas': []}
+    if not ids_api or len(em_falta) > LIMITE_APAGAR:
+        return {'apagadas': [], 'por_confirmar': em_falta[:50],
+                'aviso': (f'{len(em_falta)} actividades da base nao vieram da API; '
+                          'nada foi apagado (limite de seguranca).')}
+    return {'apagadas': em_falta, **db.apagar_atividades(em_falta)}
 
 
 def _assinatura_relevante(a):
@@ -71,7 +91,8 @@ def reconciliar_antigas(dias_inicio=21, dias_fim=120):
             alteradas.append(a)
     rows = [to_row(a) for a in alteradas + novas]
     ins, upd = db.upsert_activities(rows) if rows else (0, 0)
-    return {'ok': True, 'modo': 'reconciliacao', 'pedidos': 1,
+    remocao = remover_apagadas(dentro, oldest.isoformat(), newest.isoformat())
+    return {'ok': True, 'modo': 'reconciliacao', 'pedidos': 1, 'remocao': remocao,
             'janela': [oldest.isoformat(), newest.isoformat()], 'recebidas': len(acts_recebidas),
             'fora_da_janela': fora_da_janela,
             'alteradas': [a['id'] for a in alteradas], 'novas': [a['id'] for a in novas],
@@ -150,12 +171,13 @@ def sync_activities(modo='incremental', dias_recuo=21):
     acts = data if isinstance(data, list) else data.get("data", [])
     rows = [r for r in (to_row(a) for a in acts) if r]
     ins, upd = db.upsert_activities(rows)
+    remocao = remover_apagadas(acts, oldest.isoformat())
     secs = round(time.time() - t0, 2)
     db.log_sync(modo, oldest, len(acts), ins, upd, secs)
 
     return {'ok': True, 'modo': modo, 'oldest': oldest.isoformat(),
             'recebidas': len(acts), 'inseridas': ins, 'actualizadas': upd,
-            'segundos': secs}
+            'remocao': remocao, 'segundos': secs}
 
 
 # Tipos crus da Intervals.icu por modalidade. O parametro 'type' do endpoint

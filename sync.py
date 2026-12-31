@@ -322,6 +322,9 @@ def sync_streams(activity_id):
     return streams, meta
 
 
+LIMITE_STREAMS_SYNC = 20
+
+
 def sync_streams_bloco(limite=60, tipos=None, desde=None):
     """Carrega streams de varias sessoes de uma vez.
 

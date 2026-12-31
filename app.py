@@ -3979,6 +3979,10 @@ def api_metabol_limiares_externos(modalidade):
     return jsonify(corpo), (200 if corpo.get('status') != 'erro' else 500)
 
 
+# CP - MLSS medio (Micheli et al., PeerJ 2025: 12.42 W, LoA -19 a +44 W)
+CP_MENOS_MLSS_W = 12
+
+
 def _ultima_analise_moxy(modalidade):
     """Ultima analise gravada na tab Moxy para esta modalidade.
 
@@ -5123,15 +5127,57 @@ def _perfil_metabolico_dados(modalidade, args, com_ancoras=True):
             _l1_optico = _mx.get('lt1_reox_w') or _mx.get('bp1_w')
             _l2_optico = _mx.get('mlss_dessat_w') or _mx.get('bp2_w')
 
+            # CP da data (o mesmo de /api/cp/actual): ancora o MLSS quando
+            # nao ha medicao. Em media o CP fica 12 W acima do MLSS
+            # (Micheli et al. 2025, limites de concordancia -19 a +44 W).
+            _cpd = {}
+            try:
+                import api_cp as _apc
+                _cpd = _apc.cp_na_data(modalidade) or {}
+            except Exception:
+                _cpd = {}
+            _cp_w, _wp_j = _cpd.get('cp_w'), _cpd.get('wp_j')
+            _mlss_cp = round(_cp_w - CP_MENOS_MLSS_W) if _cp_w else None
+
             _l1 = _l1_optico or _anc.get('lt1_w') or _lim.get('lt1_w')
-            _l2 = (_l2_optico or _anc.get('lt2_w')
+            _l2 = (_l2_optico or _anc.get('lt2_w') or _mlss_cp
                    or _mad.get('mlss_at_w') or _lim.get('lt2_w'))
+            _mlss_fonte = ('medição óptica (Moxy)' if _l2_optico else
+                           'consenso da validação externa' if _anc.get('lt2_w')
+                           else f'CP − {CP_MENOS_MLSS_W} W' if _mlss_cp
+                           else 'modelo de Mader')
+            _fat = _l1_optico or _mad.get('fatmax_w')
+
+            # indices da propria curva, no lugar do VLamax (que nesta formula
+            # depende do IMC e quase nada da potencia)
+            _mmp5 = (res.get('mmp_usados') or {}).get('300') or \
+                (extraido.get('mmp') or {}).get(300)
+            _pmx = res.get('pmax_w')
+            res['indices_curva'] = {
+                'wp_j_kg': round(_wp_j / peso) if _wp_j and peso else None,
+                'pmax_cp': round(_pmx / _cp_w, 2) if _pmx and _cp_w else None,
+                'reserva_anaerobia_w': round(_pmx - _mmp5) if _pmx and _mmp5 else None,
+                'cp_w': _cp_w, 'wp_j': _wp_j, 'mmp5_w': _mmp5}
+            _mmp20 = (extraido.get('mmp') or {}).get(1200)
+            _alertas = []
+            if _mad.get('mlss_at_w') and _cp_w and _mad['mlss_at_w'] > _cp_w:
+                _alertas.append(f"MLSS de Mader ({_mad['mlss_at_w']} W) acima do CP ({round(_cp_w)} W)")
+            if _mad.get('mlss_at_w') and _mmp20 and _mad['mlss_at_w'] > _mmp20:
+                _alertas.append(f"MLSS de Mader acima do melhor de 20 min ({round(_mmp20)} W)")
+            res['alertas_mader'] = _alertas
             _origem = ('medição óptica (Moxy)' if _l1_optico else
                        'consenso da validação externa' if _anc.get('lt1_w')
                        else 'modelo de Mader')
             res['ancoras'] = {
                 **_anc,
                 'lt1_w_usado': _l1, 'lt2_w_usado': _l2,
+                'mlss_w_usado': _l2, 'mlss_fonte': _mlss_fonte,
+                'mlss_cp_w': _mlss_cp,
+                'mlss_cp_limites': ([round(_cp_w - 44), round(_cp_w + 19)]
+                                    if _cp_w else None),
+                'fatmax_w_usado': _fat,
+                'fatmax_fonte': ('BP1 do Moxy' if _l1_optico
+                                 else 'modelo de Mader'),
                 'origem': _origem,
                 'optico': ({
                     'lt1_w': _l1_optico, 'lt2_w': _l2_optico,

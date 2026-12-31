@@ -69,6 +69,9 @@ BODY = """
   <h2>Modelos</h2>
   <div id="cpModelos" style="overflow-x:auto;"></div>
 
+  <h2>Concordância</h2>
+  <div id="cpConc"><span style="color:#8b949e;font-size:12px;">a carregar o perfil e o Moxy...</span></div>
+
   <h2>MMP usados</h2>
   <div id="cpMMP"></div>
 
@@ -95,7 +98,8 @@ BODY = """
     </div>
     <div style="flex:1;min-width:320px;">
       <div style="color:#8b949e;font-size:12px;margin-bottom:4px;">
-        Resíduos — observado menos previsto</div>
+        Resíduos — observado menos previsto ·
+        <select id="cpResidModelo" onchange="cpResidDraw(); cpAnalise();" style="font-size:12px;"></select></div>
       <div class="chartbox"><canvas id="chResid" height="240"></canvas></div>
     </div>
   </div>
@@ -109,7 +113,7 @@ BODY = """
   <h2>Guardar instantâneo</h2>
   <div class="controls">
     <label class="sel">Modelo de CP
-      <select id="cpModeloEscolhido" style="min-width:160px"></select></label>
+      <select id="cpModeloEscolhido" style="min-width:160px" onchange="cpDraw(); cpConcRender();"></select></label>
     <label class="sel">Data de referência
       <input type="date" id="cpDataRef" style="width:150px"></label>
     <label class="sel"><input type="checkbox" id="cpGravaCp" checked> CP</label>
@@ -273,7 +277,8 @@ function cpCarregar(){
         + d.pmax_origem.campo + ', ' + d.pmax_origem.data + ')' : '')
     + (Object.keys(d.overrides_aplicados||{}).length ? ' · VALORES EDITADOS' : '');
   cpDursEdit(); cpSensib(); cpValidacao(); cpMMPEdit(); cpTabela(); cpDraw();
-  cpVeloDraw(); cpResidDraw(); cpAnalise(); cpGloss(); cpDetalhe();
+  cpResidMenu(); cpVeloDraw(); cpResidDraw(); cpAnalise(); cpGloss(); cpDetalhe();
+  cpConcordancia();
  }).catch(e=>{ est.textContent = 'erro: ' + e.message; });
 }
 
@@ -547,7 +552,13 @@ function cpDraw(){
  pts.forEach(function(p){ tmin=Math.min(tmin,p.t); tmax=Math.max(tmax,p.t);
    pmin=Math.min(pmin,p.w); pmax=Math.max(pmax,p.w); });
  if(CP.mmp60_val){ tmax=Math.max(tmax,3600); pmin=Math.min(pmin,CP.mmp60_val); }
- tmin=Math.max(30,tmin*0.7); tmax=tmax*1.4;
+ const CURVA = CP.curva_mmp || [];
+ if(CURVA.length){
+  // a curva completa vai de 1 s a 2 h; o eixo vertical acompanha os
+  // esforcos de 30 s para cima e o sprint fica cortado no topo
+  tmin=1; tmax=Math.max(tmax, CURVA[CURVA.length-1].t)*1.1;
+  CURVA.forEach(function(p){ if(p.t>=30) pmax=Math.max(pmax,p.w); pmin=Math.min(pmin,p.w); });
+ } else { tmin=Math.max(30,tmin*0.7); tmax=tmax*1.4; }
  pmin=pmin*0.80; pmax=pmax*1.06;
 
  const PL=56, PR=RUNEQ?154:104, PT=14, PB=42, w=W-PL-PR, h=H-PT-PB;
@@ -568,13 +579,42 @@ function cpDraw(){
  }
  if(RUNEQ){ g.textAlign='left'; g.fillStyle='#E3B341'; g.font='10px sans-serif';
   g.fillText('pace eq. /km', PL+w+6, PT+h+18); g.fillStyle='#8b949e'; g.font='11px sans-serif'; }
- [60,180,300,720,1200,3600].forEach(function(t){
+ [1,10,60,180,300,720,1200,3600,7200].forEach(function(t){
   if(t<tmin||t>tmax) return;
   const x=X(t);
   g.strokeStyle='#161b22'; g.beginPath(); g.moveTo(x,PT); g.lineTo(x,PT+h); g.stroke();
   g.fillStyle='#8b949e'; g.textAlign='center';
-  g.fillText(t<3600? (t/60)+'min' : '60min', x, PT+h+18);
+  g.fillText(t<60 ? t+'s' : t<3600 ? (t/60)+'min' : (t/3600)+'h', x, PT+h+18);
  });
+ const escolhido0 = document.getElementById('cpModeloEscolhido').value || (CP.melhor||{}).nome;
+ const cp0 = ((CP.modelos||{})[escolhido0]||{}).cp;
+ const bp1 = CONC && CONC.moxy && CONC.moxy.bp1_w;
+ g.save(); g.beginPath(); g.rect(PL,PT,w,h); g.clip();
+ // dominios: moderado abaixo do BP1 do Moxy, pesado ate' ao CP, severo acima
+ const faixa = function(a,b,cor,rot){
+  const ya=Y(Math.max(a,pmin)), yb=Y(Math.min(b,pmax)); if(ya<=yb) return;
+  g.fillStyle=cor; g.globalAlpha=0.07; g.fillRect(PL,yb,w,ya-yb); g.globalAlpha=0.75;
+  g.font='10px sans-serif'; g.textAlign='right'; g.fillText(rot, PL+w-4, yb+12); g.globalAlpha=1;
+ };
+ if(cp0){
+  faixa(cp0, pmax, '#F85149', 'severo');
+  if(bp1 && bp1<cp0){ faixa(bp1, cp0, '#E3B341', 'pesado'); faixa(pmin, bp1, '#3FB950', 'moderado'); }
+  else faixa(pmin, cp0, '#E3B341', 'abaixo do CP');
+ }
+ // janela onde o modelo de 2 parametros vale
+ const jn = CP.janela_cp || [120,1200];
+ if(jn[0]>=tmin){
+  g.fillStyle='#58A6FF'; g.globalAlpha=0.05; g.fillRect(X(jn[0]),PT,X(jn[1])-X(jn[0]),h);
+  g.globalAlpha=0.8; g.font='10px sans-serif'; g.textAlign='center';
+  g.fillText('janela 2–20 min', (X(jn[0])+X(jn[1]))/2, PT+12); g.globalAlpha=1;
+ }
+ // curva completa da season
+ if(CURVA.length){
+  g.strokeStyle='#c9d1d9'; g.globalAlpha=0.55; g.lineWidth=1.5; g.beginPath();
+  CURVA.forEach(function(p,i){ const x=X(p.t), y=Y(p.w); if(i) g.lineTo(x,y); else g.moveTo(x,y); });
+  g.stroke(); g.globalAlpha=1; g.lineWidth=1;
+ }
+ g.font='11px sans-serif';
 
  // curvas dos modelos
  nomes.forEach(function(n,i){
@@ -592,6 +632,7 @@ function cpDraw(){
   g.stroke(); g.globalAlpha=1; g.lineWidth=1;
  });
 
+ g.restore();
  // linha horizontal do CP do modelo escolhido
  const escolhido = document.getElementById('cpModeloEscolhido').value
    || (CP.melhor||{}).nome;
@@ -749,11 +790,80 @@ function cpVeloDraw(){
  g.fillStyle='#F0883E'; g.fillText('\u25CF fora', PL+124, PT+12);
 }
 
+// ── concordância: CP × Moxy × perfil metabólico ─────────────────────────
+let CONC = null; const CONC_CACHE = {};
+function cpConcordancia(){
+ const mod = document.getElementById('cpModalidade').value;
+ const usar = function(d){ CONC = d; cpConcRender(); cpDraw(); };
+ if(CONC_CACHE[mod]){ usar(CONC_CACHE[mod]); return; }
+ CONC = null; cpConcRender();
+ fetch('/api/cp/concordancia/' + mod).then(r=>r.json())
+  .then(function(d){ CONC_CACHE[mod] = d; if(document.getElementById('cpModalidade').value===mod) usar(d); })
+  .catch(e=>{ document.getElementById('cpConc').innerHTML = '<span style="color:#F85149;font-size:12px;">erro: ' + e.message + '</span>'; });
+}
+function cpConcRender(){
+ const el = document.getElementById('cpConc'); if(!el) return;
+ const mo = (CP && CP.modelos || {})[document.getElementById('cpModeloEscolhido').value] || (CP && CP.melhor);
+ if(!mo || !mo.cp){ el.innerHTML = ''; return; }
+ if(!CONC){ el.innerHTML = '<span style="color:#8b949e;font-size:12px;">a carregar o perfil e o Moxy...</span>'; return; }
+ if(CONC.status !== 'ok'){ el.innerHTML = '<span style="color:#8b949e;font-size:12px;">' + (CONC.mensagem||'sem perfil metabólico') + '</span>'; return; }
+ const f = v => v==null ? '—' : String(Math.round(v*10)/10).replace('.',',');
+ const cp = mo.cp, d = CONC.cp_menos_mlss_w || 12, lc = CONC.limites_concordancia_w || [-19,44];
+ const pt = t => ((CP.mmp_pts_full||[]).find(p=>p.t===t)||{}).w;
+ const mmp20 = pt(1200), mmp5 = pt(300), mmp60 = CP.mmp60_val;
+ const md = CONC.mader || {}, mx = CONC.moxy || {};
+ const cor = (bom) => bom==null ? '#c9d1d9' : bom ? '#3FB950' : '#F85149';
+ const al = [];
+ if(md.mlss_w && md.mlss_w > cp) al.push('MLSS de Mader (' + md.mlss_w + ' W) acima do CP');
+ if(md.mlss_w && mmp20 && md.mlss_w > mmp20) al.push('MLSS de Mader acima do melhor de 20 min (' + mmp20 + ' W): impossível, o MLSS aguenta-se 30 a 60 min');
+ const usados = (mo.pontos_usados||[]);
+ const maisLongo = usados.length ? usados.reduce((a,b)=>b.t>a.t?b:a) : null;
+ if(maisLongo && cp > maisLongo.w) al.push('CP (' + f(cp) + ' W) acima do esforço mais longo usado (' + Math.round(maisLongo.t/60) + ' min: ' + maisLongo.w + ' W)');
+ if(mmp20 && cp > mmp20 && !(maisLongo && maisLongo.t===1200)) al.push('CP acima do melhor de 20 min (' + mmp20 + ' W)');
+ if(mx.bp2_w && Math.abs(mx.bp2_w - cp) > 20) al.push('BP2 do Moxy a ' + Math.round(mx.bp2_w - cp) + ' W do CP');
+ (CP.pontos_acima_da_curva||[]).forEach(t=>al.push(Math.round(t/60*10)/10 + ' min mais de 5% acima da curva'));
+ const peso = CONC.peso, pmax = CP.pmax || CONC.pmax_w;
+ let h = '<table style="width:100%;border-collapse:collapse;font-size:12.5px;">'
+  + '<tr style="color:#8b949e;text-align:left;border-bottom:1px solid #21262d;"><th style="padding:6px;">CP</th><th>MLSS ≈ CP − ' + d + ' W</th><th>BP2 Moxy</th><th>MLSS Mader</th><th>MMP 20 min</th><th>MMP 60 min</th></tr>'
+  + '<tr><td style="padding:6px;"><b>' + f(cp) + ' W</b></td>'
+  + '<td>' + f(cp-d) + ' W <span style="color:#6e7681;">(' + f(cp-lc[1]) + '–' + f(cp-lc[0]) + ')</span></td>'
+  + '<td style="color:' + cor(mx.bp2_w ? Math.abs(mx.bp2_w-cp)<=20 : null) + ';">' + (mx.bp2_w ? f(mx.bp2_w) + ' W' : '—') + (mx.data ? ' <span style="color:#6e7681;">' + mx.data + '</span>' : '') + '</td>'
+  + '<td style="color:' + cor(md.mlss_w ? md.mlss_w<=cp : null) + ';">' + (md.mlss_w ? md.mlss_w + ' W' : '—') + '</td>'
+  + '<td>' + (mmp20 ? mmp20 + ' W' : '—') + '</td><td>' + (mmp60 ? Math.round(mmp60) + ' W' : '—') + '</td></tr>'
+  + '<tr style="color:#8b949e;text-align:left;border-bottom:1px solid #21262d;"><th style="padding:6px;">BP1 Moxy</th><th>LT1 Mader</th><th>FatMax Mader</th><th>VO\u2082max 5 min</th><th>W\u2032/kg</th><th>Pmax/CP · reserva anaeróbia</th></tr>'
+  + '<tr><td style="padding:6px;">' + (mx.bp1_w ? f(mx.bp1_w) + ' W' : '—') + '</td>'
+  + '<td style="color:' + cor(md.lt1_w ? md.lt1_w<cp : null) + ';">' + (md.lt1_w ? md.lt1_w + ' W' : '—') + '</td>'
+  + '<td style="color:' + cor(md.fatmax_w ? md.fatmax_w<cp : null) + ';">' + (md.fatmax_w ? md.fatmax_w + ' W' : '—') + '</td>'
+  + '<td>' + f((CONC.vo2max||{}).hawley) + ' <span style="color:#6e7681;">Hawley</span> · ' + f((CONC.vo2max||{}).sitko) + ' <span style="color:#6e7681;">Sitko</span></td>'
+  + '<td>' + (mo.wp && peso ? Math.round(mo.wp/peso) + ' J/kg' : '—') + '</td>'
+  + '<td>' + (pmax ? f(pmax/cp) + '× · ' + (mmp5 ? Math.round(pmax-mmp5) + ' W' : '—') : '—') + '</td></tr></table>';
+ h += al.length
+  ? '<p style="color:#F0883E;font-size:12px;margin:6px 0 0;">⚠ ' + al.join(' · ') + '</p>'
+  : '<p style="color:#3FB950;font-size:12px;margin:6px 0 0;">Sem incoerências.</p>';
+ h += '<p style="color:#8b949e;font-size:11px;margin:4px 0 0;">Em média o CP fica ' + d + ' W acima do MLSS, com limites de '
+  + lc[0] + ' a +' + lc[1] + ' W entre pessoas (meta-análise de Micheli et al., 2025). Perfil gravado: MLSS = '
+  + ((CONC.mlss||{}).fonte||'—') + '; FatMax = ' + ((CONC.fatmax||{}).fonte||'—')
+  + '. VO\u2082max pela potência de 5 min (Sitko: ciclismo, subestima ~6,6).</p>';
+ el.innerHTML = h;
+}
+
 // ── resíduos ─────────────────────────────────────────────────────────────
+function cpResidMenu(){
+ const sel = document.getElementById('cpResidModelo'); if(!sel) return;
+ const ms = (CP && CP.modelos) || {};
+ const nomes = Object.keys(ms).filter(n=>(ms[n].residuos||[]).length);
+ const m = (CP.melhor||{}).nome;
+ sel.innerHTML = nomes.map(n=>'<option'+(n===m?' selected':'')+'>'+n+'</option>').join('');
+}
+function cpResiduos(){
+ const sel = document.getElementById('cpResidModelo');
+ const mo = sel && sel.value && ((CP && CP.modelos) || {})[sel.value];
+ return (mo && mo.residuos) || (CP && CP.residuos) || [];
+}
 function cpResidDraw(){
  const o = ctx('chResid', 240); if(!o) return;
  const g=o.g, W=o.W, H=o.H;
- const rs = (CP && CP.residuos) || [];
+ const rs = cpResiduos();
  if(!rs.length){ noData(g,W,H,'Sem resíduos'); return; }
  const maxE = Math.max(2, Math.max.apply(null, rs.map(r=>Math.abs(r.erro_w)))*1.3);
  const PL=52,PR=16,PT=14,PB=34,w=W-PL-PR,h=H-PT-PB;
@@ -772,7 +882,7 @@ function cpResidDraw(){
  rs.forEach(function(r,i){
   const cx=PL+passo*i+passo/2, bw=Math.min(38, passo*0.55);
   const y=Y(r.erro_w), y0=Y(0);
-  g.fillStyle = r.no_ajuste
+  g.fillStyle = r.validacao ? 'rgba(88,166,255,0.45)' : r.no_ajuste
     ? (r.erro_w>=0 ? 'rgba(63,185,80,0.65)' : 'rgba(248,81,73,0.65)')
     : 'rgba(139,148,158,0.45)';
   g.fillRect(cx-bw/2, Math.min(y,y0), bw, Math.abs(y-y0)||1);
@@ -780,7 +890,8 @@ function cpResidDraw(){
   g.fillText((r.erro_w>0?'+':'')+r.erro_w, cx, y + (r.erro_w>=0?-6:14));
   g.fillStyle='#8b949e';
   g.fillText(Math.round(r.t/60*10)/10+'min', cx, PT+h+16);
-  if(!r.no_ajuste) g.fillText('(fora)', cx, PT+h+28);
+  if(r.validacao) g.fillText('(validação)', cx, PT+h+28);
+  else if(!r.no_ajuste) g.fillText('(fora)', cx, PT+h+28);
  });
  g.font='11px sans-serif';
 }
@@ -789,7 +900,7 @@ function cpAnalise(){
  const el = document.getElementById('cpAnaliseTexto');
  if(!el) return;
  const v = CP && CP.veloclinic, vj = CP && CP.veloclinic_janela;
- const rs = (CP && CP.residuos) || [];
+ const rs = cpResiduos();
  const jn = CP.janela_cp || [120,1200];
  const noAjuste = rs.filter(r=>r.no_ajuste);
  const maxErro = noAjuste.length
@@ -801,7 +912,12 @@ function cpAnalise(){
   + '</p><p style="font-size:11px;color:#8b949e;"><b style="color:#c9d1d9;">Resíduos</b>: '
   + 'observado menos previsto. Cinzentos ficaram fora do ajuste.'
   + (maxErro!=null ? ' Maior erro no ajuste ' + maxErro + '%.' : '');
- const fora = rs.filter(r=>!r.no_ajuste);
+ const fora = rs.filter(r=>!r.no_ajuste && !r.validacao);
+ const val = rs.find(r=>r.validacao);
+ if(val) h += ' 60 min (validação): previsto ' + val.previsto + ' W, real ' + val.observado + ' W.';
+ const acima = rs.filter(r=>!r.validacao && r.t>=jn[0] && r.t<=jn[1] && r.erro_pct>5);
+ if(acima.length) h += ' <span style="color:#F0883E;">' + acima.map(r=>Math.round(r.t/60*10)/10+' min').join(', ')
+   + ' mais de 5% acima da curva: um esforço de outra duração provavelmente não foi máximo.</span>';
  if(fora.length) h += ' Fora: ' + fora.map(r=>Math.round(r.t/60*10)/10+' min '
       +(r.erro_w>0?'+':'')+r.erro_w+' W').join(', ') + '.';
  h += '</p>';
@@ -984,7 +1100,7 @@ function histTabela(){
   +'<tr style="color:#8b949e;text-align:left;border-bottom:1px solid #21262d;">'
   +'<th style="padding:6px;">Data</th><th>Season</th><th>CP</th><th>Modelo</th>'
   +'<th>LT1</th><th>FatMax</th><th>MLSS</th><th>LT2</th><th>Pvo\\u2082max</th>'
-  +'<th>VO\\u2082max</th><th>VLamax</th><th>Peso</th><th></th></tr>';
+  +'<th>VO\\u2082max</th><th>Peso</th><th></th></tr>';
  datas.forEach(function(dt){
   const r = porData[dt];
   const c = v => v==null ? '—' : Math.round(v*10)/10;
@@ -996,7 +1112,7 @@ function histTabela(){
    + '<td>' + c(r.lt1_w) + '</td><td>' + c(r.fatmax_w) + '</td>'
    + '<td>' + c(r.mlss_w) + '</td><td>' + c(r.lt2_w) + '</td>'
    + '<td>' + c(r.pvo2max_w) + '</td>'
-   + '<td>' + c(r.vo2max) + '</td><td>' + c(r.vlamax) + '</td>'
+   + '<td>' + c(r.vo2max) + '</td>'
    + '<td style="color:#8b949e;">' + c(r.peso_kg) + '</td>'
    + '<td><button class="cpDel" data-dt="' + dt + '" data-sea="'
    + (r.season||'') + '" style="background:none;border:none;color:#F85149;'

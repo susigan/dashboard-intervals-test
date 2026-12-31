@@ -48,7 +48,7 @@ class TestFormulas(unittest.TestCase):
         self.assertIn('3p hiperbolico', r['modelos_no_limite'])
         self.assertNotIn('3p hiperbolico', r['modelos'])
         self.assertEqual(r['melhor']['nome'], 'M1 (WLS-P)')
-        self.assertAlmostEqual(r['melhor']['cp'], 235.1, delta=0.1)
+        self.assertAlmostEqual(r['melhor']['cp'], 238.7, delta=0.1)  # as 4 duracoes
 
 
 if __name__ == '__main__':

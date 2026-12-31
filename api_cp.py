@@ -407,6 +407,39 @@ def limpar_cache_cp_data():
     _CACHE_CP_DATA.clear()
 
 
+# ── curva de potencia completa ────────────────────────────────────────────
+
+_DURACOES_CURVA = sorted({int(round(1.25 ** k)) for k in range(0, 41)
+                          if round(1.25 ** k) <= 7200} | {60, 180, 300, 720, 1200, 3600})
+
+
+def _curva_completa(registos, season=None):
+    """Melhor potencia de cada duracao (1 s a 2 h) nas curvas do ambito:
+    a season, ou todas as que vieram (janela movel ou ano)."""
+    sys.path.insert(0, _UTILS)
+    import perfil_metabolico as pm
+    melhor = {}
+    for r in registos or []:
+        if season and r.get('season') != season:
+            continue
+        _d, _s, indice = pm._indice_curva(r)
+        if not indice:
+            continue
+        for d in _DURACOES_CURVA:
+            w = indice.get(d)
+            if w and w > melhor.get(d, 0):
+                melhor[d] = float(w)
+    # uma curva de melhores potencias nunca sobe com a duracao
+    out, teto = [], None
+    for d in _DURACOES_CURVA:
+        w = melhor.get(d)
+        if w is None:
+            continue
+        teto = w if teto is None else min(teto, w)
+        out.append({'t': d, 'w': round(teto)})
+    return out
+
+
 # ── CP de cada season ─────────────────────────────────────────────────────
 
 def _fins_de_season(modalidade):
@@ -638,6 +671,7 @@ def registar(app):
             res['seasons_dos_mmp'] = dados.get('seasons')
             res['recuou_de_season'] = dados.get('recuou')
             res['tem_calculadora_c2'] = False
+            res['curva_mmp'] = _curva_completa(registos, season)
 
             # pace, so' na corrida: o pace REAL de cada ponto na sessao de
             # onde veio (run_curvas); sem ele, o equivalente em plano com o
@@ -663,8 +697,12 @@ def registar(app):
                     res['pace_erro'] = f'{type(_e).__name__}: {_e}'
 
             # curvas para desenhar
+            # os de 2 parametros so' a partir de 2 min (abaixo nao valem);
+            # os de 3, com Pmax, desde 1 s; todos ate' 2 h
             res['curvas'] = {
-                nome: cpm.curva_do_modelo(m['cp'], m['wp'])
+                nome: cpm.curva_do_modelo(
+                    m['cp'], m['wp'], t_min=(1 if m.get('pmax') else 120),
+                    t_max=7200, nome=nome, pmax=m.get('pmax'))
                 for nome, m in (res.get('modelos') or {}).items()
                 if m.get('cp') and m.get('wp')}
             res['nota_see'] = ('O SEE% mede a distância da curva aos pontos, '
@@ -673,6 +711,41 @@ def registar(app):
         except Exception as e:
             return jsonify({'status': 'erro', 'mensagem': str(e),
                             'trace': traceback.format_exc()}), 500
+
+    @app.route('/api/cp/concordancia/<modalidade>')
+    def api_cp_concordancia(modalidade):
+        """So' leitura: o que o perfil metabolico e o Moxy dizem, para a
+        pagina comparar com o CP que tem carregado."""
+        try:
+            if not _variantes(modalidade):
+                return jsonify({'status': 'erro',
+                                'mensagem': f'modalidade desconhecida: {modalidade}'}), 400
+            from app import perfil_metabolico_dados, CP_MENOS_MLSS_W
+            p, _st = perfil_metabolico_dados(modalidade, {})
+            if not isinstance(p, dict) or p.get('status') != 'ok':
+                return jsonify({'status': 'sem_dados',
+                                'mensagem': (p or {}).get('mensagem') if isinstance(p, dict) else None})
+            mad = p.get('mader') or {}
+            lim = p.get('limiares') or {}
+            anc = p.get('ancoras') or {}
+            opt = anc.get('optico') or {}
+            return jsonify({
+                'status': 'ok', 'modalidade': modalidade,
+                'cp_menos_mlss_w': CP_MENOS_MLSS_W,
+                'limites_concordancia_w': [-19, 44],
+                'mader': {'mlss_w': mad.get('mlss_at_w'), 'fatmax_w': mad.get('fatmax_w'),
+                          'lt1_w': lim.get('lt1_w'), 'lt2_w': lim.get('lt2_w')},
+                'moxy': {'bp1_w': opt.get('lt1_w'), 'bp2_w': opt.get('lt2_w'),
+                         'data': opt.get('data')},
+                'mlss': {'w': anc.get('mlss_w_usado'), 'fonte': anc.get('mlss_fonte')},
+                'fatmax': {'w': anc.get('fatmax_w_usado'), 'fonte': anc.get('fatmax_fonte')},
+                'vo2max': {'hawley': p.get('vo2max'), 'sitko': p.get('vo2max_sitko')},
+                'peso': (p.get('entradas') or {}).get('peso'),
+                'pmax_w': p.get('pmax_w'),
+                'indices_curva': p.get('indices_curva'),
+                'alertas_mader': p.get('alertas_mader') or []})
+        except Exception as e:
+            return jsonify({'status': 'erro', 'mensagem': f'{type(e).__name__}: {e}'}), 500
 
     @app.route('/api/cp/seasons/<modalidade>')
     def api_cp_seasons(modalidade):
@@ -826,6 +899,13 @@ def registar(app):
                 lim = perfil.get('limiares') or {}
                 mad = perfil.get('mader') or {}
                 ent = perfil.get('entradas') or {}
+                # os valores ancorados (Moxy > consenso > CP - 12 W > Mader),
+                # os mesmos das zonas; Mader so' na falta de todos
+                anc = perfil.get('ancoras') or {}
+                lt1 = anc.get('lt1_w_usado') or lim.get('lt1_w')
+                lt2 = anc.get('lt2_w_usado') or lim.get('lt2_w')
+                mlss = anc.get('mlss_w_usado') or mad.get('mlss_at_w')
+                fatmax = anc.get('fatmax_w_usado') or mad.get('fatmax_w')
                 avisos = ' | '.join(
                     v for k, v in perfil.items()
                     if k.startswith('aviso') and isinstance(v, str))
@@ -839,17 +919,16 @@ def registar(app):
                        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                     (data_ref, agora, modalidade, season_gravada,
                      perfil.get('vo2max'), perfil.get('vlamax'),
-                     lim.get('lt1_w'), lim.get('lt1_convencao_w'),
-                     lim.get('lt2_w'), mad.get('mlss_at_w'),
-                     mad.get('fatmax_w'), mad.get('pvo2max_w'),
+                     lt1, lim.get('lt1_convencao_w'),
+                     lt2, mlss, fatmax, mad.get('pvo2max_w'),
                      mad.get('fractional_utilization_pct'),
                      cp_w, wp_j, ent.get('peso'), ent.get('bf_pct'),
                      json.dumps(perfil.get('mmp_usados') or {}),
                      json.dumps(perfil.get('zonas') or []),
                      json.dumps(ent), avisos or None,
                      'power_curves / Intervals.icu + peso dos Sheets'))
-                escrito['perfil'] = {'lt1_w': lim.get('lt1_w'),
-                                     'mlss_w': mad.get('mlss_at_w')}
+                escrito['perfil'] = {'lt1_w': lt1, 'mlss_w': mlss,
+                                     'mlss_fonte': anc.get('mlss_fonte')}
 
             if 'limiares' in quais:
                 n = 0

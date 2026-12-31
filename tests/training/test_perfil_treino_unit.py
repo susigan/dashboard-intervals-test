@@ -62,6 +62,9 @@ class PerfilTreino(unittest.TestCase):
         self.assertEqual(b['a1'], {'bp1': 0.75, 'bp2': 0.5, 'confianca': [None, None], 'padrao': True})
         self.assertFalse(b['cp']['gravado'])
         self.assertEqual(len(d['classes']), 13)
+        # o catálogo anterior continua disponível
+        self.assertEqual(len(d['regras']), 10)
+        self.assertEqual({t['training_type_code'] for t in d['auxiliares']}, {'IMT', 'ISO'})
 
     def test_sem_limiar_so_cp(self):
         r = app_mod.app.test_client().get('/api/training/perfil').get_json()['modalidades']

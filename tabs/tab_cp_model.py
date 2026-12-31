@@ -4,11 +4,8 @@ Os MMP vêm da tabela power_curves, sincronizada da API da Intervals.icu —
 a mesma fonte do perfil metabólico, para o CP e o MLSS não assentarem em
 números diferentes.
 
-Quatro secções:
-  1. Modelos de CP com SEE%, escolha do utilizador e curva P(t)
-  2. Calculadora Concept2 (só Row e Ski)
-  3. Gravação de instantâneos, com data de referência à escolha
-  4. Histórico: como o CP e os limiares se moveram ao longo do tempo
+Secções: modelos de CP com SEE% e curva P(t), gravação de instantâneos
+(com data de referência) e histórico.
 """
 
 from tabs.base import page
@@ -16,7 +13,14 @@ from tabs.base import page
 SLUG = 'cp'
 
 BODY = """
-<div class="wrap">
+<style>
+ #cpw input[type=checkbox]{min-width:0;width:auto;margin:0}
+ #cpw input[type=number]{min-width:0}
+ #cpw button{background:#1c2331;border:1px solid #30363d;color:#c9d1d9;border-radius:6px;padding:5px 10px;font:inherit;font-size:12px;cursor:pointer}
+ #cpw button:hover{background:#22304a}
+ #cpw .aviso{font-size:12px;color:#8b949e;margin:3px 0;border-left:2px solid;padding-left:8px}
+</style>
+<div id="cpw">
 
   <h1>CP Model</h1>
 
@@ -50,12 +54,12 @@ BODY = """
 
   <div id="cpRun" style="display:none;margin-bottom:18px;">
    <h2>Velocidade crítica (pace)</h2>
-   <p style="color:#8b949e;font-size:13px;margin:-4px 0 10px;">Na corrida, a potência do relógio vem da velocidade. A velocidade crítica (CS) e o D′ saem dos teus melhores paces de 2 a 20 min, no mesmo período. Ficam ao lado do CP de potência e mostram se os dois concordam.</p>
+   <p style="color:#8b949e;font-size:13px;margin:-4px 0 10px;">CS e D′ dos melhores paces de 2 a 20 min, no mesmo período do CP.</p>
    <div id="cpRunCards" style="display:flex;flex-wrap:wrap;gap:10px;margin-bottom:10px;"></div>
    <div id="cpRunTxt" style="font-size:13.5px;color:#c9d1d9;margin-bottom:10px;"></div>
    <div style="overflow-x:auto;"><table class="cpt" id="cpRunTab" style="font-size:13px;border-collapse:collapse;min-width:620px;"></table></div>
    <h3 style="font-size:14px;margin:16px 0 6px;">Custo (W/kg ÷ m/s) de cada corrida</h3>
-   <p style="color:#8b949e;font-size:12.5px;margin:0 0 6px;">Quanto mais estável, mais a potência e o pace dizem o mesmo. Um ponto muito acima ou abaixo costuma ser GPS, vento ou calibração.</p>
+   <p style="color:#8b949e;font-size:12.5px;margin:0 0 6px;">Um ponto fora da linha costuma ser GPS, vento ou calibração.</p>
    <svg id="cpRunSerie" width="100%" height="150" style="background:#0d1117;border:1px solid #30363d;border-radius:6px;"></svg>
   </div>
 
@@ -114,11 +118,7 @@ BODY = """
     <button onclick="cpGuardar()">Guardar</button>
     <span id="cpGuardarEstado" style="color:#8b949e;font-size:12px;margin-left:8px;"></span>
   </div>
-  <p style="color:#8b949e;font-size:11px;">
-    A data de referência é a data <b>a que o instantâneo diz respeito</b>, não
-    a de hoje: podes gravar hoje um retrato de uma season passada. Gravar duas
-    vezes a mesma modalidade, season e data substitui em vez de duplicar,
-    portanto podes corrigir sem acumular lixo.</p>
+  <p style="color:#8b949e;font-size:11px;">Grava o modelo escolhido com as durações, os valores editados e o período que estão na página. A mesma data substitui a gravação anterior.</p>
 
   <h2>Histórico</h2>
   <div class="controls">
@@ -134,7 +134,7 @@ BODY = """
 """
 
 JS = """
-let CP = null, HIST = null, CP_AJUSTES = '';
+let CP = null, HIST = null, CP_AJUSTES = '', CP_OPCOES = {};
 let CP_ESCALA = null, CP_PONTOS = [], CP_DURS = [];
 // Corrida: pace equivalente de uma potencia, em plano (custo habitual e peso)
 let RUNEQ = null;
@@ -239,6 +239,7 @@ function cpCarregar(){
  if(!document.getElementById('cpUsarPmax').checked) q += '&usar_pmax=0';
  if(!document.getElementById('cpExclDup').checked) q += '&duplicados=manter';
  q += CP_AJUSTES;
+ CP_OPCOES = Object.fromEntries(new URLSearchParams(q.slice(1)));
  fetch('/api/cp/modelos/' + mod + q).then(r=>r.json()).then(function(d){
   CP = d;
   if(d.status !== 'ok' || !d.ok){
@@ -290,7 +291,6 @@ function cpPeriodos(){
  }).catch(function(){});
 }
 
-function cpSeasons(d){ /* periodos agora vêm de cpPeriodos() */ }
 
 function cpSensib(){
  const box = document.getElementById('cpSensib');
@@ -369,9 +369,7 @@ function cpMMPEdit(){
  const pc = CP.pace_dos_mmp || {};
  if(!todas.length){ box.innerHTML=''; return; }
  let h = '<div style="color:#8b949e;font-size:11px;margin-bottom:6px;">'
-  + 'Watts e segundos que entram no ajuste. Podes alterar qualquer um para '
-  + 'ver quanto do CP depende dele — com um grau de liberdade, isso diz mais '
-  + 'do que o SEE%. Cinzento = excluído do ajuste.</div>'
+  + 'Edita um valor para ver quanto o CP depende dele. Apagado = fora do ajuste.</div>'
   + '<div style="display:flex;flex-wrap:wrap;align-items:flex-end;">';
  todas.forEach(function(p){
   const dentro = !!usados[p.t];
@@ -422,11 +420,7 @@ function cpMMPEdit(){
          + (v ? Math.round(v)+'W' : '—') + '</td>'; }).join('')
     + '<td style="color:#8b949e;">' + c.n_duracoes + '/' + durs.length + '</td></tr>';
   });
-  h += '</table><p style="color:#8b949e;font-size:11px;margin-top:6px;">'
-   + 'No modo <b>coerente</b> usa-se a linha marcada: todas as durações da '
-   + 'mesma época, para a curva descrever um atleta que existiu. O modo '
-   + '<b>recuo</b> escolhe o melhor de cada coluna, o que preenche tudo mas '
-   + 'pode misturar anos.</p></details>';
+  h += '</table></details>';
  }
  box.innerHTML = h;
 }
@@ -454,27 +448,16 @@ function cpAplicarMMP(){
 
 function cpValidacao(){
  const av = (CP && CP.validacao) || [];
+ const ret = (CP && CP.duplicados_retidos) || [];
  const box = document.getElementById('cpValidacao');
  if(!av.length && !ret.length){ box.innerHTML=''; return; }
- const ret = (CP && CP.duplicados_retidos) || [];
  const cores = {alto:'#F85149', medio:'#F0883E', baixo:'#8b949e', ok:'#3FB950'};
  const icones = {alto:'\u25CF', medio:'\u25CF', baixo:'\u25CB', ok:'\u2713'};
- let h = '';
- if(ret.length) h += '<p style="font-size:11px;color:#8b949e;margin:4px 0;'
-  + 'border-left:2px solid #F0883E;padding-left:8px;">'
-  + '<b style="color:#F0883E;">\u25CF</b> '
-  + ret.map(function(r){ return Math.round(r.t/60*10)/10 + 'min e '
-      + Math.round(r.igual_a_t/60*10)/10 + 'min têm a mesma potência ('
-      + Math.round(r.w) + ' W)'; }).join('; ')
-  + '. Foram mantidos porque excluí-los deixava menos de três durações — '
-  + 'mas contam como uma observação só, e o ajuste tem menos informação do '
-  + 'que o número de pontos sugere.</p>';
- av.forEach(function(a){
-  const c = cores[a.gravidade] || '#8b949e';
-  h += '<p style="font-size:11px;color:#8b949e;margin:4px 0;border-left:2px solid '
-   + c + ';padding-left:8px;"><b style="color:' + c + ';">'
-   + (icones[a.gravidade]||'') + '</b> ' + a.texto + '</p>';
- });
+ const ordem = {alto:0, medio:1, baixo:2, ok:3};
+ const linha = (g,t)=>'<p class="aviso" style="border-color:'+cores[g]+'"><b style="color:'+cores[g]+'">'+icones[g]+'</b> '+t+'</p>';
+ let h = ret.map(r=>linha('medio', Math.round(r.t/60*10)/10 + ' e ' + Math.round(r.igual_a_t/60*10)/10
+    + ' min com a mesma potência (' + Math.round(r.w) + ' W): contam como um ponto só.')).join('');
+ av.slice().sort((a,b)=>ordem[a.gravidade]-ordem[b.gravidade]).forEach(a=>{ h += linha(a.gravidade in cores ? a.gravidade : 'baixo', a.texto); });
  box.innerHTML = h;
 }
 
@@ -486,7 +469,8 @@ function cpTabela(){
  });
  const temPace = !!(CP.pace_dos_mmp);
  const sel = document.getElementById('cpModeloEscolhido');
- sel.innerHTML = nomes.map(n=>'<option>'+n+'</option>').join('');
+ sel.innerHTML = nomes.filter(n=>ms[n].wp_kj>=5 && ms[n].wp_kj<=30)
+   .map(n=>'<option>'+n+'</option>').join('');
  let h = '<table style="width:100%;border-collapse:collapse;font-size:12px;">'
   +'<tr style="color:#8b949e;text-align:left;border-bottom:1px solid #21262d;">'
   +'<th style="padding:6px;">Modelo</th><th>CP</th>'+(temPace?'<th>Pace do CP</th>':'')+'<th>W\\u2032</th>'
@@ -531,18 +515,8 @@ function cpTabela(){
         + 'de potências.'
       : 'Sem pace: ' + (rp.nota || rp.erro || 'dados insuficientes'))
    + '</p>';
- if(CP.mmp60_val)
-  h += '<p style="color:#8b949e;font-size:11px;margin-top:6px;">MMP60 = '
-    + Math.round(CP.mmp60_val) + ' W. Não entra em nenhum ajuste — serve de '
-    + 'validação externa: um CP acima do MMP60 é impossível, porque o CP é '
-    + 'por definição sustentável mais tempo do que 60 minutos.</p>';
- h += '<p style="color:#8b949e;font-size:11px;">Só o M1, o M2 e o M3 competem '
-  + 'pelo lugar de escolhido: usam as mesmas ' + ((CP.duracoes_classicas||[]).length)
-  + ' durações e os mesmos 2 parâmetros, portanto o SEE% é comparável entre '
-  + 'eles. Os restantes usam mais pontos e mais parâmetros — aparecem como '
-  + 'informativos porque um SEE% mais baixo neles não significa ajuste melhor, '
-  + 'significa outra coisa a ser medida.</p>';
- h += '<p style="color:#8b949e;font-size:11px;">' + (CP.nota_see||'') + '</p>';
+ h += '<p style="color:#8b949e;font-size:11px;margin-top:6px;">Só o M1, o M2 e o M3 disputam o escolhido; os outros são informativos. '
+  + (CP.nota_see||'') + '</p>';
  document.getElementById('cpModelos').innerHTML = h;
 }
 
@@ -809,55 +783,30 @@ function cpAnalise(){
  const noAjuste = rs.filter(r=>r.no_ajuste);
  const maxErro = noAjuste.length
    ? Math.max.apply(null, noAjuste.map(r=>Math.abs(r.erro_pct))) : null;
- let h = '';
- h += '<p style="font-size:11px;color:#8b949e;"><b style="color:#c9d1d9;">'
-  + 'W\u2032 ponto a ponto</b> — t × (P − CP) calculado em cada duração. Se '
-  + 'uma reserva finita única descrevesse o esforço, os pontos cairiam todos '
-  + 'sobre a média. Verde são os que estão dentro de '
-  + Math.round(jn[0]/60) + '–' + Math.round(jn[1]/60) + ' min, onde o modelo '
-  + 'hiperbólico é válido; laranja os que estão fora e não deviam pesar.';
- if(v && vj) h += ' Aqui: ' + v.metricas.cv + '% de variação em todos os '
-  + 'pontos contra ' + vj.metricas.cv + '% só dentro da janela.';
- h += '</p>';
- h += '<p style="font-size:11px;color:#8b949e;"><b style="color:#c9d1d9;">'
-  + 'Resíduos</b> — quanto o modelo erra em cada duração, em watts. As '
-  + 'coloridas entraram no ajuste; as cinzentas foram excluídas pelo grid '
-  + 'search e servem de teste fora da amostra, que é a única verificação '
-  + 'honesta com tão poucos pontos.';
- if(maxErro!=null) h += ' O maior erro dentro da amostra é ' + maxErro + '%.';
+ let h = '<p style="font-size:11px;color:#8b949e;"><b style="color:#c9d1d9;">W\u2032 ponto a ponto</b>: '
+  + 't × (P − CP) em cada duração; devia ser constante. Verde dentro de '
+  + Math.round(jn[0]/60) + '–' + Math.round(jn[1]/60) + ' min, laranja fora.'
+  + (v && vj ? ' Varia ' + v.metricas.cv + '% em todos e ' + vj.metricas.cv + '% na janela.' : '')
+  + '</p><p style="font-size:11px;color:#8b949e;"><b style="color:#c9d1d9;">Resíduos</b>: '
+  + 'observado menos previsto. Cinzentos ficaram fora do ajuste.'
+  + (maxErro!=null ? ' Maior erro no ajuste ' + maxErro + '%.' : '');
  const fora = rs.filter(r=>!r.no_ajuste);
- if(fora.length) h += ' Fora da amostra: '
-  + fora.map(r=>Math.round(r.t/60*10)/10+'min erra '
-      +(r.erro_w>0?'+':'')+r.erro_w+'W ('+r.erro_pct+'%)').join(', ') + '.';
+ if(fora.length) h += ' Fora: ' + fora.map(r=>Math.round(r.t/60*10)/10+' min '
+      +(r.erro_w>0?'+':'')+r.erro_w+' W').join(', ') + '.';
  h += '</p>';
  el.innerHTML = h;
 }
 
 function cpGloss(){
  const m = (CP.modelos||{})[(CP.melhor||{}).nome] || {};
+ const li = (t,d)=>'<p style="font-size:11px;color:#8b949e;margin:3px 0;"><b style="color:#c9d1d9;">'+t+'</b>: '+d+'</p>';
  document.getElementById('cpGlossario').innerHTML =
-  '<p style="font-size:11px;color:#8b949e;"><b style="color:#c9d1d9;">Pontos brancos</b>'
-  + ' — os MMP reais, tirados das power curves da Intervals.icu. São o que o'
-  + ' ajuste tenta reproduzir.</p>'
-  + '<p style="font-size:11px;color:#8b949e;"><b style="color:#c9d1d9;">Curvas coloridas</b>'
-  + ' — P(t) = CP + W\\u2032/t de cada modelo. A mais espessa é a de menor SEE%.'
-  + ' Divergirem muito entre si nas durações longas é normal e é o próprio'
-  + ' aviso: o CP está a ser extrapolado para fora do intervalo testado.</p>'
-  + '<p style="font-size:11px;color:#8b949e;"><b style="color:#58A6FF;">Linha CP</b>'
-  + ' — a assímptota horizontal do modelo escolhido: a potência que a curva'
-  + ' nunca cruza para baixo. É a fronteira entre o domínio pesado e o'
-  + ' severo, não a FTP.</p>'
-  + '<p style="font-size:11px;color:#8b949e;"><b style="color:#8b949e;">Linha MMP60</b>'
-  + ' — o melhor de 60 minutos, deixado deliberadamente fora de todos os'
-  + ' ajustes. Se o CP ficar acima dele, o modelo está errado.</p>'
-  + '<p style="font-size:11px;color:#8b949e;"><b style="color:#c9d1d9;">W\\u2032</b>'
-  + ' — o trabalho finito disponível acima do CP, em kJ. Tempo até à'
-  + ' exaustão a uma potência P é W\\u2032/(P − CP)'
-  + (m.cp&&m.wp ? '; a ' + Math.round(m.cp+50) + ' W dá '
-     + Math.round(m.wp/50) + ' s' : '') + '.</p>'
-  + '<p style="font-size:11px;color:#8b949e;"><b style="color:#c9d1d9;">SEE%</b>'
-  + ' — erro padrão do ajuste sobre a potência média. Mede proximidade aos'
-  + ' pontos, não veracidade do CP.</p>';
+  li('Pontos','os MMP das power curves da Intervals.icu')
+  + li('Curvas','P(t) = CP + W\u2032/t de cada modelo; a mais grossa é o escolhido')
+  + li('Linha CP','a assímptota do modelo escolhido')
+  + li('Linha MMP60','o melhor de 60 min, fora de todos os ajustes')
+  + li('W\u2032','trabalho acima do CP; tempo até à exaustão = W\u2032/(P − CP)'
+     + (m.cp&&m.wp ? ', a ' + Math.round(m.cp+50) + ' W dá ' + Math.round(m.wp/50) + ' s' : ''));
 }
 
 function cpDetalhe(){
@@ -912,10 +861,13 @@ function cpGuardar(){
      season: (CP||{}).season,
      data_referencia: document.getElementById('cpDataRef').value || null,
      modelo_cp: document.getElementById('cpModeloEscolhido').value || null,
+     opcoes: CP_OPCOES,
      guardar: quais})})
  .then(r=>r.json()).then(function(d){
   if(d.status==='erro'){ est.textContent = 'erro: ' + d.mensagem; return; }
+  const c = (d.escrito||{}).cp;
   est.textContent = 'guardado em ' + d.data_referencia
+    + (c ? ' · ' + c.modelo + ' · CP ' + Math.round(c.cp_w) + ' W · W\u2032 ' + (c.wp_j/1000).toFixed(1) + ' kJ' : '')
     + (d.status==='gravado_sem_upload' ? ' (local; Drive falhou: '+d.drive+')' : '');
   cpHistorico();
  }).catch(e=>{ est.textContent = 'erro: ' + e.message; });

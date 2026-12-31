@@ -554,7 +554,7 @@ function cpDraw(){
  if(CP.mmp60_val){ tmax=Math.max(tmax,3600); pmin=Math.min(pmin,CP.mmp60_val); }
  const CURVA = CP.curva_mmp || [];
  if(CURVA.length){
-  // a curva completa vai de 1 s a 2 h; o eixo vertical acompanha os
+  // a curva das 9 duracoes guardadas (1 s a 60 min); o eixo vertical acompanha os
   // esforcos de 30 s para cima e o sprint fica cortado no topo
   tmin=1; tmax=Math.max(tmax, CURVA[CURVA.length-1].t)*1.1;
   CURVA.forEach(function(p){ if(p.t>=30) pmax=Math.max(pmax,p.w); pmin=Math.min(pmin,p.w); });

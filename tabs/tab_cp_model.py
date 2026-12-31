@@ -143,6 +143,7 @@ BODY = """
   </div>
   <div class="chartbox"><canvas id="chHist" height="280"></canvas></div>
   <div id="cpHistTabela" style="overflow-x:auto;margin-top:8px;"></div>
+  <div id="cpFiab" style="overflow-x:auto;margin-top:8px;"></div>
 
 </div>
 """
@@ -1068,6 +1069,60 @@ function cpHistorico(){
     + (d.cp||[]).length + ' registos de CP';
   histDraw(); histTabela();
  }).catch(e=>{ est.textContent = 'erro: ' + e.message; });
+ cpFiabilidade();
+}
+
+// Fiabilidade dos campos da Intervals.icu: backtest de cada campo contra os
+// testes Moxy gravados e o CP de cada season, recalculado a cada pedido
+// (os campos com erro continuam a ser lidos e voltam a contar quando
+// passarem a regra). Substitui a comparacao entre instantaneos gravados.
+function cpFiabilidade(){
+ const box=document.getElementById('cpFiab'); if(!box) return;
+ const mod=document.getElementById('cpModalidade').value;
+ box.innerHTML='<span style="color:#8b949e;font-size:12px;">a calcular a fiabilidade dos campos…</span>';
+ fetch('/api/metabol/limiares_externos/'+mod+'?todas=1').then(r=>r.json()).then(function(d){
+  const f=d.fiabilidade||{};
+  if(!f.ok){ box.innerHTML='<span style="color:#8b949e;font-size:12px;">fiabilidade indisponível'+(f.erro?': '+f.erro:'')+'</span>'; return; }
+  const COR={fidedigno:'#3FB950',possivel:'#E3B341',erro:'#F85149',configuracao:'#8b949e',sem_teste:'#8b949e',sem_referencia:'#6e7681'};
+  const ORD={fidedigno:0,possivel:1,erro:2,sem_teste:3,configuracao:4,sem_referencia:5};
+  const tag=c=>'<span style="font-size:11px;padding:1px 7px;border-radius:10px;border:1px solid '+COR[c.veredicto]+';color:'+COR[c.veredicto]+';">'+(c.rotulo_veredicto||c.veredicto)+'</span>';
+  const vs=c=>c.vies==null?'—':(c.vies>0?'+':'')+String(c.vies).replace('.',',')+(c.unidade==='bpm'?' bpm':' %');
+  const cs=(f.campos||[]).slice().sort((a,b)=>(ORD[a.veredicto]-ORD[b.veredicto])||(a.rotulo<b.rotulo?-1:1));
+  const th='style="padding:6px;"';
+  let h='<h3 style="font-size:13px;color:#8b949e;margin-top:16px;">Fiabilidade dos campos da Intervals.icu</h3>'
+   +'<div style="font-size:11px;color:#8b949e;">Mediana de cada campo na season de cada teste Moxy, contra o BP1 (limiar aeróbio) ou o BP2 (limiar) desse teste; os campos em FC comparam-se em bpm. '
+   +f.n_testes_moxy+' teste'+(f.n_testes_moxy===1?'':'s')+' Moxy nesta modalidade. Recalculado a cada visita: um campo com erro continua a ser lido e volta a contar quando passar a regra.</div>'
+   +'<table style="width:100%;border-collapse:collapse;font-size:12px;margin-top:6px;">'
+   +'<tr style="color:#8b949e;text-align:left;border-bottom:1px solid #21262d;"><th '+th+'>Campo</th><th>Contra o Moxy</th><th>DP</th><th>Contra o CP</th><th>Testes</th><th>Acompanha o CP</th><th>Veredicto</th><th>Porquê</th></tr>';
+  cs.forEach(function(c){
+   h+='<tr style="border-bottom:1px solid #161b22;"><td style="padding:6px;"><b>'+c.rotulo+'</b></td>'
+    +'<td>'+vs(c)+'</td><td style="color:#8b949e;">'+(c.dp==null?'—':String(c.dp).replace('.',','))+'</td>'
+    +'<td>'+(c.vies_cp_pct==null?'—':(c.vies_cp_pct>0?'+':'')+String(c.vies_cp_pct).replace('.',',')+' %')+'</td>'
+    +'<td>'+(c.n||0)+'</td><td style="color:#8b949e;">'+(c.r_cp==null?'—':'r = '+String(c.r_cp).replace('.',','))+'</td>'
+    +'<td>'+tag(c)+'</td><td style="color:#8b949e;font-size:11px;">'+(c.motivo||'')+'</td></tr>';
+  });
+  h+='</table><div style="font-size:11px;color:#8b949e;margin-top:4px;">Fidedigno: |viés| ≤ '+f.regras.fidedigno_pct+' % (ou '+f.regras.fidedigno_bpm+' bpm) em 2 ou mais testes · Possível: ≤ '
+   +f.regras.possivel_pct+' % (ou '+f.regras.possivel_bpm+' bpm), ou só 1 teste · Erro: acima disso. No consenso entram só os fidedignos e o Moxy; os possíveis só no limiar aeróbio, quando não há Moxy.</div>';
+  // evolucao por season
+  const ev=f.evolucao||[];
+  const nomes=cs.filter(c=>['configuracao','sem_referencia'].indexOf(c.veredicto)<0).map(c=>c.rotulo)
+   .filter(n=>ev.some(e=>e.campos[n]));
+  if(ev.length && nomes.length){
+   const vc={}; cs.forEach(c=>vc[c.rotulo]=c.veredicto);
+   h+='<h3 style="font-size:13px;color:#8b949e;margin-top:16px;">Evolução por season</h3>'
+    +'<table style="width:100%;border-collapse:collapse;font-size:12px;">'
+    +'<tr style="color:#8b949e;text-align:left;border-bottom:1px solid #21262d;"><th '+th+'>Season</th><th>CP</th><th>BP1</th><th>BP2</th>'
+    +nomes.map(n=>'<th style="color:'+COR[vc[n]]+';">'+n+'</th>').join('')+'</tr>';
+   ev.slice().reverse().forEach(function(e){
+    const r=v=>v==null?'—':Math.round(v);
+    h+='<tr style="border-bottom:1px solid #161b22;"><td style="padding:6px;">'+e.season+(e.teste?' <span style="color:#8b949e;font-size:11px;">(teste '+e.teste+')</span>':'')+'</td>'
+     +'<td><b>'+r(e.cp_w)+'</b></td><td>'+r(e.bp1_w)+'</td><td>'+r(e.bp2_w)+'</td>'
+     +nomes.map(n=>{const x=e.campos[n]; return '<td style="color:'+(x?COR[vc[n]]:'#6e7681')+';">'+(x?Math.round(x.v)+(x.un==='bpm'?' bpm':''):'—')+'</td>';}).join('')+'</tr>';
+   });
+   h+='</table><div style="font-size:11px;color:#8b949e;margin-top:4px;">Watts, menos onde diz bpm. A cor de cada campo é o seu veredicto.</div>';
+  }
+  box.innerHTML=h;
+ }).catch(e=>{ box.innerHTML='<span style="color:#8b949e;font-size:12px;">erro: '+e.message+'</span>'; });
 }
 
 function histDraw(){
@@ -1172,33 +1227,6 @@ function histTabela(){
  });
  h += '</table>';
 
- // intervalos dos campos externos ao longo do tempo
- const lc = (HIST && HIST.limiares_por_campo) || {};
- const campos = Object.keys(lc).sort();
- if(campos.length){
-  h += '<h3 style="font-size:13px;color:#8b949e;margin-top:16px;">Intervalos dos campos ao longo do tempo</h3>'
-   + '<table style="width:100%;border-collapse:collapse;font-size:12px;">'
-   + '<tr style="color:#8b949e;text-align:left;border-bottom:1px solid #21262d;">'
-   + '<th style="padding:6px;">Campo</th><th>Primeiro</th><th>Último</th>'
-   + '<th>Δ mediana</th><th>Amplitude p25–p75</th></tr>';
-  campos.forEach(function(k){
-   const v = lc[k].slice().sort((a,b)=> a.data<b.data?-1:1);
-   const a = v[0], b = v[v.length-1];
-   const delta = (a.p50!=null && b.p50!=null) ? Math.round((b.p50-a.p50)*10)/10 : null;
-   const cor = delta==null ? '#8b949e' : delta>0 ? '#3FB950' : '#F0883E';
-   h += '<tr style="border-bottom:1px solid #161b22;">'
-    + '<td style="padding:6px;">' + k + '</td>'
-    + '<td style="color:#8b949e;">' + a.data + ': ' + a.p50 + '</td>'
-    + '<td>' + b.data + ': <b>' + b.p50 + '</b></td>'
-    + '<td style="color:' + cor + ';">' + (delta==null?'—':(delta>0?'+':'')+delta) + '</td>'
-    + '<td style="color:#8b949e;">' + a.p25 + '–' + a.p75 + ' → ' + b.p25 + '–' + b.p75 + '</td>'
-    + '</tr>';
-  });
-  h += '</table><p style="color:#8b949e;font-size:11px;">A amplitude p25–p75 a '
-   + 'estreitar significa estimativas mais consistentes entre sessões; a '
-   + 'alargar significa o contrário, e nesse caso a mediana move-se sem que '
-   + 'isso queira dizer que o limiar mudou.</p>';
- }
  document.getElementById('cpHistTabela').innerHTML = h;
  document.querySelectorAll('#cpHistTabela .cpDel').forEach(function(b){
   b.onclick = function(){ cpApagar(b.dataset.dt, b.dataset.sea); };

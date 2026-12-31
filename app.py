@@ -4305,6 +4305,107 @@ def _correlacao_campos(por_data):
         return {'ok': False, 'erro': f'{type(e).__name__}: {e}'}
 
 
+# veredictos por modalidade (rotulo -> veredicto), para uma modalidade sem
+# testes Moxy herdar o 'erro' de um campo que falha em todas as outras
+_VEREDICTOS_POR_MOD = {}
+
+
+def _fiabilidade_dos_campos(modalidade, saida, marcos, peso, sem_heranca=False):
+    """Poe em cada campo de 'saida' o veredicto do backtest (fidedigno,
+    possivel, erro, configuracao, sem_teste) e devolve o resumo e a
+    evolucao por season para a pagina. Nunca falha o pedido."""
+    try:
+        sys.path.insert(0, os.path.join(
+            os.path.dirname(os.path.abspath(__file__)), 'utils'))
+        import fiabilidade_campos as fc
+        from config import season_de
+        # testes Moxy gravados desta modalidade
+        testes = []
+        try:
+            import drive_db_moxy_vst as _mv
+            _cn = _mv.get_moxy_vst_conn()
+            try:
+                testes = [t for t in _mv.listar_moxy_limiares(_cn, modalidade)
+                          if t.get('bp1_w') or t.get('bp2_w')]
+            finally:
+                _cn.close()
+        except Exception:
+            testes = []
+        # CP gravado de cada season (o ultimo de cada uma)
+        cp_sea = {}
+        try:
+            import drive_db_perfil as _ddp
+            _cn = _ddp.get_conn()
+            for sea, cp in _cn.execute(
+                    "SELECT season, cp_w FROM cp_resultados WHERE modalidade = ? "
+                    "AND season IS NOT NULL ORDER BY data_referencia",
+                    (modalidade,)).fetchall():
+                if cp:
+                    cp_sea[sea] = float(cp)
+            _cn.close()
+        except Exception:
+            cp_sea = {}
+
+        def _sd(d):
+            return season_de(str(d)[:10], marcos) if d else None
+
+        avaliados = {}
+        for c in saida:
+            if fc._e_medido(c):
+                continue
+            r = fc.avaliar_campo(c, testes, cp_sea, _sd, peso)
+            avaliados[c.get('rotulo')] = r
+        if testes:
+            _VEREDICTOS_POR_MOD[modalidade] = {k: v['veredicto']
+                                               for k, v in avaliados.items()}
+        elif not sem_heranca:
+            # sem testes: herda das modalidades que os tem
+            for outra in ('Bike', 'Row', 'Ski', 'Run'):
+                if outra != modalidade and outra not in _VEREDICTOS_POR_MOD:
+                    try:
+                        limiares_externos_dados(outra, {'todas': '1',
+                                                        '_sem_heranca': '1'})
+                    except Exception:
+                        pass
+            outras = [v for k, v in _VEREDICTOS_POR_MOD.items() if k != modalidade]
+            for rot, r in avaliados.items():
+                if r['veredicto'] == 'sem_teste':
+                    v, porque = fc.herdar('sem_teste', rot, outras)
+                    if porque:
+                        r['veredicto'], r['motivo'] = v, porque
+        for c in saida:
+            r = avaliados.get(c.get('rotulo'))
+            if r:
+                c['veredicto'] = r['veredicto']
+                c['fiabilidade'] = r
+        # ordem cronologica: pelo inicio de cada season (marcos) ou pelo
+        # proprio nome ('January 2026')
+        _ini = {nome: ini for ini, nome in (marcos or [])}
+
+        def _ordem(sea):
+            if _ini.get(sea):
+                return _ini[sea]
+            try:                       # 'January 2026' -> '2026-01'
+                return datetime.strptime(sea, '%B %Y').strftime('%Y-%m')
+            except Exception:
+                return str(sea)
+        seasons = sorted({s for c in saida for s in (c.get('p50_por_season') or {})}
+                         | set(cp_sea), key=_ordem)
+        return {'ok': True, 'n_testes_moxy': len(testes),
+                'testes': [{'data': t.get('data'), 'season': _sd(t.get('data')),
+                            'bp1_w': t.get('bp1_w'), 'bp2_w': t.get('bp2_w'),
+                            'bp1_bpm': t.get('bp1_bpm'), 'bp2_bpm': t.get('bp2_bpm'),
+                            'cp_w': cp_sea.get(_sd(t.get('data')))}
+                           for t in testes],
+                'campos': [{'rotulo': k, 'rotulo_veredicto': fc.ROTULO.get(v['veredicto']),
+                            **v} for k, v in avaliados.items()],
+                'evolucao': fc.evolucao(saida, testes, cp_sea, _sd, peso, seasons),
+                'regras': {'fidedigno_pct': fc.FIDEDIGNO_PCT, 'possivel_pct': fc.POSSIVEL_PCT,
+                           'fidedigno_bpm': fc.FIDEDIGNO_BPM, 'possivel_bpm': fc.POSSIVEL_BPM}}
+    except Exception as e:
+        return {'ok': False, 'erro': f'{type(e).__name__}: {e}'}
+
+
 def limiares_externos_dados(modalidade, args):
     """Campos da Intervals.icu que estimam o mesmo que o modelo, com quartis.
 
@@ -4637,6 +4738,11 @@ def limiares_externos_dados(modalidade, args):
                                   x['watts_equivalente'] is None,
                                   x['watts_equivalente'] or 0,
                                   x['rotulo']))
+        # ── fiabilidade: backtest de cada campo contra os testes Moxy ──
+        # O veredicto e' recalculado a cada pedido; os campos com erro
+        # continuam a ser lidos e voltam a contar quando passarem a regra.
+        fiab = _fiabilidade_dos_campos(modalidade, saida, marcos, peso,
+                                       sem_heranca=args.get('_sem_heranca') == '1')
         coerencia = pmet.coerencia_por_grupo(saida, modelo)
 
         _presentes = {x['rotulo'] for x in saida}
@@ -4667,6 +4773,7 @@ def limiares_externos_dados(modalidade, args):
             'erro_modelo': erro_modelo,
             'campos': saida,
             'coerencia_por_grupo': coerencia,
+            'fiabilidade': fiab,
             'peso_usado_kg': peso,
             'campos_nao_encontrados': em_falta,
             'campos_duplicados': duplicados,
@@ -5117,6 +5224,16 @@ def _perfil_metabolico_dados(modalidade, args, com_ancoras=True):
                     _ext = limiares_externos_dados(modalidade, {'todas': '1'})
                     _anc = pmet.ancoras_do_consenso(
                         (_ext or {}).get('coerencia_por_grupo') or {})
+                    # sem LT1 em watts (no Run, sem Moxy, o AeT tem erro), o
+                    # da FC (HRVT1, 'possivel') convertido pela relacao FC-W
+                    # do proprio atleta, quando ela e' fiavel
+                    if not _anc.get('lt1_w') and _anc.get('lt1_bpm'):
+                        _w1 = pmet.watts_de_hr(
+                            (_ext or {}).get('relacao_hr_watts') or {},
+                            _anc['lt1_bpm'])
+                        if _w1:
+                            _anc['lt1_w'] = _w1
+                            _anc['lt1_w_de_fc'] = True
                 except Exception as _e:
                     _anc = {'erro': f'{type(_e).__name__}: {_e}'}
             # PRIORIDADE: medicao optica > consenso dos campos > modelo.
@@ -5173,6 +5290,8 @@ def _perfil_metabolico_dados(modalidade, args, com_ancoras=True):
                 _alertas.append(f"MLSS de Mader acima do melhor de 20 min ({round(_mmp20)} W)")
             res['alertas_mader'] = _alertas
             _origem = ('medição óptica (Moxy)' if _l1_optico else
+                       'HRVT1 convertido pela FC (possível, sem teste Moxy)'
+                       if _anc.get('lt1_w_de_fc') else
                        'consenso da validação externa' if _anc.get('lt1_w')
                        else 'modelo de Mader')
             res['ancoras'] = {

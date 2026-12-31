@@ -3358,6 +3358,11 @@ function pmExtTabela(){
    +(c.constante ? ' <span style="color:#F0883E;font-size:10px;" title="igual '
      +'em todas as sessões — é uma definição do perfil, não uma medição">'
      +'definição</span>' : '')
+   +(c.veredicto && ['fidedigno','possivel','erro'].indexOf(c.veredicto)>=0
+     ? ' <span style="font-size:10px;color:'+({fidedigno:'#3FB950',possivel:'#E3B341',erro:'#F85149'})[c.veredicto]
+       +';" title="backtest contra os testes Moxy: '+((c.fiabilidade||{}).motivo||'').replace(/"/g,'&quot;')
+       +(c.veredicto==='erro'?' — continua a ser lido, mas não entra no consenso':'')+'">'
+       +({fidedigno:'fidedigno',possivel:'possível',erro:'erro'})[c.veredicto]+'</span>' : '')
    +(c.usou_historico_por_falta_na_season
      ? ' <span style="color:#F0883E;font-size:10px;">histórico</span>' : '')
    +(c.origem === 'escadas de aquecimento'

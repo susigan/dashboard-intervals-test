@@ -39,8 +39,8 @@ BODY = r"""
 #tr .mtz td{vertical-align:top;font-size:12.5px} #tr .mtz td.sel,#tr .mtz th.sel{background:#1a2230}
 #tr .zb{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:-1px}
 #tr .zh2{margin:20px 0 8px;color:#c9d1d9;font-size:13px;font-weight:600}
-#tr .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(480px,1fr));gap:10px}
-#tr .card{display:grid;gap:8px;min-width:0}
+#tr .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(480px,1fr));gap:10px;align-items:start}
+#tr .card{display:grid;gap:8px;min-width:0;align-content:start}
 #tr .card header{display:flex;gap:10px;align-items:baseline}
 #tr .cl{font-weight:600;font-size:14.5px}
 #tr .pri{font-size:11.5px;color:var(--pri)} #tr .evi{font-size:11.5px;color:var(--evi)}

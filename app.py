@@ -4936,10 +4936,17 @@ def _perfil_metabolico_dados(modalidade, args, com_ancoras=True):
             return {'status': 'sem_dados', 'season': season_pedida,
                     'mensagem': f'sem power_curves para {modalidade}'}, 200
 
+        # o teto de 1 s e' o mesmo da curva do CP-Model (o padrao, ou o
+        # que o atleta actualizou quando apareceu um valor real acima)
+        try:
+            import api_cp as _apc_t
+            _teto_1s = _apc_t.teto_pmax(modalidade)[0]
+        except Exception:
+            _teto_1s = None
         extraido = pmet.melhores_mmp(
             registos, modalidade, season_activa=season_pedida,
             limiar_max=args.get('limiar_max', type=float),
-            modo=args.get('modo') or 'margem')
+            modo=args.get('modo') or 'margem', pmax_max=_teto_1s)
 
         # o utilizador pode substituir qualquer MMP: ?mmp_180=345&mmp_300=312
         # e ate mudar as duracoes: ?duracoes=180,300,900
@@ -4952,7 +4959,7 @@ def _perfil_metabolico_dados(modalidade, args, com_ancoras=True):
                     extraido = pmet.melhores_mmp(
                         registos, modalidade, season_activa=season_pedida,
                         limiar_max=args.get('limiar_max', type=float),
-                        modo=args.get('modo') or 'margem')
+                        modo=args.get('modo') or 'margem', pmax_max=_teto_1s)
             except Exception:
                 pass
         overrides = {}

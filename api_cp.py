@@ -132,14 +132,70 @@ def _registos(modalidade, janela_dias=None, ate=None):
     # esforcos que o atleta marcou como erro (pico do monitor, GPS) nao
     # entram no CP
     fora = excluidos(modalidade)
-    linhas = [(d, s_, w) for d, s_, w, aid in linhas if str(aid) not in fora]
+    linhas_aid = [(d, s_, w, aid) for d, s_, w, aid in linhas if str(aid) not in fora]
+    linhas = [(d, s_, w) for d, s_, w, _a in linhas_aid]
     registos = [{'date': str(d)[:10] if d else None, 'secs': s, 'watts': w,
-                 'season': season_de(str(d)[:10] if d else None, marcos)}
-                for d, s, w in linhas]
+                 'season': season_de(str(d)[:10] if d else None, marcos),
+                 'activity_id': str(aid) if aid is not None else None}
+                for d, s, w, aid in linhas_aid]
     return registos, linhas, marcos
 
 
 _CACHE_CP_DATA = {}
+
+
+def _tabela_teto(cn):
+    cn.execute("""CREATE TABLE IF NOT EXISTS pmax_teto (
+        modalidade TEXT PRIMARY KEY, teto_w REAL, activity_id TEXT,
+        atualizado TEXT)""")
+    cn.execute("""CREATE TABLE IF NOT EXISTS pmax_teto_ignorados (
+        activity_id TEXT PRIMARY KEY, modalidade TEXT, data TEXT,
+        w REAL, criado TEXT)""")
+
+
+def teto_pmax(modalidade):
+    """Teto da potencia de 1 s desta modalidade: acima dele um valor e'
+    pico do sensor e nao entra na curva nem no perfil metabolico.
+    O gravado (quando o atleta o actualizou) ou o padrao do perfil.
+    -> (teto_w, gravado: bool, ignorados: set de activity_id)"""
+    sys.path.insert(0, _UTILS)
+    import perfil_metabolico as pm
+    padrao = float(pm.PMAX_PLAUSIVEL.get(modalidade, 2000))
+    try:
+        import drive_db_perfil as ddp
+        cn = ddp.get_conn()
+        _tabela_teto(cn)
+        r = cn.execute("SELECT teto_w FROM pmax_teto WHERE modalidade = ?",
+                       (modalidade,)).fetchone()
+        ign = {str(x[0]) for x in cn.execute(
+            "SELECT activity_id FROM pmax_teto_ignorados WHERE modalidade = ?",
+            (modalidade,)).fetchall()}
+        cn.close()
+        if r and r[0]:
+            return float(r[0]), True, ign
+        return padrao, False, ign
+    except Exception:
+        return padrao, False, set()
+
+
+def gravar_teto(modalidade, acao, activity_id, w=None, data=None):
+    """acao 'actualizar': o teto passa a w (o valor era real).
+    acao 'ignorar': o valor desta sessao era pico; deixa de ser apontado."""
+    import drive_db_perfil as ddp
+    agora = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+    cn = ddp.get_conn()
+    _tabela_teto(cn)
+    if acao == 'actualizar':
+        cn.execute("INSERT OR REPLACE INTO pmax_teto VALUES (?,?,?,?)",
+                   (modalidade, float(w), str(activity_id), agora))
+    else:
+        cn.execute("INSERT OR REPLACE INTO pmax_teto_ignorados VALUES (?,?,?,?,?)",
+                   (str(activity_id), modalidade, str(data or '')[:10],
+                    float(w) if w else None, agora))
+    cn.commit()
+    cn.close()
+    limpar_cache_cp_data()
+    ddp.upload_em_fundo()
 
 
 def _tabela_excluidos(cn):
@@ -409,26 +465,42 @@ def limpar_cache_cp_data():
 
 # ── curva de potencia completa ────────────────────────────────────────────
 
-def _curva_completa(registos, seasons=None, modalidade=None):
+def _curva_completa(registos, seasons=None, modalidade=None, teto=None,
+                    ignorados=()):
     """Melhor potencia de cada duracao guardada nas curvas das seasons
     dadas, ou em todas (janela movel ou ano), com a data da sessao onde
     apareceu. Usa as duracoes que as curvas trazem (1, 5, 10, 15, 20, 30,
-    45 s, 1, 1.5, 2, 3, 4, 5 min...). Os valores sao os da Intervals.icu,
-    sem cortes.
+    45 s, 1, 1.5, 2, 3, 4, 5 min...).
+
+    Uma sessao com um valor acima do teto da modalidade (potencia de 1 s)
+    fica de fora da curva: e' pico do sensor. Volta em 'acima' (menos as
+    que o atleta ja' marcou como pico), para ele decidir se o teto sobe.
 
     As seasons sao as de onde vem o conjunto de MMP do ajuste (o modo
     'margem' vai buscar duracoes a seasons anteriores): so' com a season
-    actual, a linha ficava abaixo dos proprios pontos do ajuste."""
+    actual, a linha ficava abaixo dos proprios pontos do ajuste.
+    -> (curva [{t, w, data}], acima [{activity_id, data, t, w}])"""
     if isinstance(seasons, str):
         seasons = {seasons}
     sys.path.insert(0, _UTILS)
     import perfil_metabolico as pm
-    melhor = {}
+    melhor, acima = {}, {}
     for r in registos or []:
         if seasons and r.get('season') not in seasons:
             continue
         data, _s, indice = pm._indice_curva(r)
         if not indice:
+            continue
+        pico = max((w for d, w in indice.items() if w and 0 < d <= 7200),
+                   default=0)
+        if teto and pico > teto:
+            # um pico acima do teto denuncia a sessao inteira (no Run de
+            # 2026-05-17 o de 1 min tambem era falso): fica de fora
+            aid = r.get('activity_id')
+            if aid not in ignorados:
+                d_pico = min(d for d, w in indice.items() if w == pico)
+                acima[aid] = {'activity_id': aid, 'data': data, 't': d_pico,
+                              'w': round(float(pico))}
             continue
         for d, w in indice.items():
             if w and 0 < d <= 7200 and w > melhor.get(d, (0, None))[0]:
@@ -441,7 +513,7 @@ def _curva_completa(registos, seasons=None, modalidade=None):
         if out and out[-1]['w'] > w:
             w, data = out[-1]['w'], out[-1]['data']
         out.append({'t': d, 'w': round(w), 'data': data})
-    return out[::-1]
+    return out[::-1], sorted(acima.values(), key=lambda x: -x['w'])
 
 
 # ── CP de cada season ─────────────────────────────────────────────────────
@@ -675,9 +747,12 @@ def registar(app):
             res['seasons_dos_mmp'] = dados.get('seasons')
             res['recuou_de_season'] = dados.get('recuou')
             res['tem_calculadora_c2'] = False
-            res['curva_mmp'] = _curva_completa(
+            _teto, _gravado, _ign = teto_pmax(modalidade)
+            res['curva_mmp'], _acima = _curva_completa(
                 registos, ({season} | set((dados.get('seasons') or {}).values())
-                           if season else None), modalidade)
+                           if season else None), modalidade, _teto, _ign)
+            res['teto_pmax'] = {'teto_w': _teto, 'gravado': _gravado,
+                                'acima': _acima[:5]}
 
             # pace, so' na corrida: o pace REAL de cada ponto na sessao de
             # onde veio (run_curvas); sem ele, o equivalente em plano com o
@@ -717,6 +792,19 @@ def registar(app):
         except Exception as e:
             return jsonify({'status': 'erro', 'mensagem': str(e),
                             'trace': traceback.format_exc()}), 500
+
+    @app.route('/api/cp/teto_pmax/<modalidade>', methods=['POST'])
+    def api_cp_teto_pmax(modalidade):
+        """Decisao do atleta sobre uma sessao acima do teto de 1 s:
+        {acao: 'actualizar'|'ignorar', activity_id, w, data}."""
+        j = request.get_json(silent=True) or {}
+        acao = j.get('acao')
+        if acao not in ('actualizar', 'ignorar') or not j.get('activity_id'):
+            return jsonify({'status': 'erro', 'mensagem': 'pedido incompleto'}), 400
+        if acao == 'actualizar' and not (j.get('w') and float(j['w']) > 0):
+            return jsonify({'status': 'erro', 'mensagem': 'falta o valor'}), 400
+        gravar_teto(modalidade, acao, j['activity_id'], j.get('w'), j.get('data'))
+        return jsonify({'status': 'ok', 'teto_w': teto_pmax(modalidade)[0]})
 
     @app.route('/api/cp/concordancia/<modalidade>')
     def api_cp_concordancia(modalidade):

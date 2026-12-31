@@ -61,7 +61,7 @@ class TestCurvaCompleta(unittest.TestCase):
                 {'date': '2026-11-02', 'season': 'S', 'secs': [1, 60, 300, 1200],
                  'watts': [1000, 380, 330, 250]},
                 {'date': '2025-11-02', 'season': 'X', 'secs': [300], 'watts': [500]}]
-        cur = api_cp._curva_completa(regs, 'S')
+        cur = api_cp._curva_completa(regs, 'S')[0]
         ws = [p['w'] for p in cur]
         self.assertEqual(ws, sorted(ws, reverse=True))
         self.assertEqual({p['t']: p['w'] for p in cur}[300], 330)   # a season X fica de fora
@@ -72,17 +72,37 @@ class TestCurvaCompleta(unittest.TestCase):
         regs = [{'date': '2026-05-01', 'season': 'S',
                  'secs': [1, 5, 10, 45, 90, 240, 420],
                  'watts': [1500, 700, 650, 500, 420, 330, 300]}]
-        cur = {p['t']: p for p in api_cp._curva_completa(regs, None, 'Run')}
+        cur = {p['t']: p for p in api_cp._curva_completa(regs, None, 'Run')[0]}
         self.assertEqual(sorted(cur), [1, 5, 10, 45, 90, 240, 420])
         self.assertEqual(cur[1]['w'], 1500)            # o valor da Intervals.icu
         self.assertEqual(cur[1]['data'], '2026-05-01')
+
+    def test_teto_corta_e_aponta_a_sessao(self):
+        import api_cp
+        regs = [{'date': '2026-05-17', 'season': 'S', 'activity_id': 'i1',
+                 'secs': [1, 5, 60], 'watts': [1501, 1372, 775]},
+                {'date': '2026-05-01', 'season': 'S', 'activity_id': 'i2',
+                 'secs': [1, 5, 60], 'watts': [770, 700, 500]}]
+        cur, acima = api_cp._curva_completa(regs, None, 'Run', 900)
+        cur = {p['t']: p['w'] for p in cur}
+        self.assertEqual(cur, {1: 770, 5: 700, 60: 500})   # a sessao i1 sai toda
+        self.assertEqual(acima, [{'activity_id': 'i1', 'data': '2026-05-17',
+                                  't': 1, 'w': 1501}])
+        # marcada como pico: continua cortada, mas deixa de ser apontada
+        cur2, acima2 = api_cp._curva_completa(regs, None, 'Run', 900, {'i1'})
+        self.assertEqual(acima2, [])
+        self.assertEqual({p['t']: p['w'] for p in cur2}[1], 770)
+        # teto actualizado para 1501: o valor entra
+        cur3, acima3 = api_cp._curva_completa(regs, None, 'Run', 1501)
+        self.assertEqual({p['t']: p['w'] for p in cur3}[1], 1501)
+        self.assertEqual(acima3, [])
 
     def test_inclui_as_seasons_de_onde_vem_os_mmp(self):
         import api_cp
         regs = [{'date': '2026-11-01', 'season': 'S', 'secs': [300], 'watts': [250]},
                 {'date': '2025-06-01', 'season': 'X', 'secs': [300], 'watts': [330]},
                 {'date': '2024-06-01', 'season': 'Y', 'secs': [300], 'watts': [999]}]
-        cur = api_cp._curva_completa(regs, {'S', 'X'})
+        cur = api_cp._curva_completa(regs, {'S', 'X'})[0]
         self.assertEqual(cur, [{'t': 300, 'w': 330, 'data': '2025-06-01'}])
 
 

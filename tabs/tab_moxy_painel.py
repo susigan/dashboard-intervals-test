@@ -1124,8 +1124,8 @@ function pnVDfa(){
  const m=M[PN.mod]?PN.mod:ms[0],r=M[m],L=r.limiares,f=PN.dfaF||'todas';
  h+='<div class="pn" style="margin-top:18px"><div class="row" style="margin-bottom:6px"><h3 style="margin:0">α1 de cada bloco contra a potência · '+pnEsc(m)+'</h3>'+pnChips()+'</div>'
   +'<div class="chips" id="pnDfaF" role="group" aria-label="Fonte">'+[['todas','Todas as fontes']].concat(Object.entries(PN_DFA_FONTE)).map(([k,v])=>'<button data-f="'+k+'" class="'+(k===f?'on':'')+'" aria-pressed="'+(k===f)+'">'+v+'</button>').join('')+'</div>'
-  +'<svg class="graf" id="pnGdfa" role="img" aria-label="α1 por bloco contra a potência em % do BP2"></svg>'
-  +'<div class="leg"><span><i style="background:#0aac23;height:8px;width:8px;border-radius:4px"></i>abaixo do BP1</span><span><i style="background:'+PN_COR.bp1+';height:8px;width:8px;border-radius:4px"></i>entre BP1 e BP2</span><span><i style="background:'+PN_COR.bp2+';height:8px;width:8px;border-radius:4px"></i>no BP2 ou acima</span><span><i style="background:#ece6da;opacity:.6"></i>0,75 e 0,50 (tracejado)</span></div></div>';
+  +'<div class="chips" id="pnDfaX" role="group" aria-label="Eixo X">'+[['w','Potência (W)'],['pct','% do BP2']].map(([k,v])=>'<button data-x="'+k+'" class="'+(k===(PN.dfaX||'w')?'on':'')+'" aria-pressed="'+(k===(PN.dfaX||'w'))+'">'+v+'</button>').join('')+'</div>'+'<svg class="graf" id="pnGdfa" role="img" aria-label="α1 por bloco contra a potência"></svg>'
+  +'<div class="leg"><span><i style="background:#0aac23;height:8px;width:8px;border-radius:4px"></i>abaixo do BP1</span><span><i style="background:'+PN_COR.bp1+';height:8px;width:8px;border-radius:4px"></i>entre BP1 e BP2</span><span><i style="background:'+PN_COR.bp2+';height:8px;width:8px;border-radius:4px"></i>no BP2 ou acima</span><span><i style="background:#ece6da;opacity:.6"></i>0,75 e 0,50 (tracejado)</span></div><p class="mut" id="pnDfaNota" style="margin:6px 0 0"></p></div>';
  const cel=(c,a,n)=>c==null?'<td class="mut">poucos blocos</td>':'<td class="n"><b>'+pnF2(c)+'</b> <span class="mut">acerto '+pnPc(a)+' · n '+n.join('/')+'</span></td>';
  h+='<div class="g2" style="margin-top:18px"><div class="pn"><h3>Cortes · '+pnEsc(m)+'</h3><table><thead><tr><th>Limiar</th><th class="n">Zona pela potência</th><th class="n">Com 0,75 / 0,50</th><th class="n">Zona pela FC</th></tr></thead><tbody>'
   +['BP1','BP2'].map(k=>{const x=L[k];return '<tr><td>'+k+'</td>'+cel(x.corte,x.acerto,x.n)+'<td class="n">'+pnPc(x.acerto_fixo)+'</td>'+cel(x.corte_fc,x.acerto_fc,x.n_fc)+'</tr>'}).join('')
@@ -1143,17 +1143,26 @@ function pnVDfa(){
 }
 function pnPosDfa(){
  const fb=document.getElementById('pnDfaF');if(fb)fb.querySelectorAll('[data-f]').forEach(b=>b.onclick=()=>{PN.dfaF=b.dataset.f;pnRender()});
+ const xb=document.getElementById('pnDfaX');if(xb)xb.querySelectorAll('[data-x]').forEach(b=>b.onclick=()=>{PN.dfaX=b.dataset.x;pnRender()});
  const svg=document.getElementById('pnGdfa'),D=PN.dfaInd;if(!svg||!D||!D.modalidades)return;
- const M=D.modalidades,m=M[PN.mod]?PN.mod:Object.keys(M)[0],r=M[m],f=PN.dfaF||'todas';
+ const M=D.modalidades,m=M[PN.mod]?PN.mod:Object.keys(M)[0],r=M[m],f=PN.dfaF||'todas',emW=(PN.dfaX||'w')==='w';
  const P=(r.pontos||[]).filter(p=>f==='todas'||p[5]===f);
- const g=pnEixo(svg,{tit:'α1 aos 2–4 min · potência em % do BP2 · '+P.length+' blocos',x0:20,x1:130,y0:0,y1:1.6,yt:[0,.4,.8,1.2,1.6],yf:pnF2,xt:[20,30,40,50,60,70,80,90,100,110,120,130]});
- let h=g.h;const cl=v=>Math.min(Math.max(v,20),130),Z=[null,'#0aac23',PN_COR.bp1,PN_COR.bp2];
+ // em W: as linhas são o BP1 e o BP2 do teste mais recente; em %: a mediana do BP1 e o BP2 (100%)
+ const t0=(r.testes||[])[0]||{},vx=p=>emW?p[4]:p[0];
+ const bp1=emW?t0.bp1:(P.length?P.map(p=>p[8]).sort((a,b)=>a-b)[P.length>>1]:null),bp2=emW?t0.bp2:100;
+ let x0=20,x1=130,xt=[20,30,40,50,60,70,80,90,100,110,120,130];
+ if(emW){const ws=P.map(p=>p[4]).concat([bp1,bp2].filter(v=>v!=null));x0=Math.floor((Math.min(...ws)-10)/20)*20;x1=Math.ceil((Math.max(...ws)+10)/20)*20;const st=(x1-x0)>240?40:20;xt=[];for(let v=x0;v<=x1;v+=st)xt.push(v)}
+ const g=pnEixo(svg,{tit:'α1 aos 2–4 min · '+(emW?'potência (W)':'potência em % do BP2 do teste anterior')+' · '+P.length+' blocos',x0:x0,x1:x1,y0:0,y1:1.6,yt:[0,.4,.8,1.2,1.6],yf:pnF2,xt:xt});
+ let h=g.h;const cl=v=>Math.min(Math.max(v,x0),x1),Z=[null,'#0aac23',PN_COR.bp1,PN_COR.bp2];
  const hl=(v,c,tr,t)=>'<line x1="'+g.PL+'" x2="'+(g.W-g.PR)+'" y1="'+g.Y(v)+'" y2="'+g.Y(v)+'" stroke="'+c+'"'+(tr?' stroke-dasharray="5 4" stroke-opacity=".6"':' stroke-width="2"')+'/><text x="'+(tr?g.W-g.PR-4:g.PL+4)+'" y="'+(g.Y(v)+(tr?-4:12))+'" fill="'+c+'" font-size="11" text-anchor="'+(tr?'end':'start')+'">'+t+'</text>';
  h+=hl(.75,'#ece6da',1,'0,75')+hl(.5,'#ece6da',1,'0,50');
- ['BP1','BP2'].forEach(k=>{const x=r.limiares[k];if(x.corte!=null)h+=hl(x.usar,k==='BP1'?PN_COR.bp1:PN_COR.bp2,0,k+' '+pnF2(x.usar))});
- h+=pnLinhaV(g,100,'BP2',PN_COR.bp2);
- P.forEach(p=>h+='<circle data-tip="'+pnEsc(pnDd(p[3])+' · '+PN_DFA_FONTE[p[5]]+' · bloco '+p[7]+' · '+p[4]+' W ('+p[0]+'% do BP2) · α1 '+pnF2(p[1])+(p[6]!=null?' · RPE '+p[6]:''))+'" cx="'+g.X(cl(p[0]))+'" cy="'+g.Y(Math.min(p[1],1.6))+'" r="4" fill="'+Z[p[2]]+'" fill-opacity=".8" stroke="#1e2125"/>');
+ ['BP1','BP2'].forEach(k=>{const x=r.limiares[k];if(x.corte!=null)h+=hl(x.usar,k==='BP1'?PN_COR.bp1:PN_COR.bp2,0,'α1 '+k+' '+pnF2(x.usar))});
+ if(bp1!=null)h+=pnLinhaV(g,bp1,emW?'BP1 '+pnR(bp1)+' W':'BP1 (mediana)',PN_COR.bp1);
+ if(bp2!=null)h+=pnLinhaV(g,bp2,emW?'BP2 '+pnR(bp2)+' W':'BP2',PN_COR.bp2);
+ P.forEach(p=>h+='<circle data-tip="'+pnEsc(pnDd(p[3])+' · '+PN_DFA_FONTE[p[5]]+' · bloco '+p[7]+' · '+p[4]+' W ('+p[0]+'% do BP2) · α1 '+pnF2(p[1])+(p[6]!=null?' · RPE '+p[6]:''))+'" cx="'+g.X(cl(vx(p)))+'" cy="'+g.Y(Math.min(p[1],1.6))+'" r="4" fill="'+Z[p[2]]+'" fill-opacity=".8" stroke="#1e2125"/>');
  svg.innerHTML=h;pnLigarTip(svg);
+ const nt=document.getElementById('pnDfaNota');
+ if(nt)nt.textContent=emW?(t0.data?'Linhas verticais: BP1 e BP2 do teste mais recente ('+pnDd(t0.data)+'). A cor de cada ponto vem do teste anterior a esse treino, por isso treinos antigos podem ter outra cor à mesma potência.':''):'Cada treino em % do BP2 do teste anterior a ele: junta treinos de épocas com BP diferentes. BP1: mediana das razões BP1/BP2.';
 }
 function pnDfaHrvt(){
  const ids=(PN.sessoes||[]).map(s=>s.id); pnCarregarVarios(ids);

@@ -183,7 +183,8 @@ def calcular(blocos, testes):
             'faixas_bp1': _faixas(pts, 'bp1'),
             'faixas_bp2': _faixas(pts, 'bp2'),
             'pontos': [[round(100 * p['w'] / p['bp2'], 1), p['a1'], p['z'], p['data'],
-                        round(p['w']), p['fonte'], p.get('rpe'), p['i'] + 1]
+                        round(p['w']), p['fonte'], p.get('rpe'), p['i'] + 1,
+                        round(100 * p['bp1'] / p['bp2'], 1)]
                        for p in pts],
         }
     return res

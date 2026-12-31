@@ -359,7 +359,8 @@ async function sincronizar(){
   const r=await fetch('/api/sync').then(r=>r.json());
   if(!r.ok){ txt.textContent='erro: '+(r.erro||'?'); dot.style.background='#E74C3C'; }
   else {
-   txt.textContent=r.inseridas+' novas, '+r.actualizadas+' actualizadas';
+   const ap=((r.remocao||{}).apagadas||[]).length, st=(r.streams||{}).guardadas||0;
+   txt.textContent=r.inseridas+' novas, '+r.actualizadas+' actualizadas'+(ap?', '+ap+' apagadas':'')+(st?', streams de '+st+' sessões':'');
    dot.style.background='#2ECC71';
    setTimeout(()=>location.reload(),900);
   }

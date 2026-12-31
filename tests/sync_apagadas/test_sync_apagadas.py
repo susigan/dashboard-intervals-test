@@ -88,6 +88,30 @@ class Apagadas(unittest.TestCase):
         self.assertEqual(res['remocao']['apagadas'], [])
         self.assertIn('f1', self._ids())
 
+    def test_repetido_inclui_e_depois_apaga(self):
+        # nova sessao chega, e mais tarde e apagada e substituida na Intervals.icu
+        r1 = self._sync([_ativ('i2', _dia(5)), _ativ('i1', _dia(5)), _ativ('n1', _dia(2))])
+        self.assertEqual(r1['inseridas'], 1)
+        self.assertIn('n1', self._ids())
+        r2 = self._sync([_ativ('i2', _dia(5)), _ativ('i1', _dia(5)), _ativ('n2', _dia(2))])
+        self.assertEqual(r2['remocao']['apagadas'], ['n1'])
+        self.assertEqual(self._ids(), {'i0', 'i1', 'i2', 'n2'})
+
+    def test_botao_actualizar_apaga_e_grava_streams(self):
+        """A rota /api/sync (botao Actualizar): apaga, e grava os streams em falta."""
+        self.db.upsert_activities([self.sync.to_row(dict(_ativ('i2', _dia(5)), icu_average_watts=120))])
+        streams = [{'type': 'watts', 'data': [100, 110, 120]}, {'type': 'heartrate', 'data': [120, 121, 122]}]
+        c = self.app.app.test_client()
+        with mock.patch.object(self.sync, 'icu_get', return_value=([dict(_ativ('i2', _dia(5)), icu_average_watts=120)], None)), \
+                mock.patch.object(self.sync, 'icu_get_many', side_effect=lambda ped, **k: {a: (streams, None) for a in ped}), \
+                mock.patch.object(self.sync, 'sync_power_curves', return_value={'ok': True}):
+            r = c.get('/api/sync').get_json()
+        self.assertEqual(r['remocao']['apagadas'], ['i1'])
+        self.assertEqual(r['streams']['guardadas'], 1)
+        st, _m = self.db.get_streams('i2')
+        self.assertTrue(st and st.get('watts'))
+        self.assertNotIn('i1', self._ids())
+
 
 if __name__ == '__main__':
     unittest.main()

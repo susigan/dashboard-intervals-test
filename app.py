@@ -940,6 +940,14 @@ def api_sync():
             res['zonas'] = db.extrair_zone_times()
         except Exception as e:
             res['zonas'] = {'ok': False, 'erro': str(e)}
+    if res.get('ok') and request.args.get('streams') != '0':
+        # Streams das sessoes que ainda nao os tem (as novas e as que ficaram
+        # para tras), mais recentes primeiro. Um pedido por sessao, no maximo
+        # LIMITE_STREAMS_SYNC por clique; o resto fica para o clique seguinte.
+        try:
+            res['streams'] = sync.sync_streams_bloco(limite=sync.LIMITE_STREAMS_SYNC)
+        except Exception as e:
+            res['streams'] = {'ok': False, 'erro': str(e)}
     return jsonify(res)
 
 

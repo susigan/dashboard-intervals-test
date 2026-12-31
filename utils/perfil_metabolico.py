@@ -80,6 +80,22 @@ def vo2max_hawley(mmp_curto, mmp_medio, peso):
     return max(20.0, min(95.0, (v1 + v2) / 2))
 
 
+def vo2max_5min(mmp5, peso):
+    """VO2max pela potencia de 5 min, duas formulas lado a lado.
+
+    hawley: W/kg x 10.8 + 7 (ACSM/Hawley), so' com os 5 min. A media de
+            duas duracoes metia o esforco de 1 min no Row e no Ski, que e'
+            sobretudo anaerobio, e o Row saia 14 unidades acima do Bike.
+    sitko:  16.6 + 8.87 x W/kg (Sitko et al. 2021, ciclismo). Uma
+            validacao externa (2024) mostra que subestima ~6.6 ml/kg/min.
+    """
+    if not (mmp5 and peso):
+        return None, None
+    wkg = mmp5 / peso
+    return (max(20.0, min(95.0, wkg * 10.8 + 7)),
+            max(20.0, min(95.0, 16.6 + 8.87 * wkg)))
+
+
 def pct_vo2max_por_duracao(t_min):
     """Fracção do VO2max sustentável num esforço quase-máximo de t_min.
 
@@ -289,7 +305,9 @@ def calcular(modalidade, mmps, peso, altura_cm, idade, pmax=None, bf_pct=None):
                 "duracoes_em_falta_s": em_falta,
                 "duracoes_necessarias_s": duracoes}
 
-    vo2max = vo2max_hawley(valores[0], valores[1], peso)
+    vo2max, vo2_sitko = vo2max_5min(mmps.get(300), peso)
+    if vo2max is None:      # sem 5 min: a media das duas primeiras
+        vo2max = vo2max_hawley(valores[0], valores[1], peso)
     vr = vol_rel_vlamax(valores[0], valores[1], peso)
     vlamax = vlamax_konaendu(vo2max, pmax, peso, altura_cm, idade, vr=vr)
     mader = modelo_mader(vo2max, vlamax, peso, bf_pct)
@@ -306,8 +324,9 @@ def calcular(modalidade, mmps, peso, altura_cm, idade, pmax=None, bf_pct=None):
         "mmp_usados": {str(d): v for d, v in zip(duracoes, valores)},
         "pmax_w": pmax,
         "vo2max": round(vo2max, 1) if vo2max else None,
-        "vo2max_validade": ("calibrado (ciclismo)" if modalidade == "Bike"
-                            else "estimativa: formula de Hawley e' de ciclismo"),
+        "vo2max_sitko": round(vo2_sitko, 1) if vo2_sitko else None,
+        "vo2max_validade": ("potência de 5 min · Hawley" if modalidade == "Bike"
+                            else "estimativa: potência de 5 min, fórmulas de ciclismo"),
         "vlamax": round(vlamax, 3) if vlamax else None,
         "vlamax_saturado": bool(vlamax and (vlamax >= 1.79 or vlamax <= 0.051)),
         "vol_rel_vlamax": round(vr, 3) if vr else None,

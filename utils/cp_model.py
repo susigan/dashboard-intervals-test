@@ -938,6 +938,15 @@ def validar(res, dados, janela=JANELA_CP):
     return avisos
 
 
+def prever(nome, cp, wp, pmax, t):
+    """Potencia prevista pelo modelo 'nome' a duracao t (s)."""
+    if nome in ('3p hiperbolico', 'OM3CP') and pmax:
+        return cp + wp * (pmax - cp) / (wp + (pmax - cp) * t)
+    if nome in ('Ward-Smith', 'OMExp') and pmax:
+        return wp / t * (1 - np.exp(-t * (pmax - cp) / wp)) + cp
+    return cp + wp / t
+
+
 def calcular_cp_completo(dados, modalidade, min_pts=3, usar_pmax=True):
     """Corre todos os modelos e ordena-os por SEE%.
 
@@ -994,8 +1003,12 @@ def calcular_cp_completo(dados, modalidade, min_pts=3, usar_pmax=True):
         if len(base) < min_pts:
             continue
         try:
+            # os de 2 parametros usam todas as duracoes escolhidas: o grid
+            # search deixava de fora o ponto que mais destoava (no Bike, o de
+            # 5 min) e o SEE% ficava bonito a custa de esconder o problema
+            mp = len(base) if kp == 2 else min(min_pts, len(base))
             best = _grid_search_model(
-                fit_fn, base, min_pts=min(min_pts, len(base)),
+                fit_fn, base, min_pts=mp,
                 pmax_ext=(pmax if (kp == 3 and usar_pmax) else None),
                 k_params=kp)
             if best and best.get('result'):
@@ -1012,8 +1025,11 @@ def calcular_cp_completo(dados, modalidade, min_pts=3, usar_pmax=True):
                         and cp >= 0.975 * min(p for p, _ in usados):
                     presos.append(nome)
                     continue
+                pm = (float(res[2]) if kp == 3 and len(res) > 2
+                      and isinstance(res[2], (int, float)) else None)
                 modelos[nome] = {
                     'classico': nome in MODELOS_CLASSICOS,
+                    'pmax': round(pm) if pm else None,
                     'cp': round(cp, 1),
                     'wp': round(wp) if wp else None,
                     'wp_kj': round(wp / 1000.0, 2) if wp else None,
@@ -1077,17 +1093,35 @@ def calcular_cp_completo(dados, modalidade, min_pts=3, usar_pmax=True):
             'modelos_no_limite': presos,
             'veloclinic_janela': veloclinic_janela,
             'janela_cp': list(JANELA_CP)}
-    # residuos do modelo escolhido: o que o SEE% resume num numero so'
-    if melhor and melhor.get('cp') and melhor.get('wp'):
-        cp_, wp_ = melhor['cp'], melhor['wp']
-        saida['residuos'] = [
-            {'t': int(t), 'observado': round(w, 1),
-             'previsto': round(cp_ + wp_ / t, 1),
-             'erro_w': round(w - (cp_ + wp_ / t), 1),
-             'erro_pct': round((w - (cp_ + wp_ / t)) / w * 100, 2),
-             'no_ajuste': any(abs(pu['t'] - t) < 1
-                              for pu in melhor.get('pontos_usados') or [])}
-            for w, t in (pts_full or pts)]
+    # residuos de cada modelo com solucao, em todos os pontos e no de 60 min
+    # (fora do ajuste, so' valida): o que o SEE% resume num numero so'
+    pontos_res = list(pts_full or pts)
+    if dados.get('mmp60_val'):
+        pontos_res.append((float(dados['mmp60_val']), 3600))
+
+    def _residuos(nome, m):
+        out = []
+        for w, t in pontos_res:
+            prev = float(prever(nome, m['cp'], m['wp'], m.get('pmax'), t))
+            out.append({'t': int(t), 'observado': round(w, 1),
+                        'previsto': round(prev, 1),
+                        'erro_w': round(w - prev, 1),
+                        'erro_pct': round((w - prev) / w * 100, 2),
+                        'no_ajuste': any(abs(pu['t'] - t) < 1
+                                         for pu in m.get('pontos_usados') or []),
+                        'validacao': t == 3600})
+        return out
+    for nome, m in modelos.items():
+        if m.get('cp') and m.get('wp'):
+            m['residuos'] = _residuos(nome, m)
+    if melhor and melhor['nome'] in modelos:
+        saida['residuos'] = modelos[melhor['nome']].get('residuos')
+        melhor['residuos'] = saida['residuos']
+        # um ponto bem acima da curva diz que um esforco mais curto ou mais
+        # longo nao foi maximo (a curva passa abaixo dele por causa do outro)
+        saida['pontos_acima_da_curva'] = [
+            r['t'] for r in (saida['residuos'] or [])
+            if JANELA_CP[0] <= r['t'] <= JANELA_CP[1] and r['erro_pct'] > 5]
     saida['validacao'] = validar(saida, dados)
     return saida
 
@@ -1169,15 +1203,16 @@ def quartis_simples(vs):
     return round(vs[n // 2] if n % 2 else (vs[n // 2 - 1] + vs[n // 2]) / 2, 1)
 
 
-def curva_do_modelo(cp, wp, t_min=30, t_max=3600, n=120):
-    """P(t) = CP + W'/t, para desenhar a hiperbole."""
+def curva_do_modelo(cp, wp, t_min=30, t_max=3600, n=120, nome=None, pmax=None):
+    """P(t) do modelo, para desenhar. Sem nome, a hiperbole CP + W'/t."""
     if not cp or not wp:
         return []
     passo = (np.log(t_max) - np.log(t_min)) / (n - 1)
     out = []
     for i in range(n):
         t = float(np.exp(np.log(t_min) + passo * i))
-        out.append({'t': round(t, 1), 'p': round(cp + wp / t, 1)})
+        out.append({'t': round(t, 1),
+                    'p': round(float(prever(nome, cp, wp, pmax, t)), 1)})
     return out
 
 

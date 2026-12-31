@@ -3891,12 +3891,19 @@ function pmResumo(){
  };
  const m = PM.mader || {};
  let h = '<div style="display:flex;flex-wrap:wrap;">';
+ const anc = PM.ancoras || {}, ic = PM.indices_curva || {};
  h += pmCartao('VO\u2082max', (PM.vo2max||'—') + ' <span style="font-size:12px;">ml/min/kg</span>',
-               PM.vo2max_validade, '#58A6FF');
- h += pmCartao('VLamax', (PM.vlamax||'—') + ' <span style="font-size:12px;">mmol/L/s</span>',
-               PM.perfil + (PM.vlamax_saturado ? ' \u26A0 no limite do modelo' : ''), '#F0883E');
- h += pmCartao('MLSS / AT', (m.mlss_at_w||'—') + ' W' + _pc('mlss_at_w'),
-               m.pct_vo2max_at ? m.pct_vo2max_at + '% do VO\u2082max' : '', '#3FB950');
+               (PM.vo2max_sitko ? 'Hawley · Sitko ' + PM.vo2max_sitko + ' · ' : '') + (PM.vo2max_validade||''), '#58A6FF');
+ // o VLamax desta formula depende do IMC e quase nada da potencia: no seu
+ // lugar, indices tirados da propria curva
+ h += pmCartao('Índices da curva',
+               (ic.wp_j_kg!=null ? ic.wp_j_kg + ' <span style="font-size:12px;">J/kg de W\u2032</span>' : '—'),
+               (ic.pmax_cp!=null ? 'Pmax/CP ' + String(ic.pmax_cp).replace('.',',') + '×' : '')
+               + (ic.reserva_anaerobia_w!=null ? ' · reserva anaeróbia ' + ic.reserva_anaerobia_w + ' W' : ''), '#F0883E');
+ h += pmCartao('MLSS', (anc.mlss_w_usado||m.mlss_at_w||'—') + ' W' + _pc('mlss_at_w'),
+               (anc.mlss_fonte||'modelo de Mader')
+               + (m.mlss_at_w && anc.mlss_w_usado && m.mlss_at_w!==anc.mlss_w_usado ? ' · Mader ' + m.mlss_at_w + ' W' : '')
+               + ((PM.alertas_mader||[]).length ? ' \u26A0 ' + PM.alertas_mader.join('; ') : ''), '#3FB950');
  if(PM_CP_INFO && PM_CP_INFO.cp_w){
   const i = PM_CP_INFO;
   h += pmCartao('CP', Math.round(i.cp_w) + ' W',
@@ -3916,11 +3923,11 @@ function pmResumo(){
                 (fu!=null ? 'utilização fraccional ' + fu + '% · ' : '') + fuNota,
                 '#A371F7');
  }
- h += pmCartao('FatMax', (m.fatmax_w||'—') + ' W',
-               (m.pct_vo2max_fatmax ? m.pct_vo2max_fatmax + '% VO\u2082max' : '')
-               + (m.fatmax_pct_mlss ? ' · ' + m.fatmax_pct_mlss + '% do MLSS' : ''), '#A371F7');
- h += pmCartao('Gordura no FatMax', (m.fat_no_fatmax_g_h||'—') + ' g/h', '');
- h += pmCartao('CHO no MLSS', (m.cho_no_at_g_h||'—') + ' g/h', '');
+ h += pmCartao('FatMax', (anc.fatmax_w_usado||m.fatmax_w||'—') + ' W',
+               (anc.fatmax_fonte||'modelo de Mader')
+               + (m.fatmax_w && anc.fatmax_w_usado && m.fatmax_w!==anc.fatmax_w_usado ? ' · Mader ' + m.fatmax_w + ' W' : ''), '#A371F7');
+ h += pmCartao('Gordura no FatMax', (m.fat_no_fatmax_g_h||'—') + ' g/h', 'modelo de Mader');
+ h += pmCartao('CHO no MLSS', (m.cho_no_at_g_h||'—') + ' g/h', 'modelo de Mader');
  const lim = PM.limiares || {};
  if(lim.lt1_w) h += pmCartao('LT1 (aeróbio)', lim.lt1_w + ' W' + _pc('lt1_w'),
    (lim.lt1_lactato!=null? lim.lt1_lactato + ' mmol/L' : '')

@@ -65,7 +65,17 @@ class TestCurvaCompleta(unittest.TestCase):
         ws = [p['w'] for p in cur]
         self.assertEqual(ws, sorted(ws, reverse=True))
         self.assertEqual({p['t']: p['w'] for p in cur}[300], 330)   # a season X fica de fora
-        self.assertEqual(cur[0], {'t': 1, 'w': 1000})
+        self.assertEqual(cur[0], {'t': 1, 'w': 1000, 'data': '2026-11-02'})
+
+    def test_usa_todas_as_duracoes_sem_cortes_e_com_data(self):
+        import api_cp
+        regs = [{'date': '2026-05-01', 'season': 'S',
+                 'secs': [1, 5, 10, 45, 90, 240, 420],
+                 'watts': [1500, 700, 650, 500, 420, 330, 300]}]
+        cur = {p['t']: p for p in api_cp._curva_completa(regs, None, 'Run')}
+        self.assertEqual(sorted(cur), [1, 5, 10, 45, 90, 240, 420])
+        self.assertEqual(cur[1]['w'], 1500)            # o valor da Intervals.icu
+        self.assertEqual(cur[1]['data'], '2026-05-01')
 
     def test_inclui_as_seasons_de_onde_vem_os_mmp(self):
         import api_cp
@@ -73,7 +83,7 @@ class TestCurvaCompleta(unittest.TestCase):
                 {'date': '2025-06-01', 'season': 'X', 'secs': [300], 'watts': [330]},
                 {'date': '2024-06-01', 'season': 'Y', 'secs': [300], 'watts': [999]}]
         cur = api_cp._curva_completa(regs, {'S', 'X'})
-        self.assertEqual(cur, [{'t': 300, 'w': 330}])
+        self.assertEqual(cur, [{'t': 300, 'w': 330, 'data': '2025-06-01'}])
 
 
 if __name__ == '__main__':

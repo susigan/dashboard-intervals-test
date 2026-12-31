@@ -409,13 +409,12 @@ def limpar_cache_cp_data():
 
 # ── curva de potencia completa ────────────────────────────────────────────
 
-_DURACOES_CURVA = sorted({int(round(1.25 ** k)) for k in range(0, 41)
-                          if round(1.25 ** k) <= 7200} | {60, 180, 300, 720, 1200, 3600})
-
-
-def _curva_completa(registos, seasons=None):
-    """Melhor potencia de cada duracao guardada (a base tem 9: 1 s a 60 min)
-    nas curvas das seasons dadas, ou em todas (janela movel ou ano).
+def _curva_completa(registos, seasons=None, modalidade=None):
+    """Melhor potencia de cada duracao guardada nas curvas das seasons
+    dadas, ou em todas (janela movel ou ano), com a data da sessao onde
+    apareceu. Usa as duracoes que as curvas trazem (1, 5, 10, 15, 20, 30,
+    45 s, 1, 1.5, 2, 3, 4, 5 min...). Os valores sao os da Intervals.icu,
+    sem cortes.
 
     As seasons sao as de onde vem o conjunto de MMP do ajuste (o modo
     'margem' vai buscar duracoes a seasons anteriores): so' com a season
@@ -428,22 +427,21 @@ def _curva_completa(registos, seasons=None):
     for r in registos or []:
         if seasons and r.get('season') not in seasons:
             continue
-        _d, _s, indice = pm._indice_curva(r)
+        data, _s, indice = pm._indice_curva(r)
         if not indice:
             continue
-        for d in _DURACOES_CURVA:
-            w = indice.get(d)
-            if w and w > melhor.get(d, 0):
-                melhor[d] = float(w)
-    # uma curva de melhores potencias nunca sobe com a duracao
-    out, teto = [], None
-    for d in _DURACOES_CURVA:
-        w = melhor.get(d)
-        if w is None:
-            continue
-        teto = w if teto is None else min(teto, w)
-        out.append({'t': d, 'w': round(teto)})
-    return out
+        for d, w in indice.items():
+            if w and 0 < d <= 7200 and w > melhor.get(d, (0, None))[0]:
+                melhor[d] = (float(w), data)
+    # uma curva de melhores potencias nunca sobe com a duracao: um ponto
+    # abaixo de um mais longo herda o valor e a data desse
+    out = []
+    for d in sorted(melhor, reverse=True):
+        w, data = melhor[d]
+        if out and out[-1]['w'] > w:
+            w, data = out[-1]['w'], out[-1]['data']
+        out.append({'t': d, 'w': round(w), 'data': data})
+    return out[::-1]
 
 
 # ── CP de cada season ─────────────────────────────────────────────────────
@@ -679,7 +677,7 @@ def registar(app):
             res['tem_calculadora_c2'] = False
             res['curva_mmp'] = _curva_completa(
                 registos, ({season} | set((dados.get('seasons') or {}).values())
-                           if season else None))
+                           if season else None), modalidade)
 
             # pace, so' na corrida: o pace REAL de cada ponto na sessao de
             # onde veio (run_curvas); sem ele, o equivalente em plano com o

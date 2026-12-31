@@ -24,6 +24,7 @@ lá? quantas linhas tem agora?), sem teres de ir aos logs do Railway.
 import os
 import json
 import sqlite3
+import threading
 
 from perfil_schema import aplicar_schema
 import drive_db_seguro as _dbseg
@@ -154,6 +155,35 @@ def _verificar_integridade(caminho):
     return estado == "ok", det
 
 
+_UPLOAD = {'a_correr': False, 'outra_vez': False, 'ultimo': None}
+_UPLOAD_LOCK = threading.Lock()
+
+
+def upload_em_fundo():
+    """Sobe para o Drive numa thread, sem prender o pedido. Pedidos que
+    chegam durante um upload juntam-se num so' upload a seguir."""
+    with _UPLOAD_LOCK:
+        if _UPLOAD['a_correr']:
+            _UPLOAD['outra_vez'] = True
+            return 'upload para o Drive já em curso; volta a subir no fim'
+        _UPLOAD['a_correr'] = True
+
+    def _correr():
+        while True:
+            try:
+                _UPLOAD['ultimo'] = upload()
+            except Exception as e:
+                _UPLOAD['ultimo'] = (False, f'{type(e).__name__}: {e}')
+            with _UPLOAD_LOCK:
+                if not _UPLOAD['outra_vez']:
+                    _UPLOAD['a_correr'] = False
+                    return
+                _UPLOAD['outra_vez'] = False
+
+    threading.Thread(target=_correr, name='upload_perfil', daemon=True).start()
+    return 'a subir para o Drive em segundo plano'
+
+
 def upload():
     """(ok, detalhe). Sobe o .db actualizado para o Drive.
 
@@ -237,7 +267,9 @@ def get_conn():
                   f"(origem 'vazio_local': nao sera enviado ao Drive)")
 
     criado_agora = not os.path.exists(_LOCAL_DB)
-    conn = sqlite3.connect(_LOCAL_DB)
+    # o upload faz um checkpoint do WAL que segura a escrita uns segundos:
+    # esperar por ele em vez de falhar aos 5 s com "database is locked"
+    conn = sqlite3.connect(_LOCAL_DB, timeout=30)
     aplicar_schema(conn)
     if criado_agora:
         _dbseg.gravar_origem(_LOCAL_DB, {
@@ -255,6 +287,8 @@ def diagnostico():
         'pasta_id_usada': _FOLDER_ID,
         'service_account_email': _email_service_account(),
         'ficheiro_local_existe': os.path.exists(_LOCAL_DB),
+        'upload_em_fundo': {'a_correr': _UPLOAD['a_correr'],
+                            'ultimo': list(_UPLOAD['ultimo']) if _UPLOAD['ultimo'] else None},
         'ficheiro_local_tamanho_bytes': (os.path.getsize(_LOCAL_DB)
                                          if os.path.exists(_LOCAL_DB) else None),
     }

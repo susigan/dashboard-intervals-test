@@ -60,7 +60,8 @@ class TestGuardarIgualPagina(unittest.TestCase):
                   mock.patch.object(api_cp, '_pmax_icu', return_value=(1182.0, {'campo': 'p_max', 'data': '2026-12-29'})),
                   mock.patch.object(api_cp, '_refazer_sessoes', return_value=0),
                   mock.patch('drive_db_perfil.get_conn', return_value=_Conn(self.cn)),
-                  mock.patch('drive_db_perfil.upload', return_value=(True, 'ok')),
+                  mock.patch('drive_db_perfil.upload_em_fundo', return_value='em fundo'),
+                  mock.patch.object(api_cp, '_acordar_wprime'),
                   mock.patch('config.season_de', return_value='October 2026')]
         for x in self.p:
             x.start()
@@ -94,6 +95,24 @@ class TestGuardarIgualPagina(unittest.TestCase):
         self._guardar(q, nome)
         cp_w = self.cn.execute('SELECT cp_w FROM cp_resultados').fetchone()[0]
         self.assertEqual(cp_w, pag['modelos'][nome]['cp'])
+
+    def test_perfil_calculado_antes_de_abrir_a_base(self):
+        # o perfil vem do Sheets e demora: nao pode correr com a base presa
+        aberta = []
+        orig = self.cn
+
+        def perfil(*a, **k):
+            aberta.append(orig.in_transaction)
+            return {'status': 'sem_dados'}, 200
+        fake_app = mock.MagicMock(perfil_metabolico_dados=perfil,
+                                  limiares_externos_dados=lambda *a, **k: {'campos': []})
+        with mock.patch.dict(sys.modules, {'app': fake_app}):
+            r = self.c.post('/api/perfil/guardar', json={
+                'modalidade': 'Bike', 'season': 'October 2026',
+                'opcoes': {'modo': 'margem'}, 'guardar': ['cp', 'perfil', 'limiares']})
+        self.assertEqual(r.get_json()['status'], 'ok', r.get_json())
+        self.assertEqual(aberta, [False])
+        self.assertFalse(self.cn.in_transaction)
 
     def test_recusa_modelo_sem_cp(self):
         r = self._guardar({'modo': 'margem'}, 'Modelo que não existe')

@@ -49,11 +49,16 @@ BODY = r"""
 #tr .al .k{font-size:11px;color:var(--mu)} #tr .al .v{font-variant-numeric:tabular-nums;font-weight:500;font-size:13px}
 #tr .al .o{font-size:11px;color:var(--fa)}
 #tr .estl{margin:0;color:var(--mu);font-size:12.5px;border-top:1px solid var(--ln);padding-top:8px}
-#tr .fmts{border-top:1px solid var(--ln);padding-top:8px;display:grid;gap:6px}
-#tr .fmts .t{font-size:11px;color:var(--mu)}
-#tr .fmt{background:var(--sf2);border-radius:6px;padding:7px 9px;font-size:12.5px}
-#tr .fmt .n{font-weight:600}
-#tr .fmt .lv{font-size:11.5px}
+#tr .exs{border-top:1px solid var(--ln);padding-top:8px}
+#tr .exs .t{font-size:11px;color:var(--mu);margin-bottom:6px}
+#tr .exg{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:6px}
+#tr .ex{background:var(--sf2);border-left:3px solid var(--ln);border-radius:6px;padding:6px 8px;font-size:12px;display:grid;gap:2px;cursor:default}
+#tr .ex.p{border-left-color:var(--pri)} #tr .ex.s{border-left-color:#8b949e} #tr .ex.x{border-left-color:var(--evi)}
+#tr .ex.n,#tr .ex.x{opacity:.65}
+#tr .ex .n{font-weight:600;font-size:12.5px}
+#tr .ex .px{color:#c9d1d9}
+#tr .ex .tg{font-size:11px;color:var(--fa)}
+#tr .ex .tg b{font-weight:500} #tr .ex.p .tg b{color:var(--pri)} #tr .ex.x .tg b{color:var(--evi)}
 @media (max-width:640px){ #tr .cards{grid-template-columns:1fr} #tr .alvos{grid-template-columns:repeat(2,1fr)}}
 </style>
 <div id="tr">
@@ -260,6 +265,20 @@ const FMT=[
   lim:{utilizacao:['p','Taxa de extracção máxima e mitocôndrias: o ΔSmO2 fica mais negativo.'],entrega:['x','A pausa longa deixa a FC descer: pouco estímulo central.'],respiratorio:['x','Acaba antes de a respiração ser o travão.']}}
 ];
 const LV={p:['principal','pri'],s:['secundário','mut'],x:['a evitar','evi'],n:['neutro','fa']};
+const ORD={p:0,s:1,n:2,x:3};
+// o que fazer, em poucas palavras
+const PX={'Recuperação contínua':'8–12 km ou 30 min muito leve','LIT contínuo longo':'16–26 km a 18–22 rem/min, ou 1,5–3,5 h',
+ 'LIT com sprints curtos':'1,5 h com 10 × 12 s de sprint','Técnica (TECH)':'6–12 km fácil, exercícios técnicos',
+ 'Velocidade e força (não é HIIT)':'séries curtas máximas : pausa completa','MIT contínuo':'50 min, ou 1 × 8 km',
+ 'Blocos MIT longos':'2 × 5 km : 5 min','Intervalos MIT':'4–5 × 8 min : 2–3 min, ou 8 × 1 km : 1 min',
+ 'Intervalos MIT com resistência extra':'6 × 3 min : 3 min, binário alto','Intervalos longos':'2–5 min : 1–3 min',
+ 'Intervalos longos com carga neuromuscular':'2–5 min : 1–3 min, cadência baixa','Intervalos curtos':'10–60 s : < 1 min',
+ 'Intervalos curtos com carga neuromuscular':'10–60 s : < 1 min, arranques','Intervalos curtos glicolíticos':'10–60 s : pausa curta parada',
+ 'Intervalos curtos glicolíticos com carga neuromuscular':'10–60 s : pausa curta, cadência baixa',
+ 'Sprints repetidos (RST)':'3–10 s máx : 15–60 s','Sprints longos (SIT)':'20–30 s máx : 1–4 min'};
+function exCard(c,nome,px,alvo,orig,dica,rot){
+ return `<div class="ex ${c}" title="${esc(dica)}"><div class="n">${esc(nome)}</div><div class="px">${esc(px)}</div>${alvo?`<div class="px">${alvo}</div>`:''}<div class="tg">${orig} · <b>${rot||LV[c][0]}</b></div></div>`;
+}
 
 // ── Catálogo anterior (data/training_master.db): as 10 regras e os tipos auxiliares, na classe a que pertencem ──
 const REGRA_CLS={'CD-Z1-01':['Resistência'],'UT-Z1-01':['Resistência'],'CD-Z2-01':['Limiar'],'RD-Z2-01':['Limiar'],
@@ -272,20 +291,17 @@ const COD_NOME={CD:'Entrega',UT:'Utilização',RD:'Ventilação',CO2:'Ventilaç�
 function regrasDaClasse(cl){
  return (TR.regras||[]).filter(g=>(REGRA_CLS[g.rule_id]||[REGRA_ZONA_CLS[g.zone]]).includes(cl));
 }
-function regraHTML(g){
+function regraEx(g){
  const cods=String(g.limiter_codes||'').split(',').map(x=>x.trim()).filter(Boolean);
- const doSel=cods.some(c=>COD_LIM[c]===limSel);
- const lims=cods.map(c=>COD_NOME[c]||c).join(', ');
- const li=(k,v)=>v?`<div><span class="mut">${k}:</span> ${esc(v)}</div>`:'';
- return `<details class="fmt"><summary style="cursor:pointer"><span class="n">${esc(g.training_type)} · ${esc(g.format)}</span> <span class="fa">· ${esc(g.rule_id)}</span> · <span class="lv ${doSel?'pri':'fa'}">${doSel?'para '+LIM[limSel].nome:'outros limitadores'}</span>
-  <div class="mut">${esc(g.work_range)}${g.recovery_range&&g.recovery_range!=='—'?' : '+esc(g.recovery_range):''} · RPE ${esc(g.expected_rpe_work)} · ${esc(lims)}</div></summary>
-  <div style="margin-top:6px;display:grid;gap:3px">${li('Adaptação',g.adaptation_target)}${li('Mecanismo',g.mechanism_target)}${li('Monitorizar',g.monitor_primary)}
-  ${li('Sucesso',g.success_rule)}${li('Falha',g.failure_rule)}${li('Progressão',g.progression_rule)}${li('Nota',g.notes)}
-  <div class="fa">Evidência ${esc(g.evidence_level)} — ${esc(g.source)}</div></div></details>`;
+ const c=cods.some(x=>COD_LIM[x]===limSel)?'p':'n';
+ const px=g.work_range+(g.recovery_range&&g.recovery_range!=='—'?' : '+g.recovery_range:'');
+ const dica=[g.adaptation_target,'Monitorizar: '+g.monitor_primary,'Progressão: '+g.progression_rule,'Falha: '+g.failure_rule,
+  'Limitadores: '+cods.map(x=>COD_NOME[x]||x).join(', '),g.rule_id+' · evidência '+g.evidence_level].join('\n');
+ return {c,h:exCard(c,g.format+' · '+cods.map(x=>COD_NOME[x]||x).join(' / '),px,'RPE '+esc(g.expected_rpe_work),'Catálogo',dica,c==='p'?'':'outro limitador')};
 }
-function auxHTML(t){
- return `<div class="fmt"><div><span class="n">${esc(t.training_type_name)}</span> <span class="fa">· ${esc(t.training_type_code)} · auxiliar</span> · <span class="lv ${limSel==='respiratorio'?'pri':'fa'}">${limSel==='respiratorio'?'para Ventilação':'outros limitadores'}</span></div>
-  <div class="mut">${esc(t.typical_work)}</div><div>${esc(t.primary_physiological_targets)}</div><div class="fa">${esc(t.should_not_be_auto_assigned_to)} · evidência ${esc(t.evidence_level)}</div></div>`;
+function auxEx(t){
+ const c=limSel==='respiratorio'?'p':'n';
+ return {c,h:exCard(c,t.training_type_name,'sessão separada do treino','','Catálogo',t.primary_physiological_targets+'\n'+t.typical_work,c==='p'?'':'outro limitador')};
 }
 
 // ── Interpolação nos blocos do teste Moxy: [watts, fc, resp, α1, rpe] ──
@@ -353,26 +369,16 @@ function rpeTxt(d,cl,lo,hi){
  const q=(TR.rpe_esperado||{})[cl]||{'Técnica / cadência':[1,3]}[cl];
  return q?{v:q[0]+'–'+q[1],o:'padrão (Reserva W′)'}:{v:'—',o:''};
 }
-function fmtHTML(f,d,run){
- const [c,t]=f.lim[limSel],lv=LV[c];
- let v='';
- if(f.na) v='<span class="fa">Não aplicável a ergómetros.</span>';
- else if(f.classe) v='<span class="fa">Os alvos de potência, FC, respiração, RPE e α1 são os da classe, acima.</span>';
- else if(f.max) v='Potência máxima'+(topo(d,0)?' (acima de '+r(topo(d,0)[0])+' W, o último degrau do teste)':'')+' · RPE 9–10';
- else if(run||!topo(d,0)) v='<span class="fa">Sem teste incremental: usa a potência da classe.</span>';
- else{
-  const P=topo(d,0)[0],lo=f.lo*P,hi=f.hi*P,C=d.cp.cp_w,W=d.cp.wp_j;
-  const fc=emBloco(d,lo,1),rpe=emBloco(d,lo,4);
-  v=r(lo)+'–'+r(hi)+' W · pausa activa ≤ '+r(.6*P)+' W';
-  if(f.d[1]<=60) v+=' · FC a subir até '+r(topo(d,1)[1])+' bpm na série';
-  else if(fc!=null) v+=' · FC '+r(fc)+'–'+r(emBloco(d,hi,1))+' bpm';
-  if(rpe!=null) v+=' · RPE ≥ '+String(Math.round(rpe*2)/2).replace('.',',');
-  if(C&&W){const g0=Math.max(0,(lo-C)*f.d[0]),g1=Math.max(0,(hi-C)*f.d[1]);v+=' · W′ por bloco '+r(g0/W*100)+'–'+r(g1/W*100)+' %';}
+function fmtEx(f,d,run){
+ const [c,t]=f.lim[limSel];
+ let alvo='';
+ if(f.max) alvo='máximo · RPE 9–10';
+ else if(!f.classe&&!run&&topo(d,0)){
+  const P=topo(d,0)[0],lo=f.lo*P,hi=f.hi*P,rpe=emBloco(d,lo,4);
+  alvo=r(lo)+'–'+r(hi)+' W'+(rpe!=null?' · RPE ≥ '+String(Math.round(rpe*2)/2).replace('.',','):'');
  }
- const pi=s=>s.replace(/P_IncTest/g,'P<sub>IncTest</sub>');
- return `<div class="fmt"><div><span class="n">${f.fmt}</span> <span class="fa">· ${/^\d/.test(f.tipo)?'tipo ':''}${f.tipo}</span> · <span class="lv ${lv[1]}">${lv[0]} para ${LIM[limSel].nome}</span></div>
-  <div class="mut">${pi(f.work)} · ${pi(f.int)}${f.rest!=='—'?' · pausa '+pi(f.rest):''}</div>
-  <div>${v}</div><div class="fa">${t} — ${f.f}</div></div>`;
+ const nome=f.fmt.replace(' (não é HIIT)','')+(/^\d/.test(f.tipo)?' (tipo '+f.tipo+')':'');
+ return {c,h:exCard(c,nome,PX[f.fmt]||f.work,alvo,'Buchheit',t+'\n'+f.work+' · '+f.int.replace(/P_IncTest/g,'P IncTest')+' · pausa '+f.rest.replace(/P_IncTest/g,'P IncTest')+'\n'+f.f)};
 }
 
 function trRender(){
@@ -420,14 +426,14 @@ function trRender(){
    rf=run?{v:'—',o:'sem respiração medida'}:rfTxt(d,lo,hi), rp=rpeTxt(d,cl,lo,hi);
   const marca=es.p?'<span class="pri">Prioritário</span>':(es.e?'<span class="evi">A evitar</span>':'');
   const al=(k,v,o)=>`<div class="al"><div class="k">${k}</div><div class="v">${v}</div><div class="o">${o||''}</div></div>`;
-  const fm=FMT.filter(f=>f.cls.includes(cl));
+  const fm=FMT.filter(f=>f.cls.includes(cl)&&!f.na);
   const rg=regrasDaClasse(cl), ax=(TR.auxiliares||[]).filter(t=>AUX_CLS[t.training_type_code]===cl);
+  const exs=[...fm.map(f=>fmtEx(f,d,run)),...rg.map(regraEx),...ax.map(auxEx)].sort((a,b)=>ORD[a.c]-ORD[b.c]);
   h+=`<article class="card"><header><span class="cl">${cl}</span>${marca}</header>
    <div class="wr"><span class="k">Work : rest</span> <b>${wr[0]}</b> <span class="fa">· razão ${wr[1]} · ${estr}</span></div>
    <div class="alvos">${al('Potência',potTxt(lo,hi),pct)}${al('FC',fc.v,fc.o)}${al('Respiração',rf.v,rf.o)}${al('RPE',rp.v,rp.o)}${al('α1',a.v,a.o)}${al('W′',w,/\d+ %/.test(w)&&cp.wp_j?'W′ = '+kj(cp.wp_j):'')}</div>
    ${es.t?`<p class="estl">${es.t}${es.f?` <span class="fa">— ${es.f}</span>`:''}</p>`:''}
-   ${fm.length?`<div class="fmts"><div class="t">Exemplos de Laursen e Buchheit nesta classe</div>${fm.map(f=>fmtHTML(f,d,run)).join('')}</div>`:''}
-   ${rg.length||ax.length?`<div class="fmts"><div class="t">Catálogo anterior (regras com progressão e monitorização)</div>${rg.map(regraHTML).join('')}${ax.map(auxHTML).join('')}</div>`:''}
+   ${exs.length?`<div class="exs"><div class="t">Exemplos (Buchheit e catálogo anterior) · passa o rato para os detalhes</div><div class="exg">${exs.map(e=>e.h).join('')}</div></div>`:''}
   </article>`;
  }
  h+='</div><p class="fa" style="font-size:11.5px;margin-top:10px">LIT, MIT e HIIT: modelo de três zonas de Laursen e Buchheit (LIT: lactato &lt; 2,5 mmol/L, FC &lt; 80 % da máx; MIT: 2,5–4 mmol/L, 80–90 %; HIIT: &gt; 4 mmol/L, &gt; 90 %). Aqui as zonas são as dos teus limiares BP1 e BP2. P<sub>IncTest</sub> = potência final do teste incremental; aqui, o último degrau do teste Moxy gravado. Catálogo anterior: data/training_master.db. Estilos: Peikon, Training The Delivery / Utilization / Respiratory Limited Athlete e Extended Desaturation Training. Exemplos: Laursen e Buchheit, Science and Application of High-Intensity Interval Training (figuras 4.13–4.17; tabelas 12.1, 16.5 e 16.6).</p>';

@@ -959,7 +959,8 @@ def api_sync_reconciliar():
             res['curvas'] = sync.sync_power_curves(anos=max(1, -(-dias_fim // 365)))
         except Exception as e:
             res['curvas'] = {'ok': False, 'erro': str(e)}
-    if res.get('ok') and (res.get('alteradas') or res.get('novas') or request.args.get('curvas') == '1'):
+    if res.get('ok') and (res.get('alteradas') or res.get('novas') or (res.get('remocao') or {}).get('apagadas')
+                          or request.args.get('curvas') == '1'):
         invalidar_cache()
         try:
             import observacoes_auto

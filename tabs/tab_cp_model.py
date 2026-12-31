@@ -26,7 +26,7 @@ BODY = """
 
   <div class="controls">
     <label class="sel">Modalidade
-      <select id="cpModalidade" onchange="cpPeriodos().then(cpCarregar)">
+      <select id="cpModalidade" onchange="cpPeriodos().then(cpCarregar); cpHistorico(); cpSeasonsCarregar();">
         <option>Bike</option><option>Row</option>
         <option>Ski</option><option>Run</option>
       </select>
@@ -119,6 +119,15 @@ BODY = """
     <span id="cpGuardarEstado" style="color:#8b949e;font-size:12px;margin-left:8px;"></span>
   </div>
   <p style="color:#8b949e;font-size:11px;">Grava o modelo escolhido com as durações, os valores editados e o período que estão na página. A mesma data substitui a gravação anterior.</p>
+
+  <h2>CP de cada season</h2>
+  <p style="color:#8b949e;font-size:12px;margin:-4px 0 8px;">Cada season com os esforços até ao seu último dia (a actual até hoje). Só se gravam as novas ou diferentes.</p>
+  <div id="cpSeasons" style="overflow-x:auto;"></div>
+  <div class="controls" style="margin-top:8px;">
+    <button id="cpSeasBtn" onclick="cpSeasonsGravar(false)">Gravar</button>
+    <button onclick="cpSeasonsGravar(true)">Gravar todas as modalidades</button>
+    <span id="cpSeasEstado" style="color:#8b949e;font-size:12px;"></span>
+  </div>
 
   <h2>Histórico</h2>
   <div class="controls">
@@ -1042,11 +1051,60 @@ function cpApagar(data, season){
  }).catch(e=>alert('Erro: ' + e.message));
 }
 
+// ── CP de cada season ──
+const SEAS_EST = {novo:['por gravar','#58A6FF'], diferente:['mudou','#F0883E'], gravado:['gravado','#3FB950'], sem_dados:['sem dados','#6e7681']};
+function cpSeasonsRender(d){
+ const box = document.getElementById('cpSeasons'), btn = document.getElementById('cpSeasBtn');
+ const mod = document.getElementById('cpModalidade').value;
+ if(d.status !== 'ok'){ box.innerHTML = '<p style="color:#F0883E;font-size:12px;">' + (d.mensagem||'sem dados') + '</p>'; return; }
+ const n = (d.seasons||[]).filter(l=>l.estado==='novo'||l.estado==='diferente').length;
+ btn.textContent = n ? 'Gravar ' + n + (n===1?' season':' seasons') + ' do ' + mod : 'Nada por gravar no ' + mod;
+ btn.disabled = !n;
+ const f = (v,dec)=>v==null?'—':Number(v).toFixed(dec).replace('.',',');
+ box.innerHTML = '<table style="width:100%;border-collapse:collapse;font-size:12.5px;">'
+  + '<tr style="color:#8b949e;text-align:left;border-bottom:1px solid #21262d;"><th style="padding:6px;">Season</th><th>Data de referência</th><th>CP</th><th>W\u2032</th><th>SEE%</th><th>Modelo</th><th>Estado</th></tr>'
+  + d.seasons.slice().reverse().map(function(l){
+     const e = SEAS_EST[l.estado] || [l.estado,'#8b949e'];
+     return '<tr style="border-bottom:1px solid #161b22;"><td style="padding:6px;">' + l.season + '</td>'
+      + '<td style="color:#8b949e;">' + l.data_referencia + '</td>'
+      + '<td><b>' + (l.cp_w!=null ? f(l.cp_w,1) + ' W' : '—') + '</b>'
+      + (l.gravado_cp_w!=null ? ' <span style="color:#6e7681;font-size:11px;">era ' + f(l.gravado_cp_w,1) + '</span>' : '') + '</td>'
+      + '<td>' + (l.wp_j!=null ? f(l.wp_j/1000,1) + ' kJ' : '—') + '</td>'
+      + '<td style="color:#8b949e;">' + (l.see_pct!=null ? f(l.see_pct,2) + '%' : '—') + '</td>'
+      + '<td style="color:#8b949e;">' + (l.modelo||'') + '</td>'
+      + '<td><span style="color:' + e[1] + ';" title="' + (l.motivo||'') + '">' + e[0] + '</span></td></tr>';
+    }).join('') + '</table>';
+}
+function cpSeasonsCarregar(){
+ const mod = document.getElementById('cpModalidade').value;
+ document.getElementById('cpSeasons').innerHTML = '<p style="color:#8b949e;font-size:12px;">a calcular as seasons do ' + mod + '...</p>';
+ fetch('/api/cp/seasons/' + mod).then(r=>r.json()).then(cpSeasonsRender)
+  .catch(e=>{ document.getElementById('cpSeasons').innerHTML = '<p style="color:#F85149;font-size:12px;">erro: ' + e.message + '</p>'; });
+}
+async function cpSeasonsGravar(todas){
+ const est = document.getElementById('cpSeasEstado');
+ const atual = document.getElementById('cpModalidade').value;
+ const mods = todas ? ['Bike','Row','Ski','Run'] : [atual];
+ const feito = [];
+ for(let i=0; i<mods.length; i++){
+  est.textContent = 'a gravar ' + mods[i] + (mods.length>1 ? ' (' + (i+1) + ' de ' + mods.length + ')' : '') + '...';
+  try{
+   const d = await (await fetch('/api/cp/seasons/' + mods[i] + '/gravar', {method:'POST',
+     headers:{'Content-Type':'application/json'}, body:'{}'})).json();
+   if(d.status !== 'ok'){ feito.push(mods[i] + ': erro ' + (d.mensagem||'')); continue; }
+   feito.push(mods[i] + ' ' + d.gravadas + (d.sessoes_a_refazer ? ' (W\u2032 de ' + d.sessoes_a_refazer + ' sessões a refazer)' : ''));
+   if(mods[i] === atual) cpSeasonsRender(d);
+  }catch(e){ feito.push(mods[i] + ': erro ' + e.message); }
+ }
+ est.textContent = 'gravadas: ' + feito.join(' · ');
+ cpHistorico();
+}
+
 document.addEventListener('DOMContentLoaded', function(){
  const hoje = new Date().toISOString().slice(0,10);
  document.getElementById('cpDataRef').value = hoje;
  document.getElementById('cpHistAte').value = hoje;
- cpPeriodos().then(cpCarregar); cpHistorico();
+ cpPeriodos().then(cpCarregar); cpHistorico(); cpSeasonsCarregar();
 });
 window.addEventListener('resize', function(){
  cpDraw(); cpVeloDraw(); cpResidDraw(); histDraw(); });

@@ -359,7 +359,7 @@ def cp_na_data(modalidade, data=None):
                      FROM cp_resultados
                     WHERE modalidade = ? AND cp_w IS NOT NULL
                       AND substr(data_referencia, 1, 10) <= ?
-                    ORDER BY data_referencia DESC LIMIT 1""",
+                    ORDER BY data_referencia DESC, data_gravacao DESC LIMIT 1""",
                 (modalidade, d)).fetchone()
             conn.close()
         except Exception:
@@ -405,6 +405,136 @@ def cp_na_data(modalidade, data=None):
 
 def limpar_cache_cp_data():
     _CACHE_CP_DATA.clear()
+
+
+# ── CP de cada season ─────────────────────────────────────────────────────
+
+def _fins_de_season(modalidade):
+    """[(season, inicio, fim)] das seasons com curvas desta modalidade, da
+    mais antiga para a actual. fim = vespera do inicio da seguinte; a
+    actual acaba hoje."""
+    from datetime import date as _d, timedelta as _td
+    registos, _l, marcos = _registos(modalidade)
+    hoje = datetime.now().strftime('%Y-%m-%d')
+    primeiro = {}
+    for r in registos or []:
+        if r.get('date') and r.get('season'):
+            sea = r['season']
+            primeiro[sea] = min(primeiro.get(sea, r['date']), r['date'])
+    if not primeiro:
+        return []
+    # inicio de cada season: o marco da Intervals.icu, senao a 1.a curva
+    inicio = {nome: d for d, nome in (marcos or [])}
+    ordem = sorted(primeiro, key=lambda sea: inicio.get(sea, primeiro[sea]))
+    out = []
+    for i, sea in enumerate(ordem):
+        ini = inicio.get(sea, primeiro[sea])
+        if i + 1 < len(ordem):
+            prox = inicio.get(ordem[i + 1], primeiro[ordem[i + 1]])
+            fim = (_d.fromisoformat(prox) - _td(days=1)).isoformat()
+        else:
+            fim = hoje
+        out.append((sea, ini, min(fim, hoje)))
+    return out
+
+
+def cp_das_seasons(modalidade):
+    """CP de cada season com os esforcos ate' ao seu ultimo dia, pela regra
+    da pagina (margem, duracoes da modalidade, Pmax da Intervals.icu), e o
+    estado face ao que ja' esta' gravado."""
+    sys.path.insert(0, _UTILS)
+    import cp_model as cpm
+    import drive_db_perfil as ddp
+    gravados = {}
+    try:
+        cn = ddp.get_conn()
+        for sea, dref, cp_w, wp_j in cn.execute(
+                "SELECT season, substr(data_referencia, 1, 10), cp_w, wp_j "
+                "FROM cp_resultados WHERE modalidade = ?", (modalidade,)):
+            gravados[(sea, dref)] = (cp_w, wp_j)
+        cn.close()
+    except Exception:
+        pass
+    lo, hi = cpm.WPRIME_PLAUSIVEL
+    linhas = []
+    for sea, ini, fim in _fins_de_season(modalidade):
+        linha = {'season': sea, 'inicio': ini, 'data_referencia': fim}
+        regs, _l, _m = _registos(modalidade, ate=fim)
+        res = {}
+        if regs:
+            dados = _dados_cp(cpm, modalidade, regs, sea, {'modo': 'margem'})
+            res = cpm.calcular_cp_completo(dados, modalidade)
+        m = res.get('melhor') or {}
+        if not m.get('cp') or not m.get('wp') or not (lo <= m['wp'] <= hi):
+            linha.update(estado='sem_dados', motivo=res.get('motivo') or
+                         'nenhum modelo com W′ plausível')
+            linhas.append(linha)
+            continue
+        linha.update(modelo=m.get('nome'), cp_w=m['cp'], wp_j=m['wp'],
+                     see_pct=m.get('see_pct'), n_pts=m.get('n_pts'),
+                     k_params=m.get('k_params'),
+                     _gravar=(fim, modalidade, sea, m, res))
+        g = gravados.get((sea, fim))
+        linha['estado'] = ('novo' if not g else
+                           'gravado' if abs((g[0] or 0) - m['cp']) < 0.5
+                           and abs((g[1] or 0) - m['wp']) < 50 else 'diferente')
+        if g and linha['estado'] == 'diferente':
+            linha['gravado_cp_w'], linha['gravado_wp_j'] = g
+        linhas.append(linha)
+    return linhas
+
+
+def gravar_seasons(modalidade, seasons=None):
+    """Grava numa so' escrita as seasons novas ou diferentes (todas, ou so'
+    as pedidas). O W' das sessoes so' se refaz onde o CP gravado difere do
+    que essas sessoes ja' usavam (cp_na_data antes de gravar)."""
+    import drive_db_perfil as ddp
+    linhas = cp_das_seasons(modalidade)
+    a_gravar = [l for l in linhas if l['estado'] in ('novo', 'diferente')
+                and (not seasons or l['season'] in seasons)]
+    # o CP que as sessoes usavam em cada data, antes de gravar
+    limpar_cache_cp_data()
+    mudou_desde = None
+    for l in a_gravar:
+        antes = cp_na_data(modalidade, l['data_referencia'])
+        if (abs((antes.get('cp_w') or 0) - l['cp_w']) >= 0.5
+                or abs((antes.get('wp_j') or 0) - l['wp_j']) >= 50):
+            mudou_desde = min(mudou_desde or l['data_referencia'], l['data_referencia'])
+    agora = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+    sessoes = 0
+    if a_gravar:
+        cn = ddp.get_conn()
+        for l in a_gravar:
+            fim, mod, sea, m, res = l['_gravar']
+            cn.execute(
+                """INSERT OR REPLACE INTO cp_resultados
+                   (data_referencia, data_gravacao, modalidade, season,
+                    modelo_escolhido, cp_w, wp_j, see_pct, n_pts, k_params,
+                    pmax_w, mmp60_validacao_w, mmp_pts_json, modelos_json,
+                    veloclinic_json, origem, nota)
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                (fim, agora, mod, sea, m.get('nome'), m['cp'], m['wp'],
+                 m.get('see_pct'), m.get('n_pts'), m.get('k_params'),
+                 res.get('pmax'), res.get('mmp60_val'),
+                 json.dumps(res.get('mmp_pts_full') or []),
+                 json.dumps(res.get('modelos') or {}),
+                 json.dumps(res.get('veloclinic') or {}),
+                 'power_curves / Intervals.icu', 'CP da season'))
+        if mudou_desde:
+            sessoes = _refazer_sessoes(cn, modalidade, mudou_desde)
+        cn.commit()
+        cn.close()
+        limpar_cache_cp_data()
+        ddp.upload_em_fundo()
+        if mudou_desde:
+            _acordar_wprime()
+    for l in linhas:
+        l.pop('_gravar', None)
+        if l in a_gravar:
+            l['estado'] = 'gravado'
+    return {'status': 'ok', 'modalidade': modalidade, 'gravadas': len(a_gravar),
+            'sessoes_a_refazer': sessoes, 'refazer_desde': mudou_desde,
+            'seasons': linhas}
 
 
 def registar(app):
@@ -543,6 +673,34 @@ def registar(app):
         except Exception as e:
             return jsonify({'status': 'erro', 'mensagem': str(e),
                             'trace': traceback.format_exc()}), 500
+
+    @app.route('/api/cp/seasons/<modalidade>')
+    def api_cp_seasons(modalidade):
+        """CP de cada season (so' leitura) e o estado face ao gravado."""
+        try:
+            if not _variantes(modalidade):
+                return jsonify({'status': 'erro',
+                                'mensagem': f'modalidade desconhecida: {modalidade}'}), 400
+            linhas = cp_das_seasons(modalidade)
+            for l in linhas:
+                l.pop('_gravar', None)
+            return jsonify({'status': 'ok', 'modalidade': modalidade,
+                            'seasons': linhas})
+        except Exception as e:
+            return jsonify({'status': 'erro', 'mensagem': f'{type(e).__name__}: {e}'}), 500
+
+    @app.route('/api/cp/seasons/<modalidade>/gravar', methods=['POST'])
+    def api_cp_seasons_gravar(modalidade):
+        """Grava o CP das seasons novas ou diferentes. Corpo: {seasons: [...]}
+        (opcional; sem ele, todas)."""
+        try:
+            if not _variantes(modalidade):
+                return jsonify({'status': 'erro',
+                                'mensagem': f'modalidade desconhecida: {modalidade}'}), 400
+            corpo = request.get_json(silent=True) or {}
+            return jsonify(gravar_seasons(modalidade, corpo.get('seasons')))
+        except Exception as e:
+            return jsonify({'status': 'erro', 'mensagem': f'{type(e).__name__}: {e}'}), 500
 
     @app.route('/api/cp/c2')
     def api_cp_c2():
@@ -766,7 +924,7 @@ def registar(app):
                               wp_j, see_pct, n_pts, k_params
                          FROM cp_resultados
                         WHERE modalidade = ? AND cp_w IS NOT NULL
-                        ORDER BY data_referencia DESC LIMIT 1""",
+                        ORDER BY data_referencia DESC, data_gravacao DESC LIMIT 1""",
                     (modalidade,)).fetchone()
                 conn.close()
                 # superado por um esforco depois dele: deixa de valer, como

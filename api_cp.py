@@ -413,14 +413,20 @@ _DURACOES_CURVA = sorted({int(round(1.25 ** k)) for k in range(0, 41)
                           if round(1.25 ** k) <= 7200} | {60, 180, 300, 720, 1200, 3600})
 
 
-def _curva_completa(registos, season=None):
-    """Melhor potencia de cada duracao (1 s a 2 h) nas curvas do ambito:
-    a season, ou todas as que vieram (janela movel ou ano)."""
+def _curva_completa(registos, seasons=None):
+    """Melhor potencia de cada duracao guardada (a base tem 9: 1 s a 60 min)
+    nas curvas das seasons dadas, ou em todas (janela movel ou ano).
+
+    As seasons sao as de onde vem o conjunto de MMP do ajuste (o modo
+    'margem' vai buscar duracoes a seasons anteriores): so' com a season
+    actual, a linha ficava abaixo dos proprios pontos do ajuste."""
+    if isinstance(seasons, str):
+        seasons = {seasons}
     sys.path.insert(0, _UTILS)
     import perfil_metabolico as pm
     melhor = {}
     for r in registos or []:
-        if season and r.get('season') != season:
+        if seasons and r.get('season') not in seasons:
             continue
         _d, _s, indice = pm._indice_curva(r)
         if not indice:
@@ -671,7 +677,9 @@ def registar(app):
             res['seasons_dos_mmp'] = dados.get('seasons')
             res['recuou_de_season'] = dados.get('recuou')
             res['tem_calculadora_c2'] = False
-            res['curva_mmp'] = _curva_completa(registos, season)
+            res['curva_mmp'] = _curva_completa(
+                registos, ({season} | set((dados.get('seasons') or {}).values())
+                           if season else None))
 
             # pace, so' na corrida: o pace REAL de cada ponto na sessao de
             # onde veio (run_curvas); sem ele, o equivalente em plano com o

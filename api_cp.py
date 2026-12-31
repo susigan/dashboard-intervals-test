@@ -66,6 +66,37 @@ def _pmax_icu(modalidade, janela_dias=None):
     return None, None
 
 
+def _dados_cp(cpm, modalidade, registos, season, op):
+    """MMP do ajuste com as opcoes da pagina: as mesmas no calculo
+    (/api/cp/modelos) e no Guardar, para se gravar o que se ve."""
+    classicas = [int(x) for x in str(op.get('classicas') or '').split(',')
+                 if x.strip().isdigit()]
+    sem_dup = op.get('duplicados') != 'manter'
+    dados = cpm.pontos_de_curvas(
+        registos, modalidade, season_activa=season,
+        limiar_max=op.get('limiar_max'), excluir_duplicados=sem_dup,
+        modo=op.get('modo') or 'margem', duracoes=classicas or None)
+    # Pmax da Intervals.icu tem prioridade sobre o pico de 1 s
+    pm, origem = _pmax_icu(modalidade, op.get('janela'))
+    if pm:
+        dados['pmax_1s'] = dados.get('pmax')
+        dados['pmax'] = pm
+        dados['pmax_origem'] = origem
+    overrides = {}
+    for k, v in op.items():
+        if str(k).startswith('mmp_'):
+            try:
+                overrides[int(k[4:])] = float(v)
+            except (ValueError, TypeError):
+                pass
+    durs = [int(x) for x in str(op.get('duracoes') or '').split(',')
+            if x.strip().isdigit()]
+    if overrides or durs:
+        dados = cpm.aplicar_ajustes(dados, modalidade, overrides, durs,
+                                    excluir_duplicados=sem_dup)
+    return dados
+
+
 def _registos(modalidade, janela_dias=None, ate=None):
     """power_curves da modalidade, com a season de cada uma.
 
@@ -444,41 +475,10 @@ def registar(app):
             season = (None if (janela or ano) else
                       (request.args.get('season') or season_de(hoje, marcos)))
             min_pts = request.args.get('min_pts', type=int) or 3
-            sem_dup = request.args.get('duplicados') != 'manter'
-
-            # ler os parametros ANTES de os usar: durs_pedidas estava a ser
-            # passado ao pontos_de_curvas duas linhas acima de ser definido,
-            # o que rebentava o endpoint inteiro com NameError
-            durs_pedidas = [int(x) for x in
-                            (request.args.get('classicas') or '').split(',')
-                            if x.strip().isdigit()]
-
-            dados = cpm.pontos_de_curvas(
-                registos, modalidade, season_activa=season,
-                limiar_max=request.args.get('limiar_max', type=float),
-                excluir_duplicados=sem_dup,
-                modo=request.args.get('modo') or 'margem',
-                duracoes=durs_pedidas or None)
-
-            # Pmax da Intervals.icu tem prioridade sobre o pico de 1 s
-            _pm, _origem = _pmax_icu(modalidade, janela)
-            if _pm:
-                dados['pmax_1s'] = dados.get('pmax')
-                dados['pmax'] = _pm
-                dados['pmax_origem'] = _origem
-
-            overrides, durs = {}, []
-            for k, v in request.args.items():
-                if k.startswith('mmp_'):
-                    try:
-                        overrides[int(k[4:])] = float(v)
-                    except (ValueError, TypeError):
-                        pass
-            durs = [int(x) for x in (request.args.get('duracoes') or '').split(',')
-                    if x.strip().isdigit()]
-            if overrides or durs:
-                dados = cpm.aplicar_ajustes(dados, modalidade, overrides, durs,
-                                            excluir_duplicados=sem_dup)
+            op = request.args.to_dict()
+            op['limiar_max'] = request.args.get('limiar_max', type=float)
+            op['janela'] = janela
+            dados = _dados_cp(cpm, modalidade, registos, season, op)
 
             res = cpm.calcular_cp_completo(
                 dados, modalidade, min_pts=min_pts,
@@ -531,14 +531,8 @@ def registar(app):
                 nome: cpm.curva_do_modelo(m['cp'], m['wp'])
                 for nome, m in (res.get('modelos') or {}).items()
                 if m.get('cp') and m.get('wp')}
-            res['nota_see'] = (
-                'SEE% e o erro padrao do ajuste em percentagem da potencia '
-                'media: mede se a curva passa perto dos pontos, nao se o CP '
-                'esta certo. Modelos de 3 parametros tem mais liberdade e '
-                'tendem a ajustar melhor, por isso comparar SEE% entre '
-                'modelos com k diferente e enviesado -- a escolha fica '
-                'contigo, e o MMP60 serve de validacao externa por nao '
-                'entrar em nenhum ajuste.')
+            res['nota_see'] = ('O SEE% mede a distância da curva aos pontos, '
+                               'não se o CP está certo.')
             return jsonify(res)
         except Exception as e:
             return jsonify({'status': 'erro', 'mensagem': str(e),
@@ -567,6 +561,9 @@ def registar(app):
           data_referencia   default: hoje -- a data A QUE o instantaneo diz
                             respeito, escolhida por quem grava
           modelo_cp         nome do modelo de CP a fixar (opcional)
+          opcoes            os parametros de /api/cp/modelos que a pagina usou
+                            (modo, classicas, duracoes, mmp_<t>, usar_pmax,
+                            janela, ano): grava-se o CP que se esta a ver
           guardar           ['cp', 'perfil', 'limiares'] (default: todos)
           nota              texto livre
         """
@@ -576,7 +573,6 @@ def registar(app):
             import perfil_metabolico as pmet
             import drive_db_perfil as ddp
             from config import season_de
-            from app import perfil_metabolico_dados
 
             corpo = request.get_json(silent=True) or {}
             modalidade = corpo.get('modalidade')
@@ -584,51 +580,75 @@ def registar(app):
                 return jsonify({'status': 'erro',
                                 'mensagem': 'modalidade em falta ou desconhecida'}), 400
 
-            registos, _l, marcos = _registos(modalidade)
+            op = dict(corpo.get('opcoes') or {})
+            janela = int(op['janela']) if str(op.get('janela') or '').isdigit() else None
+            op['janela'] = janela
+            ano = op.get('ano')
             hoje = datetime.now().strftime('%Y-%m-%d')
-            season = corpo.get('season') or season_de(hoje, marcos)
             data_ref = (corpo.get('data_referencia') or hoje)[:10]
             agora = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
             quais = corpo.get('guardar') or ['cp', 'perfil', 'limiares']
+            # numa data passada, so' os esforcos ate' ela
+            registos, _l, marcos = _registos(modalidade, janela,
+                                             ate=data_ref if data_ref < hoje else None)
+            if ano:
+                registos = [r for r in registos or []
+                            if (r.get('date') or '')[:4] == str(ano)]
+            if janela or ano:
+                season = None      # o filtro e' a janela ou o ano, como na pagina
+            elif data_ref < hoje and not corpo.get('season'):
+                season = season_de(data_ref, marcos)
+            else:
+                season = corpo.get('season') or season_de(hoje, marcos)
+            # a season identifica o instantaneo (UNIQUE modalidade, season, data)
+            season_gravada = season or season_de(data_ref, marcos)
 
-            conn = ddp.get_conn()
             escrito = {}
-
             cp_w = wp_j = None
-            if data_ref < hoje:
-                # instantaneo de uma data passada: sem os esforcos que vieram depois
-                registos, _l, marcos = _registos(modalidade, ate=data_ref)
-                if not corpo.get('season'):
-                    season = season_de(data_ref, marcos)
-            if 'cp' in quais and registos:
-                dados = cpm.pontos_de_curvas(registos, modalidade,
-                                             season_activa=season,
-                                             modo=corpo.get('modo') or 'coerente')
-                res = cpm.calcular_cp_completo(dados, modalidade)
+            linha_cp = None
+            if 'cp' in quais:
+                if not registos:
+                    return jsonify({'status': 'erro', 'mensagem':
+                                    'sem curvas de potência nesse período'}), 400
+                dados = _dados_cp(cpm, modalidade, registos, season, op)
+                res = cpm.calcular_cp_completo(
+                    dados, modalidade, usar_pmax=(str(op.get('usar_pmax')) != '0'))
                 escolhido = corpo.get('modelo_cp') or (
                     (res.get('melhor') or {}).get('nome'))
                 m = (res.get('modelos') or {}).get(escolhido) or {}
                 cp_w, wp_j = m.get('cp'), m.get('wp')
+                if not cp_w or not wp_j:
+                    return jsonify({'status': 'erro', 'mensagem':
+                                    f'o modelo {escolhido} não deu CP com estes dados'}), 400
+                lo, hi = cpm.WPRIME_PLAUSIVEL
+                if not (lo <= wp_j <= hi):
+                    return jsonify({'status': 'erro', 'mensagem':
+                                    f"W′ de {wp_j / 1000:.1f} kJ fora de "
+                                    f"{lo / 1000:.0f}–{hi / 1000:.0f} kJ: escolhe outro modelo"}), 400
+                linha_cp = (data_ref, agora, modalidade, season_gravada, escolhido,
+                            cp_w, wp_j, m.get('see_pct'), m.get('n_pts'),
+                            m.get('k_params'), res.get('pmax'), res.get('mmp60_val'),
+                            json.dumps(res.get('mmp_pts_full') or []),
+                            json.dumps(res.get('modelos') or {}),
+                            json.dumps(res.get('veloclinic') or {}),
+                            'power_curves / Intervals.icu', corpo.get('nota'))
+
+            conn = ddp.get_conn()
+            if linha_cp:
                 conn.execute(
                     """INSERT OR REPLACE INTO cp_resultados
                        (data_referencia, data_gravacao, modalidade, season,
                         modelo_escolhido, cp_w, wp_j, see_pct, n_pts,
                         k_params, pmax_w, mmp60_validacao_w, mmp_pts_json,
                         modelos_json, veloclinic_json, origem, nota)
-                       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-                    (data_ref, agora, modalidade, season, escolhido,
-                     cp_w, wp_j, m.get('see_pct'), m.get('n_pts'),
-                     m.get('k_params'), res.get('pmax'), res.get('mmp60_val'),
-                     json.dumps(res.get('mmp_pts_full') or []),
-                     json.dumps(res.get('modelos') or {}),
-                     json.dumps(res.get('veloclinic') or {}),
-                     'power_curves / Intervals.icu', corpo.get('nota')))
-                escrito['cp'] = {'modelo': escolhido, 'cp_w': cp_w,
+                       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""", linha_cp)
+                escrito['cp'] = {'modelo': linha_cp[4], 'cp_w': cp_w, 'wp_j': wp_j,
                                  'sessoes_a_refazer': _refazer_sessoes(conn, modalidade, data_ref)}
                 limpar_cache_cp_data()
 
             perfil = None
             if 'perfil' in quais or 'limiares' in quais:
+                from app import perfil_metabolico_dados
                 perfil, _cod = perfil_metabolico_dados(modalidade,
                                                        {'season': season})
 
@@ -647,7 +667,7 @@ def registar(app):
                         cp_w, wp_j, peso_kg, bf_pct, mmp_json, zonas_json,
                         entradas_json, avisos, origem)
                        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-                    (data_ref, agora, modalidade, season,
+                    (data_ref, agora, modalidade, season_gravada,
                      perfil.get('vo2max'), perfil.get('vlamax'),
                      lim.get('lt1_w'), lim.get('lt1_convencao_w'),
                      lim.get('lt2_w'), mad.get('mlss_at_w'),
@@ -674,7 +694,7 @@ def registar(app):
                             maximo, watts_equivalente, hr_equivalente,
                             constante)
                            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-                        (data_ref, agora, modalidade, season, c.get('rotulo'),
+                        (data_ref, agora, modalidade, season_gravada, c.get('rotulo'),
                          c.get('grupo'), c.get('unidade'), q.get('n'),
                          q.get('p25'), q.get('p50'), q.get('p75'),
                          q.get('min'), q.get('max'),
@@ -695,7 +715,7 @@ def registar(app):
             return jsonify({'status': 'ok' if ok else 'gravado_sem_upload',
                             'data_referencia': data_ref,
                             'data_gravacao': agora,
-                            'modalidade': modalidade, 'season': season,
+                            'modalidade': modalidade, 'season': season_gravada,
                             'escrito': escrito, 'drive': detalhe,
                             'modelo_ir': ir_res})
         except Exception as e:
@@ -722,6 +742,7 @@ def registar(app):
                 marcos = []
             hoje = datetime.now().strftime('%Y-%m-%d')
             season = request.args.get('season') or season_de(hoje, marcos)
+            superado = None
 
             try:
                 import drive_db_perfil as ddp
@@ -734,6 +755,12 @@ def registar(app):
                         ORDER BY data_referencia DESC LIMIT 1""",
                     (modalidade,)).fetchone()
                 conn.close()
+                # superado por um esforco depois dele: deixa de valer, como
+                # em cp_na_data (que o W' das sessoes usa)
+                if r and _batido(r[3], r[4], _registos(modalidade)[0],
+                                 str(r[0])[:10]):
+                    superado = str(r[0])[:10]
+                    r = None
                 if r:
                     return jsonify({
                         'status': 'ok', 'origem': 'instantaneo gravado',
@@ -771,9 +798,9 @@ def registar(app):
                 'wp_kj': melhor.get('wp_kj'), 'see_pct': melhor.get('see_pct'),
                 'n_pts': melhor.get('n_pts'), 'k_params': melhor.get('k_params'),
                 'validacao': res.get('validacao'),
-                'nota': ('nao ha instantaneo gravado para esta modalidade; '
-                         'este e o modelo de menor SEE%, que nao foi '
-                         'confirmado por ninguem. Fixar na tab CP-Model.')})
+                'superado_em': superado,
+                'nota': (f'o CP gravado em {superado} foi superado por um esforço depois dele'
+                         if superado else 'sem CP gravado: menor SEE%, por confirmar na tab CP-Model')})
         except Exception as e:
             return jsonify({'status': 'erro', 'mensagem': str(e),
                             'trace': traceback.format_exc()}), 500

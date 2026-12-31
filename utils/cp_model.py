@@ -588,6 +588,10 @@ def _grid_search_model(fit_fn, all_mmp_pts, min_pts, pmax_ext=None, k_params=2):
         else:
             res = fit_fn(all_mmp_pts)
         pp_all = _extrair_pp(res, len(all_mmp_pts)) if res else None
+        wp_all = res[1] if res and len(res) > 1 else None
+        if wp_all is not None and not (WPRIME_PLAUSIVEL[0] <= float(wp_all)
+                                       <= WPRIME_PLAUSIVEL[1]):
+            pp_all = None      # o mesmo filtro dos subconjuntos
         if res and res[0] is not None and pp_all is not None:
             p_obs = [p for p, _ in all_mmp_pts]
             _, see_pct = calc_see(p_obs, pp_all, k=k_params)
@@ -839,9 +843,7 @@ def validar(res, dados, janela=JANELA_CP):
     mmp60 = dados.get('mmp60_val')
     pts = dados.get('all_mmp_pts_full') or dados.get('all_mmp_pts') or []
 
-    # Teste fora da amostra com o MMP60: o modelo preve uma potencia para
-    # 3600 s e existe um valor real para comparar. E' a verificacao mais
-    # forte disponivel, porque o MMP60 nunca entra em ajuste nenhum.
+    # MMP60: nunca entra em ajuste, serve de teste fora da amostra
     wp_m = melhor.get('wp')
     if cp and wp_m and mmp60:
         prev = cp + wp_m / 3600.0
@@ -850,109 +852,71 @@ def validar(res, dados, janela=JANELA_CP):
             'gravidade': 'alto' if abs(erro) > 40 else
                          'medio' if abs(erro) > 20 else 'ok',
             'chave': 'previsao_60min',
-            'texto': (f'A 60 min o modelo preve {round(prev)} W e o melhor '
-                      f'real e {round(mmp60)} W: {erro:+.0f}%. '
-                      + ('Erro desta ordem significa que a curva nao '
-                         'descreve o atleta fora das duracoes usadas -- '
-                         'ou o MMP60 nao e um esforco maximo, ou o ajuste '
-                         'esta assente em duracoes demasiado curtas.'
-                         if abs(erro) > 20 else
-                         'O modelo extrapola bem para fora das duracoes '
-                         'usadas, o que e o melhor sinal disponivel.'))})
+            'texto': (f'A 60 min o modelo prevê {round(prev)} W; o melhor real '
+                      f'é {round(mmp60)} W ({erro:+.0f}%).')})
 
-    # duracao mais longa usada: e' ela que determina a assimptota
+    # a duracao mais longa determina a assimptota
     usadas = [p['t'] for p in (melhor.get('pontos_usados') or [])]
     if usadas and max(usadas) < 720:
         avisos.append({
             'gravidade': 'alto', 'chave': 'sem_duracao_longa',
-            'texto': (f'A duracao mais longa no ajuste e {int(max(usadas))} s. '
-                      'O CP e a assimptota da hiperbole e quem a determina e '
-                      'a duracao longa; sem ela o valor e uma extrapolacao a '
-                      'partir de esforcos curtos e sai sistematicamente alto '
-                      'demais. Incluir pelo menos o de 12 min.')})
+            'texto': (f'A duração mais longa no ajuste é {int(max(usadas))} s: '
+                      'o CP sai alto. Inclui a de 12 min.')})
 
     if cp and mmp60 and cp > mmp60:
         avisos.append({
-            'gravidade': 'alto', 'chave': 'cp_acima_do_mmp60',
-            'texto': (f'CP de {round(cp)} W acima do melhor de 60 min '
-                      f'({round(mmp60)} W). Por definicao o CP e sustentavel '
-                      'mais de uma hora, portanto ou o esforco de 60 min nao '
-                      'foi maximo -- o caso habitual, e uma saida longa em '
-                      'endurance nao e um teste -- ou os MMP curtos estao a '
-                      'puxar o CP para cima. Enquanto o MMP60 for so o melhor '
-                      'de uma saida qualquer, esta verificacao nao invalida o '
-                      'CP; deixa de a poder usar como validacao.')})
+            'gravidade': 'baixo', 'chave': 'cp_acima_do_mmp60',
+            'texto': (f'CP acima do melhor de 60 min ({round(mmp60)} W): '
+                      'esse esforço não foi máximo e não serve de validação.')})
     elif cp and mmp60:
         avisos.append({
             'gravidade': 'ok', 'chave': 'cp_abaixo_do_mmp60',
-            'texto': (f'CP de {round(cp)} W abaixo do melhor de 60 min '
-                      f'({round(mmp60)} W), como tem de ser.')})
+            'texto': f'CP abaixo do melhor de 60 min ({round(mmp60)} W).'})
 
-    # graus de liberdade
     if melhor.get('n_pts') and melhor.get('k_params'):
         df = melhor['n_pts'] - melhor['k_params']
         if df <= 1:
             avisos.append({
-                'gravidade': 'alto', 'chave': 'sem_graus_de_liberdade',
-                'texto': (f"O modelo escolhido usa {melhor['n_pts']} pontos "
-                          f"para {melhor['k_params']} parametros: {df} grau de "
-                          'liberdade. Com tao poucos, a curva passa quase '
-                          'exactamente pelos pontos e o SEE% baixo nao mede '
-                          'qualidade nenhuma -- mede so que ha parametros a '
-                          'mais. Nao usar o SEE% para escolher entre modelos '
-                          'nestas condicoes.')})
+                'gravidade': 'baixo', 'chave': 'sem_graus_de_liberdade',
+                'texto': (f"{melhor['n_pts']} pontos para {melhor['k_params']} "
+                          f'parâmetros ({df} grau de liberdade): o SEE% não '
+                          'distingue os modelos.')})
 
-    # W' plausivel
     wp = melhor.get('wp')
     if wp and not (WPRIME_PLAUSIVEL[0] <= wp <= WPRIME_PLAUSIVEL[1]):
         avisos.append({
             'gravidade': 'alto', 'chave': 'wprime_implausivel',
-            'texto': (f"W' de {round(wp/1000, 1)} kJ fora do intervalo "
-                      f'plausivel ({WPRIME_PLAUSIVEL[0]/1000:.0f}-'
-                      f'{WPRIME_PLAUSIVEL[1]/1000:.0f} kJ). O ajuste '
-                      'convergiu para uma solucao matematicamente valida e '
-                      'fisiologicamente impossivel. Rejeitar este modelo.')})
+            'texto': (f"W′ de {round(wp/1000, 1)} kJ fora de "
+                      f'{WPRIME_PLAUSIVEL[0]/1000:.0f}–'
+                      f'{WPRIME_PLAUSIVEL[1]/1000:.0f} kJ: modelo a rejeitar.')})
 
-    # pontos fora da janela de validade
     fora = [p for p in pts if not (janela[0] <= p[1] <= janela[1])]
     if fora:
-        det = ', '.join(f'{int(t)}s' for _w, t in sorted(fora, key=lambda x: x[1]))
+        det = ', '.join(f'{int(t)} s' for _w, t in sorted(fora, key=lambda x: x[1]))
         avisos.append({
-            'gravidade': 'medio', 'chave': 'fora_da_janela',
-            'texto': (f'Pontos fora da janela de {int(janela[0])}-'
-                      f'{int(janela[1])} s onde o modelo hiperbolico e valido '
-                      f'({det}). Abaixo de 2 min domina a componente '
-                      'neuromuscular e uma reserva finita unica deixa de '
-                      'descrever o esforco.')})
+            'gravidade': 'baixo', 'chave': 'fora_da_janela',
+            'texto': (f'{det} fora da janela de {int(janela[0]/60)}–'
+                      f'{int(janela[1]/60)} min do modelo hiperbólico.')})
 
     disp = dados.get('dispersao_datas_dias')
     if disp and disp > 540:
         avisos.append({
-            'gravidade': 'alto', 'chave': 'conjunto_espalhado_no_tempo',
-            'texto': (f'As duracoes usadas estao separadas por {disp} dias. '
-                      'Uma curva montada com pedacos de anos diferentes '
-                      'descreve um atleta que nunca existiu, e o CP que sai '
-                      'dela nao corresponde a momento nenhum. Passar o modo '
-                      'a "coerente" ou "season" para usar um conjunto de uma '
-                      'so epoca.')})
+            'gravidade': 'medio', 'chave': 'conjunto_espalhado_no_tempo',
+            'texto': f'Os pontos vêm de datas até {disp} dias afastadas.'})
     elif disp is not None and disp <= 180:
         avisos.append({
             'gravidade': 'ok', 'chave': 'conjunto_contemporaneo',
-            'texto': f'Todas as duracoes dentro de {disp} dias.'})
+            'texto': f'Todas as durações dentro de {disp} dias.'})
 
     dups = dados.get('duplicados_excluidos') or []
     if dups:
-        det = ', '.join(f"{d['t']}s = {d['igual_a_t']}s ({d['w']} W)" for d in dups)
+        det = ', '.join(f"{d['t']} s = {d['igual_a_t']} s ({d['w']} W)" for d in dups)
         avisos.append({
             'gravidade': 'medio', 'chave': 'duracoes_duplicadas',
-            'texto': (f'Duracoes com potencia praticamente igual ({det}): '
-                      'vem do mesmo esforco longo e constante, onde o melhor '
-                      'de uma duracao curta e simplesmente um pedaco da longa. '
-                      'Foram excluidas do ajuste por nao serem observacoes '
-                      'independentes.')})
+            'texto': f'Mesma potência, tiradas do ajuste: {det}.'})
 
-    # Veloclinic: comparar dentro e fora da janela diz se o desalinhamento
-    # e' do modelo ou so' dos pontos curtos
+    # Veloclinic: dentro e fora da janela diz se o desalinhamento e' dos
+    # pontos curtos ou do modelo
     v = res.get('veloclinic') or {}
     m = v.get('metricas') or {}
     vj = res.get('veloclinic_janela') or {}
@@ -961,31 +925,13 @@ def validar(res, dados, janela=JANELA_CP):
         if mj['cv'] < m['cv'] * 0.6:
             avisos.append({
                 'gravidade': 'ok', 'chave': 'wprime_consistente_na_janela',
-                'texto': (f"W' varia {m['cv']}% em todos os pontos mas so "
-                          f"{mj['cv']}% dentro da janela de "
-                          f'{int(janela[0])}-{int(janela[1])} s. O modelo '
-                          'descreve bem o atleta no intervalo onde e valido; '
-                          'a inconsistencia vinha dos pontos curtos, que nao '
-                          'deviam pesar no ajuste.')})
+                'texto': (f"W′ varia {m['cv']}% em todos os pontos e "
+                          f"{mj['cv']}% só na janela: a variação vem dos pontos curtos.")})
     if (mj.get('cv') if mj else m.get('cv', 0)) > 15:
         avisos.append({
             'gravidade': 'medio', 'chave': 'wprime_inconsistente',
-            'texto': (f"W' calculado ponto a ponto varia {m['cv']}% "
-                      f"(declive {m.get('slope')} contra a potencia). Se o "
-                      'modelo hiperbolico descrevesse este atleta, o W\' seria '
-                      'constante em todos os pontos. Um declive marcado '
-                      'significa que uma reserva finita unica nao chega para '
-                      'descrever o intervalo de duracoes usado.')})
-
-    if dados.get('pmax') and cp and res.get('usou_pmax'):
-        avisos.append({
-            'gravidade': 'baixo', 'chave': 'pmax_ancora',
-            'texto': (f"Pmax de {round(dados['pmax'])} W (pico de 1 s) e usado "
-                      'como ancora nos modelos de tres parametros. E um valor '
-                      'neuromuscular, de um dominio diferente do que o CP '
-                      'descreve; forcar a curva a passar por la distorce o '
-                      'resto. Comparar com ?usar_pmax=0 antes de escolher um '
-                      'modelo de tres parametros.')})
+            'texto': (f"W′ ponto a ponto varia {m['cv']}%: uma só reserva não "
+                      'descreve bem estas durações.')})
     return avisos
 
 
@@ -1196,11 +1142,9 @@ def sensibilidade_duracoes(dados, modalidade, min_pts=3):
         'cp_mediana_plausivel': quartis_simples(cps_pl) if cps_pl else None,
         'combinacoes': sorted(linhas, key=lambda x: -x['cp']),
         'veredicto': (
-            'CP bem determinado: muda pouco com a combinacao de duracoes'
+            'CP estável: muda pouco com as durações usadas.'
             if mediana and (cps[-1] - cps[0]) / mediana < 0.08 else
-            'CP mal determinado: depende demasiado de que duracoes se usam. '
-            'Faltam esforcos maximos, e escolher a combinacao que da o '
-            'numero esperado nao resolve isso'),
+            'CP instável: depende das durações usadas. Faltam esforços máximos.'),
     }
 
 

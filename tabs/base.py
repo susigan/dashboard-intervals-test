@@ -333,21 +333,21 @@ async function verificarFrescura(){
  if(!txt) return;
  try{
   const f=await fetch('/api/frescura?verificar=1').then(r=>r.json());
-  if(!f.db){ txt.textContent='sem base de dados - lê sempre da API';
+  if(!f.db){ txt.textContent='sem base de dados - le sempre da API';
              dot.style.background='#5DADE2'; return; }
   const ult=f.ultima_na_base||'?';
-  if(f.erro){ txt.textContent='última sessão '+ult+' - não consegui verificar a API';
+  if(f.erro){ txt.textContent='ultima sessao '+ult+' - nao consegui verificar a API';
               dot.style.background='#E67E22'; return; }
   if(f.novas>0){
    const n=f.novas;
-   txt.innerHTML='<b>'+n+(n===1?' sessão nova':' sessões novas')+'</b> na Intervals.icu - '+
-    'a base vai até '+ult;
+   txt.innerHTML='<b>'+n+(n===1?' sessao nova':' sessoes novas')+'</b> na Intervals.icu - '+
+    'a base vai ate '+ult;
    dot.style.background='#F4D03F';
   } else {
-   txt.textContent='actualizado - última sessão '+ult;
+   txt.textContent='actualizado - ultima sessao '+ult;
    dot.style.background='#2ECC71';
   }
- }catch(e){ txt.textContent='não consegui verificar'; dot.style.background='#E74C3C'; }
+ }catch(e){ txt.textContent='nao consegui verificar'; dot.style.background='#E74C3C'; }
 }
 
 async function sincronizar(){

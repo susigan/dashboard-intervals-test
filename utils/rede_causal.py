@@ -547,14 +547,14 @@ def rede(canais, controlo='watts', max_lag=MAX_LAG, corr_minima=CORR_MINIMA,
     if dominante and liquido[dominante] <= 0:
         dominante = None
     leitura = {
-        'periferico': ('a extracção muscular precede o resto: é o músculo '
-                       'que impõe o ritmo e o cardiovascular que compensa'),
-        'cardiaco': ('o transporte precede o resto: a limitação está na '
-                     'entrega de oxigénio, não na extracção'),
-        'respiratorio': ('a ventilação precede o resto, o que é invulgar e '
-                         'merece confirmação antes de se acreditar'),
-        'autonomico': ('o sinal autonómico precede o resto -- provável '
-                       'artefacto da cinta; ver a percentagem de artefacto'),
+        'periferico': ('a extraccao muscular precede o resto: e o musculo '
+                       'que impoe o ritmo e o cardiovascular que compensa'),
+        'cardiaco': ('o transporte precede o resto: a limitacao esta na '
+                     'entrega de oxigenio, nao na extraccao'),
+        'respiratorio': ('a ventilacao precede o resto, o que e invulgar e '
+                         'merece confirmacao antes de se acreditar'),
+        'autonomico': ('o sinal autonomico precede o resto -- provavel '
+                       'artefacto da cinta, ver a percentagem de artefacto'),
     }
     limitador = {
         'sistema': dominante,

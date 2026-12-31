@@ -718,17 +718,32 @@ function cpLigarTip(){
     return CP.modelos[a].see_pct - CP.modelos[b].see_pct; }).slice(0,4);
   const mm = Math.floor(t/60), ss = Math.round(t%60);
   let h='<b>'+(mm?mm+' min ':'')+ss+' s</b>';
+  // melhor real da season na duracao guardada mais proxima (escala log)
+  let cr=null;
+  (CP.curva_mmp||[]).forEach(function(p){
+   if(!cr || Math.abs(Math.log(p.t/t)) < Math.abs(Math.log(cr.t/t))) cr=p; });
+  if(cr && Math.abs(Math.log(cr.t/t)) < 0.25){
+   const dur = cr.t<60 ? cr.t+' s' : (Math.round(cr.t/60*10)/10)+' min';
+   h+='<br><span style="color:#c9d1d9;">melhor real '+dur+': <b>'+cr.w+' W</b></span>'
+    +' <span style="color:#8b949e;">'+(cr.data||'')+'</span>';
+  }
   nomes.forEach(function(n,i){
-   const mo=CP.modelos[n];
-   if(!mo.cp||!mo.wp) return;
+   // valor da curva desenhada (cada modelo com a sua formula); fora do
+   // intervalo dela (2 parametros abaixo de 2 min) nao se mostra
+   const cu=(CP.curvas||{})[n]||[];
+   if(!cu.length || t<cu[0].t || t>cu[cu.length-1].t) return;
+   let k=0; while(k<cu.length-1 && cu[k+1].t<t) k++;
+   const a=cu[k], z=cu[Math.min(k+1,cu.length-1)];
+   const f=(z.t>a.t)?Math.log(t/a.t)/Math.log(z.t/a.t):0;
+   const pw=a.p+(z.p-a.p)*f;
    h+='<br><span style="color:'+CP_CORES[i%CP_CORES.length]+';">'+n+'</span> <b>'
-    +Math.round(mo.cp+mo.wp/t)+' W</b>'
-    +(paceEq(mo.cp+mo.wp/t)?' <span style="color:#E3B341;">'+paceEq(mo.cp+mo.wp/t)+'/km</span>':'');
+    +Math.round(pw)+' W</b>'
+    +(paceEq(pw)?' <span style="color:#E3B341;">'+paceEq(pw)+'/km</span>':'');
   });
   const temPace = !!(CP.pace_dos_mmp);
  const sel = document.getElementById('cpModeloEscolhido');
   const mo = (CP.modelos||{})[sel ? sel.value : ''] || CP.melhor;
-  if(mo && mo.cp && mo.wp && t>0){
+  if(mo && mo.cp && mo.wp && t>=120){
    h+='<br><span style="color:#8b949e;">'+Math.round(mo.wp/t)
     +' W acima do CP — esgota o W\u2032 exactamente neste tempo</span>';
   }

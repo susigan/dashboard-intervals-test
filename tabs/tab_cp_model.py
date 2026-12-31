@@ -83,6 +83,7 @@ BODY = """
       padding:6px 9px;font-size:11px;color:#c9d1d9;z-index:5;max-width:220px;"></div>
   </div>
   <div id="cpLegenda" style="margin-top:6px;"></div>
+  <div id="cpTeto" style="margin-top:8px;"></div>
 
   <details style="margin-top:10px;">
     <summary style="cursor:pointer;font-size:13px;color:#8b949e;padding:4px 0;">O que significa cada linha do gráfico</summary>
@@ -278,7 +279,7 @@ function cpCarregar(){
     + (Object.keys(d.overrides_aplicados||{}).length ? ' · VALORES EDITADOS' : '');
   cpDursEdit(); cpSensib(); cpValidacao(); cpMMPEdit(); cpTabela(); cpDraw();
   cpResidMenu(); cpVeloDraw(); cpResidDraw(); cpAnalise(); cpGloss(); cpDetalhe();
-  cpConcordancia();
+  cpConcordancia(); cpTetoRender();
  }).catch(e=>{ est.textContent = 'erro: ' + e.message; });
 }
 
@@ -807,6 +808,41 @@ function cpVeloDraw(){
 
 // ── concordância: CP × Moxy × perfil metabólico ─────────────────────────
 let CONC = null; const CONC_CACHE = {};
+// Sessoes acima do teto de 1 s: ficam fora da curva ate' o atleta decidir
+// se o valor era real (o teto sobe) ou pico do sensor (deixa de ser apontada)
+function cpTetoRender(){
+ const box=document.getElementById('cpTeto'); if(!box) return;
+ const tp=(CP||{}).teto_pmax||{};
+ const mod=document.getElementById('cpModalidade').value;
+ const nota='<div style="font-size:11px;color:#8b949e;">Teto da potência de 1 s no '+mod+': <b>'
+   +Math.round(tp.teto_w||0)+' W</b>'+(tp.gravado?' (actualizado por ti)':' (padrão)')
+   +'. Uma sessão com um valor acima fica fora da curva.</div>';
+ const ac=tp.acima||[];
+ if(!ac.length){ box.innerHTML=tp.teto_w?nota:''; return; }
+ box.innerHTML=ac.map(function(a){
+  const dur=a.t<60?a.t+' s':(Math.round(a.t/60*10)/10)+' min';
+  const pc=(mod==='Run'&&typeof paceEq==='function'&&paceEq(a.w))?' · pace equivalente '+paceEq(a.w)+'/km':'';
+  return '<div style="border:1px solid #9e6a03;background:#2d2107;border-radius:6px;padding:8px 10px;margin-bottom:6px;font-size:12px;color:#e3b341;">'
+   +'⚠ A sessão de <a href="/activity/'+a.activity_id+'" style="color:#e3b341;text-decoration:underline;">'+a.data+'</a>'
+   +' tem '+dur+' = <b>'+a.w+' W</b>, acima do teto do '+mod+' ('+Math.round(tp.teto_w)+' W)'+pc+'. Ficou fora da curva.'
+   +'<div style="margin-top:6px;">'
+   +'<button data-acao="actualizar" data-aid="'+a.activity_id+'" data-w="'+a.w+'" data-data="'+a.data+'" onclick="cpTetoDecidir(this)">Era real: actualizar o teto para '+a.w+' W</button> '
+   +'<button data-acao="ignorar" data-aid="'+a.activity_id+'" data-w="'+a.w+'" data-data="'+a.data+'" onclick="cpTetoDecidir(this)">Era pico: ignorar</button>'
+   +'</div></div>';
+ }).join('')+nota;
+}
+function cpTetoDecidir(bt){
+ const acao=bt.dataset.acao, aid=bt.dataset.aid, w=Number(bt.dataset.w), data=bt.dataset.data;
+ const mod=document.getElementById('cpModalidade').value;
+ if(acao==='actualizar' && !confirm('Actualizar o teto de 1 s do '+mod+' para '+w+' W?')) return;
+ fetch('/api/cp/teto_pmax/'+mod, {method:'POST', headers:{'Content-Type':'application/json'},
+   body: JSON.stringify({acao:acao, activity_id:aid, w:w, data:data})})
+ .then(r=>r.json()).then(function(d){
+  if(d.status!=='ok'){ alert('erro: '+(d.mensagem||'')); return; }
+  cpCarregar();
+ }).catch(e=>alert('erro: '+e.message));
+}
+
 function cpConcordancia(){
  const mod = document.getElementById('cpModalidade').value;
  const usar = function(d){ CONC = d; cpConcRender(); cpDraw(); };

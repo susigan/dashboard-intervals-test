@@ -524,6 +524,8 @@ function cpTabela(){
         + 'de potências.'
       : 'Sem pace: ' + (rp.nota || rp.erro || 'dados insuficientes'))
    + '</p>';
+ if((CP.modelos_no_limite||[]).length) h += '<p style="color:#8b949e;font-size:11px;margin-top:6px;">Sem solução (CP preso ao limite do ajuste): '
+   + CP.modelos_no_limite.join(', ') + '.</p>';
  h += '<p style="color:#8b949e;font-size:11px;margin-top:6px;">Só o M1, o M2 e o M3 disputam o escolhido; os outros são informativos. '
   + (CP.nota_see||'') + '</p>';
  document.getElementById('cpModelos').innerHTML = h;

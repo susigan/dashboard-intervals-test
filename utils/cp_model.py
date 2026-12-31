@@ -309,7 +309,8 @@ def fit_2p_hyperbolic(tests):
     return cp, wp, None, pp
 
 def fit_3p_hyperbolic(tests, pmax_ext=None):
-    """3P Hiperbólico: P(t) = (Pmax·W′) / (W′ + (Pmax-CP)·t)
+    """3P Hiperbólico (Morton 1996): t = W′/(P-CP) - W′/(Pmax-CP), ou seja
+    P(t) = CP + W′·(Pmax-CP) / (W′ + (Pmax-CP)·t)  -> Pmax em t=0, CP em t->inf
     Se pmax_ext disponível → Pmax FIXO (apenas 2 parâmetros livres: CP, W′).
     Sem pmax_ext → Pmax como 3º parâmetro livre (precisa ponto curto <30s)."""
     from scipy.optimize import minimize as _min
@@ -321,7 +322,7 @@ def fit_3p_hyperbolic(tests, pmax_ext=None):
     if pmax_ext and float(pmax_ext) > float(max(p_obs)):
         pmax_fixed = float(pmax_ext)
         def _p3f(t, cp, wp):
-            return (pmax_fixed * wp) / (wp + (pmax_fixed - cp) * t)
+            return cp + wp * (pmax_fixed - cp) / (wp + (pmax_fixed - cp) * t)
         def _loss2(params):
             cp, wp = params
             if cp <= 0 or wp <= 0 or cp >= min(p_obs)*0.99 or cp >= pmax_fixed: return 1e12
@@ -344,7 +345,7 @@ def fit_3p_hyperbolic(tests, pmax_ext=None):
 
     # Sem Pmax externo → optimizar os 3 parâmetros (precisa ponto curto para Pmax)
     def _p3(t, cp, wp, pmax):
-        return (pmax * wp) / (wp + (pmax - cp) * t)
+        return cp + wp * (pmax - cp) / (wp + (pmax - cp) * t)
     def _loss3(params):
         cp, wp, pmax = params
         if cp<=0 or wp<=0 or pmax<=max(p_obs) or cp>=min(p_obs)*0.99: return 1e12
@@ -368,8 +369,10 @@ def fit_3p_hyperbolic(tests, pmax_ext=None):
     return cp, wp, pmax, pp
 
 def fit_ward_smith(tests, pmax_ext=None):
-    """Ward-Smith (1999): extensão 3P com decaimento fisiológico.
-    P(t) = CP + (Pmax-CP)·exp(-t·(Pmax-CP)/W′)
+    """Ward-Smith (1999), na forma do GoldenCheetah (WSModel::y):
+    P(t) = W′/t · (1 - exp(-t·(Pmax-CP)/W′)) + CP
+    (a forma anterior, CP + (Pmax-CP)·exp(...), e' a potencia instantanea e
+    nao a media maxima de uma duracao -- nao se compara com MMP)
     Requer Pmax externo; sem ele usa estimativa conservadora."""
     from scipy.optimize import minimize as _min
     if len(tests) < 3: return None, None, None, None
@@ -378,7 +381,7 @@ def fit_ward_smith(tests, pmax_ext=None):
     pmax  = float(pmax_ext) if pmax_ext and pmax_ext > max(p_obs) else float(max(p_obs)) * 1.2
 
     def _pws(t, cp, wp):
-        return cp + (pmax - cp) * np.exp(-t * (pmax - cp) / max(wp, 1.0))
+        return wp / t * (1 - np.exp(-t * (pmax - cp) / max(wp, 1.0))) + cp
 
     def _loss(params):
         cp, wp = params
@@ -400,8 +403,9 @@ def fit_ward_smith(tests, pmax_ext=None):
     return cp, wp, pmax, pp
 
 def fit_om3cp(tests, pmax_ext=None):
-    """Om3CP (Omni-3CP): OmPD com 3P base em vez de 2P.
-    P(t) = W′/t × f(t,Pmax,CP) + CP, âncora em τ de 3P Pmax."""
+    """Om3CP: a extensao omni-dominio do OmPD (- A·ln(t/TCPmax) acima de
+    30 min) sobre a base 3P de Morton:
+    P(t) = CP + W′·(Pmax-CP) / (W′ + (Pmax-CP)·t)  [- A·ln(t/1800)]"""
     from scipy.optimize import minimize as _min
     if len(tests) < 2: return None, None, None, None
     p_obs = np.array([p for p, _ in tests])
@@ -409,8 +413,7 @@ def fit_om3cp(tests, pmax_ext=None):
     pmax  = float(pmax_ext) if pmax_ext and pmax_ext > max(p_obs) else float(max(p_obs)) * 1.15
 
     def _pom3(t, cp, wp, A_om=0.0):
-        tau  = wp / max(pmax - cp, 1.0)
-        base = wp / t * (1 - np.exp(-t / tau)) + cp
+        base = cp + wp * (pmax - cp) / (wp + (pmax - cp) * t)
         if A_om > 0:
             decay = np.where(t > TCP_MAX, A_om * np.log(t / TCP_MAX), 0.0)
             return base - decay
@@ -986,6 +989,7 @@ def calcular_cp_completo(dados, modalidade, min_pts=3, usar_pmax=True):
     ]
 
     modelos = {}
+    presos = []
     for nome, fit_fn, base, kp in definicoes:
         if len(base) < min_pts:
             continue
@@ -999,6 +1003,14 @@ def calcular_cp_completo(dados, modalidade, min_pts=3, usar_pmax=True):
                 cp = float(res[0]) if res[0] is not None else None
                 wp = float(res[1]) if len(res) > 1 and res[1] is not None else None
                 if cp is None or not (0 < cp < 2000):
+                    continue
+                # CP encostado ao tecto da optimizacao (0.98 x menor potencia
+                # usada): o ajuste nao convergiu, foi travado pelo limite.
+                # So' nos nao lineares: M1/M2/2p nao tem tecto.
+                usados = best.get('combo') or []
+                if (kp == 3 or nome == 'M3 (NL-2p)') and usados \
+                        and cp >= 0.975 * min(p for p, _ in usados):
+                    presos.append(nome)
                     continue
                 modelos[nome] = {
                     'classico': nome in MODELOS_CLASSICOS,
@@ -1062,6 +1074,7 @@ def calcular_cp_completo(dados, modalidade, min_pts=3, usar_pmax=True):
             'mmp_pts_full': [{'w': round(p, 1), 't': int(t)} for p, t in pts_full],
             'pmax': pmax, 'mmp60_val': dados.get('mmp60_val'),
             'modelos': modelos, 'melhor': melhor, 'veloclinic': veloclinic,
+            'modelos_no_limite': presos,
             'veloclinic_janela': veloclinic_janela,
             'janela_cp': list(JANELA_CP)}
     # residuos do modelo escolhido: o que o SEE% resume num numero so'

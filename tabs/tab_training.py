@@ -39,8 +39,8 @@ BODY = r"""
 #tr .mtz td{vertical-align:top;font-size:12.5px} #tr .mtz td.sel,#tr .mtz th.sel{background:#1a2230}
 #tr .zb{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:-1px}
 #tr .zh2{margin:20px 0 8px;color:#c9d1d9;font-size:13px;font-weight:600}
-#tr .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(480px,1fr));gap:10px}
-#tr .card{display:grid;gap:8px;min-width:0}
+#tr .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(480px,1fr));gap:10px;align-items:start}
+#tr .card{display:grid;gap:8px;min-width:0;align-content:start}
 #tr .card header{display:flex;gap:10px;align-items:baseline}
 #tr .cl{font-weight:600;font-size:14.5px}
 #tr .pri{font-size:11.5px;color:var(--pri)} #tr .evi{font-size:11.5px;color:var(--evi)}
@@ -261,6 +261,33 @@ const FMT=[
 ];
 const LV={p:['principal','pri'],s:['secundário','mut'],x:['a evitar','evi'],n:['neutro','fa']};
 
+// ── Catálogo anterior (data/training_master.db): as 10 regras e os tipos auxiliares, na classe a que pertencem ──
+const REGRA_CLS={'CD-Z1-01':['Resistência'],'UT-Z1-01':['Resistência'],'CD-Z2-01':['Limiar'],'RD-Z2-01':['Limiar'],
+ 'FR-Z2-01':['Tempo','Limiar'],'CD-Z3-01':['VO2max'],'UT-Z3-01':['VO2max'],'RD-Z3-01':['VO2max','HIIT longo'],
+ 'CO2-Z3-01':['HIIT longo','HIIT'],'FR-Z3-01':['HIIT','Intermitente']};
+const REGRA_ZONA_CLS={Z1:'Resistência',Z2:'Limiar',Z3:'VO2max'};   // regra nova sem classe definida
+const AUX_CLS={IMT:'Técnica / cadência',ISO:'Técnica / cadência'};
+const COD_LIM={CD:'entrega',UT:'utilizacao',RD:'respiratorio',CO2:'respiratorio'};
+const COD_NOME={CD:'Entrega',UT:'Utilização',RD:'Ventilação',CO2:'Ventilação (CO₂)',FR:'Fadiga / recuperação',ME:'Mecânica / coordenação'};
+function regrasDaClasse(cl){
+ return (TR.regras||[]).filter(g=>(REGRA_CLS[g.rule_id]||[REGRA_ZONA_CLS[g.zone]]).includes(cl));
+}
+function regraHTML(g){
+ const cods=String(g.limiter_codes||'').split(',').map(x=>x.trim()).filter(Boolean);
+ const doSel=cods.some(c=>COD_LIM[c]===limSel);
+ const lims=cods.map(c=>COD_NOME[c]||c).join(', ');
+ const li=(k,v)=>v?`<div><span class="mut">${k}:</span> ${esc(v)}</div>`:'';
+ return `<details class="fmt"><summary style="cursor:pointer"><span class="n">${esc(g.training_type)} · ${esc(g.format)}</span> <span class="fa">· ${esc(g.rule_id)}</span> · <span class="lv ${doSel?'pri':'fa'}">${doSel?'para '+LIM[limSel].nome:'outros limitadores'}</span>
+  <div class="mut">${esc(g.work_range)}${g.recovery_range&&g.recovery_range!=='—'?' : '+esc(g.recovery_range):''} · RPE ${esc(g.expected_rpe_work)} · ${esc(lims)}</div></summary>
+  <div style="margin-top:6px;display:grid;gap:3px">${li('Adaptação',g.adaptation_target)}${li('Mecanismo',g.mechanism_target)}${li('Monitorizar',g.monitor_primary)}
+  ${li('Sucesso',g.success_rule)}${li('Falha',g.failure_rule)}${li('Progressão',g.progression_rule)}${li('Nota',g.notes)}
+  <div class="fa">Evidência ${esc(g.evidence_level)} — ${esc(g.source)}</div></div></details>`;
+}
+function auxHTML(t){
+ return `<div class="fmt"><div><span class="n">${esc(t.training_type_name)}</span> <span class="fa">· ${esc(t.training_type_code)} · auxiliar</span> · <span class="lv ${limSel==='respiratorio'?'pri':'fa'}">${limSel==='respiratorio'?'para Ventilação':'outros limitadores'}</span></div>
+  <div class="mut">${esc(t.typical_work)}</div><div>${esc(t.primary_physiological_targets)}</div><div class="fa">${esc(t.should_not_be_auto_assigned_to)} · evidência ${esc(t.evidence_level)}</div></div>`;
+}
+
 // ── Interpolação nos blocos do teste Moxy: [watts, fc, resp, α1, rpe] ──
 function emBloco(d,w,i){const a=(d.blocos||[]).filter(b=>b[i]!=null);if(!a.length)return null;
  if(w<=a[0][0])return a[0][i];for(let k=1;k<a.length;k++)if(w<=a[k][0]){const x0=a[k-1][0],x1=a[k][0];return a[k-1][i]+(a[k][i]-a[k-1][i])*(w-x0)/(x1-x0);}return null;}
@@ -394,14 +421,16 @@ function trRender(){
   const marca=es.p?'<span class="pri">Prioritário</span>':(es.e?'<span class="evi">A evitar</span>':'');
   const al=(k,v,o)=>`<div class="al"><div class="k">${k}</div><div class="v">${v}</div><div class="o">${o||''}</div></div>`;
   const fm=FMT.filter(f=>f.cls.includes(cl));
+  const rg=regrasDaClasse(cl), ax=(TR.auxiliares||[]).filter(t=>AUX_CLS[t.training_type_code]===cl);
   h+=`<article class="card"><header><span class="cl">${cl}</span>${marca}</header>
    <div class="wr"><span class="k">Work : rest</span> <b>${wr[0]}</b> <span class="fa">· razão ${wr[1]} · ${estr}</span></div>
    <div class="alvos">${al('Potência',potTxt(lo,hi),pct)}${al('FC',fc.v,fc.o)}${al('Respiração',rf.v,rf.o)}${al('RPE',rp.v,rp.o)}${al('α1',a.v,a.o)}${al('W′',w,/\d+ %/.test(w)&&cp.wp_j?'W′ = '+kj(cp.wp_j):'')}</div>
    ${es.t?`<p class="estl">${es.t}${es.f?` <span class="fa">— ${es.f}</span>`:''}</p>`:''}
    ${fm.length?`<div class="fmts"><div class="t">Exemplos de Laursen e Buchheit nesta classe</div>${fm.map(f=>fmtHTML(f,d,run)).join('')}</div>`:''}
+   ${rg.length||ax.length?`<div class="fmts"><div class="t">Catálogo anterior (regras com progressão e monitorização)</div>${rg.map(regraHTML).join('')}${ax.map(auxHTML).join('')}</div>`:''}
   </article>`;
  }
- h+='</div><p class="fa" style="font-size:11.5px;margin-top:10px">LIT, MIT e HIIT: modelo de três zonas de Laursen e Buchheit (LIT: lactato &lt; 2,5 mmol/L, FC &lt; 80 % da máx; MIT: 2,5–4 mmol/L, 80–90 %; HIIT: &gt; 4 mmol/L, &gt; 90 %). Aqui as zonas são as dos teus limiares BP1 e BP2. P<sub>IncTest</sub> = potência final do teste incremental; aqui, o último degrau do teste Moxy gravado. Estilos: Peikon, Training The Delivery / Utilization / Respiratory Limited Athlete e Extended Desaturation Training. Exemplos: Laursen e Buchheit, Science and Application of High-Intensity Interval Training (figuras 4.13–4.17; tabelas 12.1, 16.5 e 16.6).</p>';
+ h+='</div><p class="fa" style="font-size:11.5px;margin-top:10px">LIT, MIT e HIIT: modelo de três zonas de Laursen e Buchheit (LIT: lactato &lt; 2,5 mmol/L, FC &lt; 80 % da máx; MIT: 2,5–4 mmol/L, 80–90 %; HIIT: &gt; 4 mmol/L, &gt; 90 %). Aqui as zonas são as dos teus limiares BP1 e BP2. P<sub>IncTest</sub> = potência final do teste incremental; aqui, o último degrau do teste Moxy gravado. Catálogo anterior: data/training_master.db. Estilos: Peikon, Training The Delivery / Utilization / Respiratory Limited Athlete e Extended Desaturation Training. Exemplos: Laursen e Buchheit, Science and Application of High-Intensity Interval Training (figuras 4.13–4.17; tabelas 12.1, 16.5 e 16.6).</p>';
  el.innerHTML=h;
  el.querySelectorAll('.limsel button').forEach(b=>b.onclick=()=>{limSel=b.dataset.l;trRender();});
 }

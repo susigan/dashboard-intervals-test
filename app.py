@@ -6122,7 +6122,29 @@ def api_training_perfil():
         d['cp'] = {'cp_w': cp.get('cp_w'), 'wp_j': cp.get('wp_j'),
                    'origem': cp.get('origem'),
                    'gravado': cp.get('origem') == 'instantaneo gravado'}
+    # catálogo anterior (data/training_master.db): as 10 regras e os tipos
+    # auxiliares (IMT, isocápnico) aparecem como exemplos dentro das classes
+    regras, auxiliares = [], []
+    try:
+        import training as _tr
+        cn = _tr._tm_conn()
+        try:
+            regras = [dict(r) for r in cn.execute(
+                "SELECT rule_id, zone, training_type, format, work_range, recovery_range, "
+                "expected_rpe_work, limiter_codes, adaptation_target, mechanism_target, "
+                "monitor_primary, success_rule, failure_rule, progression_rule, notes, "
+                "evidence_level, source FROM training_rules ORDER BY rule_id")]
+            auxiliares = [dict(r) for r in cn.execute(
+                "SELECT training_type_code, training_type_name, typical_work, "
+                "primary_physiological_targets, should_not_be_auto_assigned_to, "
+                "evidence_level FROM training_types "
+                "WHERE category = 'respiratory_auxiliary'")]
+        finally:
+            cn.close()
+    except Exception as e:
+        print(f'[training/perfil] training_master: {e}')
     return jsonify({'status': 'ok', 'modalidades': mods,
+                    'regras': regras, 'auxiliares': auxiliares,
                     'classes': list(_ct.CLASSES),
                     'rpe_esperado': {k: list(v) for k, v in _ct.RPE_ESPERADO.items()}})
 

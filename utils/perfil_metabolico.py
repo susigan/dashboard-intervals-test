@@ -1180,10 +1180,19 @@ def coerencia_por_grupo(campos, modelo):
     Campos constantes ficam de fora: uma definicao do perfil nao e' uma
     estimativa independente.
     """
+    # veredicto do backtest contra o Moxy (fiabilidade_campos): os campos
+    # com erro continuam na tabela de campos, mas nao entram aqui -- nem
+    # no consenso nem a marcar o Moxy como discrepante
+    try:
+        from fiabilidade_campos import conta_no_consenso as _conta
+    except Exception:
+        def _conta(_c, _g):
+            return True
     out = {}
     for grupo, ref in REFERENCIA_DO_GRUPO.items():
         membros = [c for c in campos
-                   if c.get("grupo") == grupo and not c.get("constante")]
+                   if c.get("grupo") == grupo and not c.get("constante")
+                   and _conta(c, grupo)]
         if not membros:
             continue
         bloco = {"rotulo": ROTULO_GRUPO.get(grupo, grupo),
@@ -1287,7 +1296,7 @@ def coerencia_por_grupo(campos, modelo):
                 continue
             membros = [c for c in campos
                        if c.get("grupo") == grupo and not c.get("constante")
-                       and c.get(campo_valor) is not None]
+                       and c.get(campo_valor) is not None and _conta(c, grupo)]
 
             # Campos que vem da CURVA DE POTENCIA saem do consenso.
             #

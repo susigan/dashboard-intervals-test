@@ -189,11 +189,19 @@ def marcar_excluido(activity_id, modalidade, data, excluir=True, motivo=None):
     cn.commit()
     cn.close()
     limpar_cache_cp_data()
+    ddp.upload_em_fundo()
+    _acordar_wprime()
+    return n
+
+
+def _acordar_wprime():
+    """O W' das sessoes marcadas para refazer comeca ja', nao na volta
+    seguinte do fio (30 min)."""
     try:
-        ddp.upload()
+        import wprime_auto
+        wprime_auto.acordar()
     except Exception:
         pass
-    return n
 
 
 def _refazer_sessoes(conn, modalidade, desde):
@@ -241,10 +249,8 @@ def gravar_cp_da_data(modalidade, data, nota=None):
     cn.commit()
     cn.close()
     limpar_cache_cp_data()
-    try:
-        ddp.upload()
-    except Exception:
-        pass
+    ddp.upload_em_fundo()
+    _acordar_wprime()
     return dict(r, gravado=True)
 
 
@@ -633,6 +639,18 @@ def registar(app):
                             json.dumps(res.get('veloclinic') or {}),
                             'power_curves / Intervals.icu', corpo.get('nota'))
 
+            # tudo o que e' lento (Sheets, perfil, limiares) antes de abrir a
+            # base: com uma escrita pendente, a base fica presa para o resto
+            perfil = None
+            if 'perfil' in quais or 'limiares' in quais:
+                from app import perfil_metabolico_dados
+                perfil, _cod = perfil_metabolico_dados(modalidade,
+                                                       {'season': season})
+            ext = None
+            if 'limiares' in quais:
+                from app import limiares_externos_dados
+                ext = limiares_externos_dados(modalidade, {'season': season})
+
             conn = ddp.get_conn()
             if linha_cp:
                 conn.execute(
@@ -645,12 +663,6 @@ def registar(app):
                 escrito['cp'] = {'modelo': linha_cp[4], 'cp_w': cp_w, 'wp_j': wp_j,
                                  'sessoes_a_refazer': _refazer_sessoes(conn, modalidade, data_ref)}
                 limpar_cache_cp_data()
-
-            perfil = None
-            if 'perfil' in quais or 'limiares' in quais:
-                from app import perfil_metabolico_dados
-                perfil, _cod = perfil_metabolico_dados(modalidade,
-                                                       {'season': season})
 
             if 'perfil' in quais and perfil and perfil.get('status') == 'ok':
                 lim = perfil.get('limiares') or {}
@@ -682,8 +694,6 @@ def registar(app):
                                      'mlss_w': mad.get('mlss_at_w')}
 
             if 'limiares' in quais:
-                from app import limiares_externos_dados
-                ext = limiares_externos_dados(modalidade, {'season': season})
                 n = 0
                 for c in (ext or {}).get('campos', []):
                     q = c.get('quartis') or {}
@@ -704,8 +714,12 @@ def registar(app):
                 escrito['limiares'] = {'campos': n}
 
             conn.commit()
-            ok, detalhe = ddp.upload()
             conn.close()
+            # o Drive sobe em segundo plano: o checkpoint e o upload demoram
+            # e nao devem prender o pedido nem a base
+            ok, detalhe = True, ddp.upload_em_fundo()
+            if linha_cp:
+                _acordar_wprime()
             # IR: o P0 vem do CP gravado; actualiza-se so o que mudou (nunca falha a gravacao)
             try:
                 import modelo_ir_servico as _mis
@@ -882,8 +896,10 @@ def registar(app):
                 apagadas['sessoes_a_refazer'] = _refazer_sessoes(conn, chave[0], chave[2])
                 limpar_cache_cp_data()
             conn.commit()
-            ok, detalhe = ddp.upload()
             conn.close()
+            ok, detalhe = True, ddp.upload_em_fundo()
+            if apagadas.get('cp_resultados'):
+                _acordar_wprime()
             return jsonify({'status': 'ok' if ok else 'apagado_sem_upload',
                             'apagadas': apagadas, 'drive': detalhe})
         except Exception as e:

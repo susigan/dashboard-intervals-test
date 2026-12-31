@@ -61,6 +61,7 @@ class TestCpFixo(unittest.TestCase):
             def close(s):
                 pass
         fake.get_conn = lambda: _C()
+        fake.upload_em_fundo = lambda: None
         self._orig = sys.modules.get('drive_db_perfil')
         sys.modules['drive_db_perfil'] = fake
         from tabs import tab_detalhe as td

@@ -6038,6 +6038,95 @@ def api_training_opcoes():
                         'trace': _tb.format_exc()}), 500
 
 
+def _json_de_rota(endpoint):
+    """Chama outra rota de leitura desta app e devolve o JSON (ou {})."""
+    try:
+        r = app.view_functions[endpoint]()
+        r = r[0] if isinstance(r, tuple) else r
+        return r.get_json(silent=True) or {}
+    except Exception as e:
+        print(f'[training/perfil] {endpoint}: {e}')
+        return {}
+
+
+@app.route('/api/training/perfil')
+def api_training_perfil():
+    """Perfil de treino por modalidade, para a aba Training. Só lê.
+
+    Não guarda nada: lê sempre o último limiar gravado na Moxy (o «Gravar»
+    da Moxy e da VST escrevem em moxy_limiares), por isso cada gravação
+    actualiza o Training de imediato.
+      - BP1/BP2 em W e FC, coerência e blocos do teste: moxy_limiares
+      - pontos da VST (RPE por intervalo): /api/training/contexto
+      - α1 individual (só complemento): /api/moxy/dfa/individual
+      - CP e W′: api_cp.cp_na_data (CP-Model gravado, ou calculado agora)
+    """
+    import json
+    import classe_treino as _ct
+    import api_cp as _acp
+    mods = {}
+    try:
+        import drive_db_moxy_vst as _mv
+        cn = _mv.get_moxy_vst_conn()
+        try:
+            lims = _mv.listar_moxy_limiares(cn)
+        finally:
+            cn.close()
+    except Exception as e:
+        lims = []
+        print(f'[training/perfil] moxy_limiares: {e}')
+    for l in lims:   # do mais recente para o mais antigo
+        m = l.get('modalidade')
+        if m not in ('Bike', 'Row', 'Ski') or m in mods or not (l.get('bp1_w') and l.get('bp2_w')):
+            continue
+        try:
+            blocos = (json.loads(l.get('metodos_json') or '{}') or {}).get('blocos') or []
+        except Exception:
+            blocos = []
+        mods[m] = {
+            'activity_id': l['activity_id'], 'data': l.get('data'),
+            'gravado_em': l.get('gravado_em'),
+            'bp1_w': l['bp1_w'], 'bp1_bpm': l.get('bp1_bpm'),
+            'bp2_w': l['bp2_w'], 'bp2_bpm': l.get('bp2_bpm'),
+            'coerencia': l.get('coerencia'),
+            'coerencia_n_passou': l.get('coerencia_n_passou'),
+            'coerencia_n_testes': l.get('coerencia_n_testes'),
+            'rede_limitador': l.get('rede_limitador'),
+            'blocos': [[b.get('watts'), b.get('heartrate_fim'), b.get('respiration_fim'),
+                        b.get('dfa_a1'), b.get('rpe')]
+                       for b in blocos if b.get('watts')],
+        }
+    ctx = (_json_de_rota('api_training_contexto').get('modalidades') or {})
+    dfa = _json_de_rota('api_moxy_dfa_individual')
+    fixo = dfa.get('fixo') or {'BP1': 0.75, 'BP2': 0.5}
+    for m in ('Bike', 'Row', 'Ski', 'Run'):
+        d = mods.setdefault(m, {})
+        c = ctx.get(m.lower()) or {}
+        d['vst'] = {'id': c.get('vst_id'),
+                    'pontos': [[p.get('watts'), p.get('rpe'), p.get('fc')]
+                               for p in (c.get('pontos_observados') or [])
+                               if p.get('watts') is not None]}
+        if m != 'Run':
+            li = ((dfa.get('modalidades') or {}).get(m) or {}).get('limiares') or {}
+            b1, b2 = li.get('BP1') or {}, li.get('BP2') or {}
+            d['a1'] = {'bp1': b1.get('usar') or fixo['BP1'], 'bp2': b2.get('usar') or fixo['BP2'],
+                       'confianca': [b1.get('confianca'), b2.get('confianca')],
+                       # o DFA devolve o valor fixo quando nao tem confianca
+                       'padrao': (b1.get('usar') in (None, fixo['BP1'])
+                                  and b2.get('usar') in (None, fixo['BP2']))}
+        try:
+            cp = _acp.cp_na_data(m)
+        except Exception as e:
+            cp = {}
+            print(f'[training/perfil] cp {m}: {e}')
+        d['cp'] = {'cp_w': cp.get('cp_w'), 'wp_j': cp.get('wp_j'),
+                   'origem': cp.get('origem'),
+                   'gravado': cp.get('origem') == 'instantaneo gravado'}
+    return jsonify({'status': 'ok', 'modalidades': mods,
+                    'classes': list(_ct.CLASSES),
+                    'rpe_esperado': {k: list(v) for k, v in _ct.RPE_ESPERADO.items()}})
+
+
 @app.route('/api/training/meta')
 def api_training_meta():
     """Metadados do training engine SQLite para popular os filtros da UI."""

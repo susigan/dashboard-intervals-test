@@ -13,29 +13,64 @@ from tabs.base import page
 SLUG = 'cp'
 
 BODY = """
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75..100,400..800&display=swap" rel="stylesheet">
 <style>
- #cpw input[type=checkbox]{min-width:0;width:auto;margin:0}
- #cpw input[type=number]{min-width:0}
- #cpw button{background:#1c2331;border:1px solid #30363d;color:#c9d1d9;border-radius:6px;padding:5px 10px;font:inherit;font-size:12px;cursor:pointer}
- #cpw button:hover{background:#22304a}
- #cpw :is(button,select,input,a):focus-visible{outline:2px solid #58A6FF;outline-offset:2px}
- #cpw button:disabled{opacity:.6;cursor:wait}
- /* toque: alvos com pelo menos 36 px de altura */
- @media (pointer:coarse){
-  #cpw button, #cpw select, #cpw input[type=number], #cpw input[type=date]{min-height:36px}
-  #cpw input[type=checkbox]{width:20px;height:20px}
-  #cpw label:has(> input[type=checkbox]){display:inline-flex;align-items:center;gap:6px;min-height:36px}
- }
- #cpw p, #cpw .aviso{text-wrap:pretty}
+ /* Mundo «figura de laboratorio»: folha branca, tinta escura, um azul so' para o modelo */
+ #cpw{background:#ffffff;color:#16181d;font-family:Archivo,'Helvetica Neue',Arial,sans-serif;
+  border-radius:8px;padding:24px clamp(14px,3vw,32px) 48px;font-size:15px;line-height:1.5}
+ #cpw h1{font-size:28px;line-height:1.05;font-weight:800;font-stretch:85%;margin:0}
+ #cpw h2{font-size:22px;font-weight:700;color:#16181d;margin:48px 0 10px;padding:0;border:0}
+ #cpw h3.sub{font-size:15px;color:#16181d;font-weight:700;margin:20px 0 6px}
+ #cpw p, #cpw .aviso, #cpw figcaption{text-wrap:pretty}
+ #cpw p{max-width:78ch}
  #cpw h2, #cpw h3{text-wrap:balance}
- #cpw .aviso{font-size:12px;color:#8b949e;margin:3px 0;padding-left:1.4em;text-indent:-1.4em}
- #cpw h3.sub{font-size:13px;color:#8b949e;font-weight:600;margin:16px 0 6px}
+ #cpw a{color:#1d4ed8}
+ #cpw .controls{gap:12px 18px}
+ #cpw label.sel{font-size:14px;color:#4a505c}
+ #cpw input, #cpw select{background:#fff;color:#16181d;border:1px solid #9aa0aa;border-radius:6px;font:inherit;font-size:14px;padding:6px 8px}
+ #cpw input[type=checkbox]{min-width:0;width:auto;margin:0;accent-color:#16181d}
+ #cpw input[type=number]{min-width:0;font-variant-numeric:tabular-nums}
+ #cpw button{background:#fff;border:1.5px solid #16181d;color:#16181d;border-radius:6px;padding:6px 14px;font:inherit;font-size:14px;font-weight:600;cursor:pointer}
+ #cpw button:hover{background:#f1f3f6}
+ #cpw button.pri{background:#1d4ed8;border-color:#1d4ed8;color:#fff}
+ #cpw button.pri:hover{background:#1e40af}
+ #cpw :is(button,select,input,a,summary):focus-visible{outline:2px solid #1d4ed8;outline-offset:2px}
+ #cpw button:disabled{opacity:.55;cursor:not-allowed}
+ #cpw table{font-variant-numeric:tabular-nums;font-size:14px;border-collapse:collapse}
+ #cpw th{background:transparent;color:#4a505c;font-weight:600;border-top:1.5px solid #16181d;border-bottom:1.5px solid #16181d}
+ #cpw td{border-bottom:1px solid #e3e5e9}
+ #cpw tr:hover td{background:#f7f8fa}
+ #cpw .chartbox{background:#fff;border:0;border-top:1px solid #16181d;border-bottom:1px solid #16181d;border-radius:0;padding:10px 0}
+ #cpw details summary{cursor:pointer;color:#16181d;font-weight:600}
+ #cpw .cap{font-size:14px;line-height:1.5;color:#33373f;margin:6px 0 0}
+ #cpw .cap b, #cpw .tcap b{color:#16181d}
+ #cpw .tcap{font-size:14px;margin:0 0 8px;color:#33373f}
+ #cpw .aviso{list-style:none;display:flex;gap:10px;padding:10px 0;margin:0;border-bottom:1px solid #e3e5e9;font-size:15px;line-height:1.45;color:#16181d}
+ #cpw .aviso .n{flex:none;font-weight:700}
+ #cpw ol.notas{margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:0 32px;border-top:1px solid #16181d}
+ #cpw .hero{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:40px;align-items:start;margin-top:24px}
+ #cpw .big{font-size:clamp(52px,7vw,76px);line-height:1;font-weight:700;font-stretch:80%;font-variant-numeric:tabular-nums}
+ #cpw .big small{font-size:26px;font-weight:500;margin-left:6px}
+ #cpw .kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-top:1px solid #16181d;border-bottom:1px solid #16181d}
+ #cpw .kpis div{padding:10px 0}
+ #cpw .kpis span{display:block;font-size:13px;color:#4a505c}
+ #cpw .kpis b{font-size:19px}
+ #cpw .reserva{padding:12px 0;border-top:1.5px solid #9a6700;border-bottom:1px solid #e9d8a6;font-size:15px}
+ #cpw .two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:40px}
+ #cpw .two.seas{grid-template-columns:minmax(0,5fr) minmax(0,7fr)}
+ @media (max-width:820px){ #cpw .hero, #cpw .two, #cpw .two.seas{grid-template-columns:minmax(0,1fr)} }
+ /* toque: alvos com pelo menos 40 px de altura */
+ @media (pointer:coarse){
+  #cpw button, #cpw select, #cpw input[type=number], #cpw input[type=date]{min-height:40px}
+  #cpw input[type=checkbox]{width:20px;height:20px}
+  #cpw label:has(> input[type=checkbox]){display:inline-flex;align-items:center;gap:6px;min-height:40px}
+ }
 </style>
 <div id="cpw">
 
-  <h1>CP Model</h1>
-
-  <div class="controls">
+  <div class="controls" style="border-bottom:1.5px solid #16181d;padding-bottom:14px;margin-bottom:0;">
+    <h1>CP Model</h1>
     <label class="sel">Modalidade
       <select id="cpModalidade" onchange="cpPeriodos().then(cpCarregar); cpHistorico(); cpSeasonsCarregar();">
         <option>Bike</option><option>Row</option>
@@ -46,15 +81,35 @@ BODY = """
       <select id="cpPeriodo" onchange="cpCarregar()"></select>
     </label>
     <button onclick="cpCarregar()">Recalcular</button>
-    <span id="cpEstado" role="status" style="color:#8b949e;font-size:12px;margin-left:8px;"></span>
+    <span id="cpEstado" role="status" style="color:#4a505c;font-size:13px;"></span>
   </div>
 
-  <div class="controls" style="margin-bottom:4px;">
-    <span style="color:#8b949e;font-size:12px;">Durações:</span>
-    <span id="cpDurs"></span>
-  </div>
+  <section class="hero" id="cpHero">
+    <div style="display:flex;flex-direction:column;gap:18px;">
+      <p id="cpHeroMeta" style="margin:0;color:#4a505c;">a calcular…</p>
+      <div style="display:flex;flex-wrap:wrap;gap:18px 40px;">
+        <div><div style="font-size:14px;color:#4a505c;">Critical Power</div>
+          <div class="big" id="cpHeroCp">—</div>
+          <div id="cpHeroCpD" style="font-size:14px;margin-top:6px;color:#4a505c;"></div></div>
+        <div><div style="font-size:14px;color:#4a505c;">W′</div>
+          <div class="big" id="cpHeroWp">—</div>
+          <div id="cpHeroWpD" style="font-size:14px;margin-top:6px;color:#4a505c;"></div></div>
+      </div>
+      <div class="kpis" id="cpHeroKpis"></div>
+      <div id="cpHeroAviso"></div>
+    </div>
+    <figure style="margin:0;">
+      <svg id="cpFig1" viewBox="0 0 640 400" role="img" aria-label="Fig. 1" style="width:100%;height:auto;display:block;"></svg>
+      <figcaption class="cap"><b>Fig. 1</b> O CP é o declive e o W′ a ordenada na origem: trabalho = CP × t + W′. Pontos: os MMP que entram no ajuste do modelo escolhido.</figcaption>
+    </figure>
+  </section>
 
-  <div id="cpValidacao" style="margin-bottom:12px;"></div>
+  <h2>Notas do ajuste</h2>
+  <div class="controls" style="margin-bottom:8px;">
+    <span style="color:#4a505c;font-size:14px;">Durações:</span>
+    <span id="cpDurs" style="display:flex;flex-wrap:wrap;align-items:center;gap:6px 4px;"></span>
+  </div>
+  <div id="cpValidacao"></div>
 
   <div style="display:none;">
     <input type="checkbox" id="cpUsarPmax" checked>
@@ -63,99 +118,118 @@ BODY = """
     <select id="cpMinPts"><option value="3" selected>3</option></select>
   </div>
 
-  <div id="cpRun" style="display:none;margin-bottom:18px;">
+  <div id="cpRun" style="display:none;">
    <h2>Velocidade crítica (pace)</h2>
-   <p style="color:#8b949e;font-size:13px;margin:-4px 0 10px;">CS e D′ dos melhores paces de 2 a 20 min, no mesmo período do CP.</p>
+   <p style="color:#4a505c;font-size:14px;margin:-4px 0 10px;">CS e D′ dos melhores paces de 2 a 20 min, no mesmo período do CP.</p>
    <div id="cpRunCards" style="display:flex;flex-wrap:wrap;gap:10px;margin-bottom:10px;"></div>
-   <div id="cpRunTxt" style="font-size:13.5px;color:#c9d1d9;margin-bottom:10px;"></div>
-   <div style="overflow-x:auto;"><table class="cpt" id="cpRunTab" style="font-size:13px;border-collapse:collapse;min-width:620px;"></table></div>
+   <div id="cpRunTxt" style="font-size:14px;margin-bottom:10px;"></div>
+   <div style="overflow-x:auto;"><table class="cpt" id="cpRunTab" style="min-width:620px;"></table></div>
    <h3 class="sub">Custo (W/kg ÷ m/s) de cada corrida</h3>
-   <p style="color:#8b949e;font-size:12.5px;margin:0 0 6px;">Um ponto fora da linha costuma ser GPS, vento ou calibração.</p>
-   <svg id="cpRunSerie" width="100%" height="150" style="background:#0d1117;border:1px solid #30363d;border-radius:6px;"></svg>
+   <p style="color:#4a505c;font-size:14px;margin:0 0 6px;">Um ponto fora da linha costuma ser GPS, vento ou calibração.</p>
+   <svg id="cpRunSerie" width="100%" height="150" style="background:#fff;border-top:1px solid #16181d;border-bottom:1px solid #16181d;"></svg>
   </div>
-
-  <h2>Quanto o CP depende das durações</h2>
-  <div id="cpSensib"></div>
-
-  <h2>Modelos</h2>
-  <div id="cpModelos" style="overflow-x:auto;"></div>
-
-  <h2>Concordância</h2>
-  <div id="cpConc"><span style="color:#8b949e;font-size:12px;">a carregar o perfil e o Moxy...</span></div>
-
-  <h2>MMP usados</h2>
-  <div id="cpMMP"></div>
 
   <h2>Curva de potência</h2>
+  <figure style="margin:0;">
   <div class="chartbox" style="position:relative;">
-    <canvas id="chCP" height="320"></canvas>
+    <canvas id="chCP" height="340"></canvas>
     <div id="cpTip" style="display:none;position:absolute;pointer-events:none;
-      background:#161b22;border:1px solid #30363d;border-radius:6px;
-      padding:6px 9px;font-size:12px;color:#c9d1d9;z-index:5;max-width:220px;"></div>
+      background:#fff;border:1px solid #16181d;border-radius:6px;box-shadow:0 4px 14px rgba(22,24,29,.15);
+      padding:6px 9px;font-size:13px;color:#16181d;z-index:5;max-width:230px;"></div>
   </div>
+  <figcaption class="cap"><b>Fig. 2</b> Curva de potência com os domínios moderado, pesado e severo, a janela de 2–20 min do modelo e as curvas dos modelos. Cheios: pontos no ajuste; ◆ pontos juntados das atividades. Toca ou passa o rato num ponto para ver a data e o erro.</figcaption>
+  </figure>
   <div id="cpLegenda" style="margin-top:6px;"></div>
   <div id="cpTeto" style="margin-top:8px;"></div>
-  <div id="cpPontosAtv" style="margin-top:8px;overflow-x:auto;"></div>
-
   <details style="margin-top:10px;">
-    <summary style="cursor:pointer;font-size:13px;color:#8b949e;padding:4px 0;">O que significa cada linha do gráfico</summary>
+    <summary style="padding:4px 0;">O que significa cada linha do gráfico</summary>
     <div id="cpGlossario" style="margin-top:6px;"></div>
   </details>
 
   <h2>Análise do ajuste</h2>
-  <div style="display:flex;flex-wrap:wrap;gap:12px;">
-    <div style="flex:1;min-width:320px;">
-      <div style="color:#8b949e;font-size:12px;margin-bottom:4px;">
-        W&prime; ponto a ponto — deveria ser constante</div>
-      <div class="chartbox"><canvas id="chVelo" height="240"></canvas></div>
-    </div>
-    <div style="flex:1;min-width:320px;">
-      <div style="color:#8b949e;font-size:12px;margin-bottom:4px;">
-        Resíduos — observado menos previsto ·
-        <select id="cpResidModelo" aria-label="Modelo dos resíduos" onchange="cpResidDraw(); cpAnalise();" style="font-size:12px;"></select></div>
+  <div class="two">
+    <figure style="margin:0;">
+      <div style="font-size:14px;color:#4a505c;margin-bottom:4px;min-height:34px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+        Resíduos do modelo
+        <select id="cpResidModelo" aria-label="Modelo dos resíduos" onchange="cpResidDraw(); cpAnalise();"></select></div>
       <div class="chartbox"><canvas id="chResid" height="240"></canvas></div>
-    </div>
+      <figcaption class="cap"><b>Fig. 3</b> Resíduos, observado menos previsto, em cada duração. Vazios ficaram fora do ajuste.</figcaption>
+    </figure>
+    <figure style="margin:0;">
+      <div style="font-size:14px;color:#4a505c;margin-bottom:4px;min-height:34px;display:flex;align-items:center;">W′ ponto a ponto</div>
+      <div class="chartbox"><canvas id="chVelo" height="240"></canvas></div>
+      <figcaption class="cap"><b>Fig. 4</b> W′ = t × (P − CP) em cada ponto; devia ser constante. Verde dentro de 2–20 min, laranja fora.</figcaption>
+    </figure>
   </div>
-  <div id="cpAnaliseTexto" style="margin-top:6px;"></div>
-
+  <div id="cpAnaliseTexto" style="margin-top:10px;"></div>
   <details style="margin-top:10px;">
-    <summary style="cursor:pointer;font-size:13px;color:#8b949e;padding:4px 0;">Diagnóstico Veloclinic em detalhe</summary>
+    <summary style="padding:4px 0;">Diagnóstico Veloclinic em detalhe</summary>
     <div id="cpDetalhe" style="margin-top:6px;overflow-x:auto;"></div>
   </details>
 
-  <h2>Guardar instantâneo</h2>
+  <h2>Modelos e concordância</h2>
+  <div class="two" style="align-items:start;">
+    <div>
+      <p class="tcap"><b>Tabela 1</b> Modelos ajustados. Só M1, M2 e M3 disputam o escolhido; o SEE mede a distância aos pontos, não se o CP está certo.</p>
+      <div id="cpModelos" style="overflow-x:auto;"></div>
+    </div>
+    <div>
+      <p class="tcap"><b>Tabela 2</b> Concordância com o Moxy e o perfil metabólico.</p>
+      <div id="cpConc"><span style="color:#4a505c;font-size:14px;">a carregar o perfil e o Moxy...</span></div>
+    </div>
+  </div>
+
+  <h2>Pontos do ajuste</h2>
+  <div id="cpSensib"></div>
+  <div id="cpMMP" style="margin-top:10px;"></div>
+  <div id="cpPontosAtv" style="margin-top:14px;overflow-x:auto;"></div>
+
+  <h2>CP de cada season</h2>
+  <div class="two seas" style="align-items:start;">
+    <figure style="margin:0;">
+      <svg id="cpFig5" viewBox="0 0 480 280" role="img" aria-label="Fig. 5" style="width:100%;height:auto;display:block;"></svg>
+      <figcaption class="cap"><b>Fig. 5</b> CP no fim de cada season, com os esforços até esse dia.</figcaption>
+    </figure>
+    <div>
+      <p class="tcap"><b>Tabela 4</b> CP de cada season, com os esforços até ao seu último dia (a actual até hoje). Só se gravam as novas ou diferentes.</p>
+      <div id="cpSeasons" style="overflow-x:auto;"></div>
+      <div class="controls" style="margin-top:10px;">
+        <button id="cpSeasBtn" onclick="cpSeasonsGravar(false)">Gravar</button>
+        <button onclick="cpSeasonsGravar(true)">Gravar todas as modalidades</button>
+        <span id="cpSeasEstado" style="color:#4a505c;font-size:13px;"></span>
+      </div>
+    </div>
+  </div>
+
+  <h2>Fiabilidade dos campos</h2>
+  <div id="cpFiab" style="overflow-x:auto;"></div>
+
+  <h2 style="border-top:1.5px solid #16181d;padding-top:20px;">Guardar instantâneo</h2>
   <div class="controls">
     <label class="sel">Modelo de CP
-      <select id="cpModeloEscolhido" style="min-width:160px" onchange="cpDraw(); cpConcRender();"></select></label>
+      <select id="cpModeloEscolhido" style="min-width:160px" onchange="cpDraw(); cpConcRender(); cpHeroRender();"></select></label>
     <label class="sel">Data de referência
-      <input type="date" id="cpDataRef" style="width:150px"></label>
+      <input type="date" id="cpDataRef" style="width:160px"></label>
     <label class="sel"><input type="checkbox" id="cpGravaCp" checked> CP</label>
     <label class="sel"><input type="checkbox" id="cpGravaPerfil" checked> perfil metabólico</label>
     <label class="sel"><input type="checkbox" id="cpGravaLim" checked> intervalos dos campos</label>
-    <button id="cpBtGuardar" onclick="cpGuardar()">Guardar</button>
-    <span id="cpGuardarEstado" style="color:#8b949e;font-size:12px;margin-left:8px;"></span>
+    <button id="cpBtGuardar" class="pri" onclick="cpGuardar()">Guardar</button>
+    <span id="cpGuardarEstado" style="color:#4a505c;font-size:13px;"></span>
   </div>
-  <p style="color:#8b949e;font-size:12px;">Grava o modelo escolhido com as durações, os valores editados e o período que estão na página. A mesma data substitui a gravação anterior.</p>
-
-  <h2>CP de cada season</h2>
-  <p style="color:#8b949e;font-size:12px;margin:-4px 0 8px;">Cada season com os esforços até ao seu último dia (a actual até hoje). Só se gravam as novas ou diferentes.</p>
-  <div id="cpSeasons" style="overflow-x:auto;"></div>
-  <div class="controls" style="margin-top:8px;">
-    <button id="cpSeasBtn" onclick="cpSeasonsGravar(false)">Gravar</button>
-    <button onclick="cpSeasonsGravar(true)">Gravar todas as modalidades</button>
-    <span id="cpSeasEstado" style="color:#8b949e;font-size:12px;"></span>
-  </div>
+  <p style="color:#4a505c;font-size:14px;">Grava o modelo escolhido com as durações, os valores editados e o período que estão na página. A mesma data substitui a gravação anterior.</p>
 
   <h2>Histórico</h2>
   <div class="controls">
-    <label class="sel">De <input type="date" id="cpHistDe" style="width:150px"></label>
-    <label class="sel">Até <input type="date" id="cpHistAte" style="width:150px"></label>
+    <label class="sel">De <input type="date" id="cpHistDe" style="width:160px"></label>
+    <label class="sel">Até <input type="date" id="cpHistAte" style="width:160px"></label>
     <button onclick="cpHistorico()">Ver</button>
-    <span id="cpHistEstado" role="status" style="color:#8b949e;font-size:12px;margin-left:8px;"></span>
+    <span id="cpHistEstado" role="status" style="color:#4a505c;font-size:13px;"></span>
   </div>
-  <div class="chartbox"><canvas id="chHist" height="280"></canvas></div>
+  <figure style="margin:0;">
+    <div class="chartbox"><canvas id="chHist" height="280"></canvas></div>
+    <figcaption class="cap"><b>Fig. 6</b> Evolução dos instantâneos gravados.</figcaption>
+  </figure>
   <div id="cpHistTabela" style="overflow-x:auto;margin-top:8px;"></div>
-  <div id="cpFiab" style="overflow-x:auto;margin-top:8px;"></div>
 
 </div>
 """
@@ -268,6 +342,103 @@ function cpMsg(el, txt, erro){
 }
 function cpRotular(id, txt){ const c=document.getElementById(id); if(c){ c.setAttribute('role','img'); c.setAttribute('aria-label', txt); } }
 
+// ── Primeiro ecra: CP e W' de hoje, fiabilidade e Fig. 1 (trabalho x tempo) ──
+const CP_F = (v,d)=>v==null||isNaN(v)?'—':Number(v).toFixed(d).replace('.',',');
+function cpEsc(t){ return String(t==null?'':t).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function cpHeroRender(){
+ if(!CP || !CP.ok) return;
+ const sel = document.getElementById('cpModeloEscolhido');
+ const nome = (sel && sel.value) || (CP.melhor||{}).nome;
+ const m = (CP.modelos||{})[nome] || CP.melhor || {};
+ if(!m.cp) return;
+ const mod = document.getElementById('cpModalidade').value;
+ document.getElementById('cpHeroMeta').textContent = mod + ' · ' + (CP.ambito||'') + ' · modelo ' + (nome||'');
+ document.getElementById('cpHeroCp').innerHTML = CP_F(m.cp, m.cp%1?1:0) + '<small>W</small>';
+ document.getElementById('cpHeroWp').innerHTML = CP_F(m.wp/1000, 1) + '<small>kJ</small>';
+ // mudanca face a' season anterior gravada
+ let dCp = '', dWp = '';
+ const ls = (SEAS && SEAS.seasons) || [];
+ const i = ls.findIndex(l=>l.season===CP.season);
+ const ant = i>0 ? ls[i-1] : null;
+ if(ant && ant.cp_w){
+  const dc = m.cp - ant.cp_w, dw = (m.wp - ant.wp_j)/1000;
+  dCp = '<span style="color:'+(dc>=0?'#1a7f37':'#b42318')+';">'+(dc>=0?'+':'−')+CP_F(Math.abs(dc),1)+' W</span> desde '+cpEsc(ant.season);
+  dWp = (dw>=0?'+':'−')+CP_F(Math.abs(dw),1)+' kJ desde '+cpEsc(ant.season);
+ }
+ document.getElementById('cpHeroCpD').innerHTML = dCp;
+ document.getElementById('cpHeroWpD').innerHTML = dWp;
+ const pts = m.pontos_usados || CP.mmp_pts || [];
+ const durs = pts.map(p=>p.t).sort((a,b)=>a-b);
+ const mm = t=>t<90?t+' s':Math.round(t/60)+' min';
+ const wkg = CONC && CONC.indices_curva && CONC.indices_curva.wp_j_kg;
+ document.getElementById('cpHeroKpis').innerHTML =
+   '<div><span>SEE</span><b>'+CP_F(m.see_pct,2)+' %</b></div>'
+  +'<div><span>Pontos no ajuste</span><b>'+pts.length+(durs.length?' · '+mm(durs[0])+'–'+mm(durs[durs.length-1]):'')+'</b></div>'
+  +'<div><span>'+(wkg?'W′/kg':'Pmax')+'</span><b>'+(wkg?Math.round(wkg)+' J/kg':(CP.pmax?Math.round(CP.pmax)+' W':'—'))+'</b></div>';
+ // reserva: sensibilidade ou avisos de gravidade media/alta
+ const sb = CP.sensibilidade || {};
+ const graves = (CP.validacao||[]).filter(a=>a.gravidade==='alto'||a.gravidade==='medio');
+ let av = '';
+ if(sb.suficiente && sb.amplitude_pct >= 10)
+  av = 'O CP muda '+CP_F(sb.amplitude_w,1)+' W ('+CP_F(sb.amplitude_pct,1)+' %) conforme as durações usadas. '+cpEsc(sb.veredicto||'');
+ if(graves.length) av += (av?' ':'') + graves.map(a=>cpEsc(a.texto)).join(' ');
+ document.getElementById('cpHeroAviso').innerHTML = av
+  ? '<div class="reserva"><p style="margin:0 0 4px;font-weight:700;color:#7a5200;">Usa com reserva</p><p style="margin:0;">'+av+'</p></div>'
+  : '<div class="reserva" style="border-top-color:#1a7f37;border-bottom-color:#b7dcc2;"><p style="margin:0;font-weight:700;color:#14632b;">Ajuste estável: as durações concordam entre si.</p></div>';
+ cpFig1(m, pts);
+}
+function cpFig1(m, pts){
+ const svg = document.getElementById('cpFig1'); if(!svg) return;
+ const cp = m.cp, wp = m.wp/1000;
+ if(!pts.length){ svg.innerHTML=''; return; }
+ const tmax = Math.max.apply(null, pts.map(p=>p.t)) * 1.08;
+ const kmax = Math.max(cp*tmax/1000 + wp, Math.max.apply(null, pts.map(p=>p.w*p.t/1000))) * 1.08;
+ const W = Math.max(340, Math.min(640, Math.round(svg.getBoundingClientRect().width) || 640));
+ svg.setAttribute('viewBox', '0 0 '+W+' 400');
+ const X = t=>56 + t/tmax*(W-76), Y = k=>356 - k/kmax*336;
+ const passo = (mx,n)=>{ const r=mx/n, e=Math.pow(10,Math.floor(Math.log10(r))), f=r/e; return (f<1.5?1:f<3.5?2:f<7.5?5:10)*e; };
+ const st = passo(tmax, W<500?4:6), sk = passo(kmax,6);
+ let h = '';
+ for(let k=0;k<=kmax;k+=sk) h += '<line x1="56" x2="'+(W-20)+'" y1="'+Y(k)+'" y2="'+Y(k)+'" stroke="#eceef1"/><text x="48" y="'+(Y(k)+4)+'" text-anchor="end" font-size="12" fill="#4a505c">'+Math.round(k)+'</text>';
+ for(let t=0;t<=tmax;t+=st) h += '<text x="'+X(t)+'" y="376" text-anchor="middle" font-size="12" fill="#4a505c">'+Math.round(t)+'</text>';
+ h += '<line x1="56" x2="'+(W-20)+'" y1="356" y2="356" stroke="#16181d" stroke-width="1.5"/><line x1="56" x2="56" y1="20" y2="356" stroke="#16181d" stroke-width="1.5"/>';
+ h += '<path d="M'+X(0)+' '+Y(wp)+' L'+X(tmax)+' '+Y(cp*tmax/1000+wp)+'" stroke="#1d4ed8" stroke-width="2.5" fill="none"/>';
+ h += '<line x1="56" x2="56" y1="356" y2="'+Y(wp)+'" stroke="#1d4ed8" stroke-width="5"/>';
+ h += '<text x="68" y="40" font-size="13" font-weight="700" fill="#1d4ed8">W′ = '+CP_F(wp,1)+' kJ</text><text x="68" y="57" font-size="12" fill="#1d4ed8">ordenada na origem (barra azul no eixo)</text>';
+ const tm = tmax*(W<500?0.35:0.6), cx = X(tm), cy = Y(cp*tm/1000+wp) - 12;
+ const ang = Math.atan2(Y(cp*tmax/1000+wp)-Y(wp), X(tmax)-X(0))*180/Math.PI;
+ h += '<text x="'+cx+'" y="'+cy+'" font-size="13" font-weight="700" fill="#1d4ed8" transform="rotate('+ang.toFixed(1)+' '+cx+' '+cy+')">declive = CP = '+CP_F(cp,cp%1?1:0)+' W</text>';
+ const jun = {}; (CP.pontos_atividade||[]).forEach(p=>{ if(p.no_ajuste) jun[p.t]=1; });
+ pts.forEach(function(p){
+  const x = X(p.t), y = Y(p.w*p.t/1000), dir = p.t > tmax*0.75;
+  h += '<circle cx="'+x+'" cy="'+y+'" r="6" fill="#16181d" stroke="#fff" stroke-width="2"/>'
+     + '<text x="'+(dir?x-10:x+10)+'" y="'+(y+(dir?26:18))+'" font-size="12" fill="#16181d" text-anchor="'+(dir?'end':'start')+'">'
+     + (p.t<90?p.t+' s':CP_F(p.t/60,p.t%60?1:0)+' min')+(jun[p.t]?' ◆':'')+'</text>';
+ });
+ h += '<text x="'+(W/2+28)+'" y="396" text-anchor="middle" font-size="12" fill="#4a505c">tempo (s)</text>'
+    + '<text x="14" y="188" font-size="12" fill="#4a505c" transform="rotate(-90 14 188)" text-anchor="middle">trabalho (kJ)</text>';
+ svg.innerHTML = h;
+ svg.setAttribute('aria-label', 'Fig. 1. Trabalho contra tempo de '+pts.length+' pontos; declive '+CP_F(cp,1)+' W (CP), ordenada na origem '+CP_F(wp,1)+' kJ (W′).');
+}
+function cpFig5(){
+ const svg = document.getElementById('cpFig5'); if(!svg) return;
+ const ls = ((SEAS && SEAS.seasons) || []).filter(l=>l.cp_w);
+ if(ls.length < 2){ svg.innerHTML = '<text x="20" y="40" font-size="14" fill="#4a505c">Precisa de pelo menos duas seasons com CP.</text>'; return; }
+ const vs = ls.map(l=>l.cp_w), lo = Math.min.apply(null,vs), hi = Math.max.apply(null,vs), amp = Math.max(hi-lo, 10);
+ const W = Math.max(320, Math.min(480, Math.round(svg.getBoundingClientRect().width) || 480));
+ svg.setAttribute('viewBox', '0 0 '+W+' 280');
+ const X = i=>50 + i*((W-70)/(ls.length-1)), Y = w=>230 - (w-lo)/amp*180;
+ let h = '<line x1="40" x2="'+(W-10)+'" y1="240" y2="240" stroke="#16181d" stroke-width="1.5"/>';
+ h += '<path d="'+ls.map((l,i)=>(i?'L':'M')+X(i)+' '+Y(l.cp_w)).join(' ')+'" stroke="#1d4ed8" stroke-width="2.5" fill="none"/>';
+ ls.forEach(function(l,i){
+  h += '<circle cx="'+X(i)+'" cy="'+Y(l.cp_w)+'" r="5" fill="#1d4ed8" stroke="#fff" stroke-width="2"/>'
+     + '<text x="'+X(i)+'" y="'+(Y(l.cp_w)-12)+'" text-anchor="middle" font-size="12" fill="#16181d">'+CP_F(l.cp_w,l.cp_w%1?1:0)+'</text>'
+     + '<text x="'+X(i)+'" y="262" text-anchor="middle" font-size="12" fill="#4a505c">'+cpEsc(String(l.season).replace(/^([A-Za-z]{3})[A-Za-z]* [0-9]{2}([0-9]{2})$/,'$1 $2'))+'</text>';
+ });
+ svg.innerHTML = h;
+ svg.setAttribute('aria-label', 'Fig. 5. CP de cada season: '+ls.map(l=>l.season+' '+CP_F(l.cp_w,1)+' W').join(', '));
+}
+
 function cpCarregar(){
  cpRunCS();
  const mod = document.getElementById('cpModalidade').value;
@@ -308,7 +479,7 @@ function cpCarregar(){
     + (d.pmax_origem ? ' · Pmax ' + Math.round(d.pmax) + 'W ('
         + d.pmax_origem.campo + ', ' + d.pmax_origem.data + ')' : '')
     + (Object.keys(d.overrides_aplicados||{}).length ? ' · VALORES EDITADOS' : '');
-  cpDursEdit(); cpSensib(); cpValidacao(); cpMMPEdit(); cpTabela(); cpDraw();
+  cpDursEdit(); cpSensib(); cpValidacao(); cpMMPEdit(); cpTabela(); cpHeroRender(); cpDraw();
   cpResidMenu(); cpVeloDraw(); cpResidDraw(); cpAnalise(); cpGloss(); cpDetalhe();
   cpConcordancia(); cpTetoRender(); cpPontosAtvRender();
  }).catch(e=>{ est.textContent = 'Não carregou o modelo (' + e.message + '). Carrega em Recalcular para tentar outra vez.'; });
@@ -500,11 +671,13 @@ function cpValidacao(){
  const cores = {alto:'#F85149', medio:'#F0883E', baixo:'#8b949e', ok:'#3FB950'};
  const icones = {alto:'\u25CF', medio:'\u25CF', baixo:'\u25CB', ok:'\u2713'};
  const ordem = {alto:0, medio:1, baixo:2, ok:3};
- const linha = (g,t)=>'<p class="aviso"><b style="color:'+cores[g]+'">'+icones[g]+'</b> '+t+'</p>';
+ let k = 0;
+ const nomes = {alto:'Problema', medio:'Atenção', baixo:'Nota', ok:'Bem'};
+ const linha = (g,t)=>'<li class="aviso"><span class="n" style="color:'+cores[g]+'">'+(++k)+'</span><span><b style="color:'+cores[g]+'">'+icones[g]+' '+nomes[g]+'.</b> '+t+'</span></li>';
  let h = ret.map(r=>linha('medio', Math.round(r.t/60*10)/10 + ' e ' + Math.round(r.igual_a_t/60*10)/10
     + ' min com a mesma potência (' + Math.round(r.w) + ' W): contam como um ponto só.')).join('');
  av.slice().sort((a,b)=>ordem[a.gravidade]-ordem[b.gravidade]).forEach(a=>{ h += linha(a.gravidade in cores ? a.gravidade : 'baixo', a.texto); });
- box.innerHTML = h;
+ box.innerHTML = '<ol class="notas">' + h + '</ol>';
 }
 
 function cpTabela(){
@@ -890,7 +1063,7 @@ function cpPontosAtvRender(){
  const nomes=Object.keys(CP.modelos||{}).sort((a,b)=>CP.modelos[a].see_pct-CP.modelos[b].see_pct).slice(0,4);
  const nf=x=>String(x).replace('.',',');
  const nAj=ps.filter(p=>p.no_ajuste).length;
- let h='<h3 class="sub">Pontos juntados das atividades ◆</h3>'
+ let h='<p class="tcap"><b>Tabela 3</b> Pontos juntados das atividades ◆</p>'
   +'<div style="font-size:12px;color:#8b949e;">Esforços máximos de 1 a 60 min que juntaste a partir da página de cada sessão. «Só validação» mostra o erro de cada modelo fora dos pontos do ajuste; «entra no ajuste» junta-o aos pontos do ajuste da season dele (na mesma duração fica o maior; a regra dos duplicados aplica-se). '
   +nAj+' no ajuste agora.</div>'
   +'<table style="width:100%;border-collapse:collapse;font-size:12px;margin-top:4px;"><tr style="color:#8b949e;text-align:left;border-bottom:1px solid #21262d;">'
@@ -959,7 +1132,7 @@ function cpTetoDecidir(bt){
 
 function cpConcordancia(){
  const mod = document.getElementById('cpModalidade').value;
- const usar = function(d){ CONC = d; cpConcRender(); cpDraw(); };
+ const usar = function(d){ CONC = d; cpConcRender(); cpDraw(); cpHeroRender(); };
  if(CONC_CACHE[mod]){ usar(CONC_CACHE[mod]); return; }
  CONC = null; cpConcRender();
  fetch('/api/cp/concordancia/' + mod).then(cpJson)
@@ -1209,7 +1382,7 @@ function cpFiabilidade(){
   const uv=(v,c)=>v==null?'—':Math.round(v)+(c.unidade==='bpm'?' bpm':' W');
   const cs=(f.campos||[]).slice().sort((a,b)=>(ORD[a.veredicto]-ORD[b.veredicto])||(a.rotulo<b.rotulo?-1:1));
   const th='style="padding:6px;"';
-  let h='<h3 class="sub">Fiabilidade dos campos da Intervals.icu</h3>'
+  let h='<p class="tcap"><b>Tabela 5</b> Fiabilidade dos campos da Intervals.icu contra o Moxy.</p>'
    +'<div style="font-size:12px;color:#8b949e;">Moxy/VST: média do BP1 ou do BP2 dos testes. Observado: média, nessas mesmas seasons, da mediana do campo nas sessões. Mediana de cada campo na season de cada teste Moxy, contra o BP1 (limiar aeróbio) ou o BP2 (limiar) desse teste; os campos em FC comparam-se em bpm. '
    +f.n_testes_moxy+' teste'+(f.n_testes_moxy===1?'':'s')+' Moxy nesta modalidade. Recalculado a cada visita: um campo com erro continua a ser lido e volta a contar quando passar a regra.</div>'
    +'<table style="width:100%;border-collapse:collapse;font-size:12px;margin-top:6px;">'
@@ -1230,7 +1403,7 @@ function cpFiabilidade(){
    .filter(n=>ev.some(e=>e.campos[n]));
   if(ev.length && nomes.length){
    const vc={}; cs.forEach(c=>vc[c.rotulo]=c.veredicto);
-   h+='<h3 class="sub">Evolução por season</h3>'
+   h+='<p class="tcap" style="margin-top:20px;"><b>Tabela 6</b> Evolução dos campos por season.</p>'
     +'<table style="width:100%;border-collapse:collapse;font-size:12px;">'
     +'<tr style="color:#8b949e;text-align:left;border-bottom:1px solid #21262d;"><th '+th+'>Season</th><th>CP</th><th>BP1</th><th>BP2</th>'
     +nomes.map(n=>'<th style="color:'+COR[vc[n]]+';">'+n+'</th>').join('')+'</tr>';
@@ -1375,7 +1548,9 @@ function cpApagar(data, season){
 
 // ── CP de cada season ──
 const SEAS_EST = {novo:['por gravar','#58A6FF'], diferente:['mudou','#F0883E'], gravado:['gravado','#3FB950'], sem_dados:['sem dados','#8b949e']};
+let SEAS = null;
 function cpSeasonsRender(d){
+ SEAS = d; cpHeroRender(); cpFig5();
  const box = document.getElementById('cpSeasons'), btn = document.getElementById('cpSeasBtn');
  const mod = document.getElementById('cpModalidade').value;
  if(d.status !== 'ok'){ box.innerHTML = '<p style="color:#F0883E;font-size:12px;">' + (d.mensagem||'sem dados') + '</p>'; return; }
@@ -1383,8 +1558,8 @@ function cpSeasonsRender(d){
  btn.textContent = n ? 'Gravar ' + n + (n===1?' season':' seasons') + ' do ' + mod : 'Nada por gravar no ' + mod;
  btn.disabled = !n;
  const f = (v,dec)=>v==null?'—':Number(v).toFixed(dec).replace('.',',');
- box.innerHTML = '<table style="width:100%;border-collapse:collapse;font-size:12.5px;">'
-  + '<tr style="color:#8b949e;text-align:left;border-bottom:1px solid #21262d;"><th style="padding:6px;">Season</th><th>Data de referência</th><th>CP</th><th>W\u2032</th><th>SEE%</th><th>Modelo</th><th>Estado</th></tr>'
+ box.innerHTML = '<table style="width:100%;">'
+  + '<tr style="text-align:left;"><th style="padding:6px;">Season</th><th>Data de referência</th><th>CP</th><th>W\u2032</th><th>SEE%</th><th>Modelo</th><th>Estado</th></tr>'
   + d.seasons.slice().reverse().map(function(l){
      const e = SEAS_EST[l.estado] || [l.estado,'#8b949e'];
      return '<tr style="border-bottom:1px solid #161b22;"><td style="padding:6px;">' + l.season + '</td>'
@@ -1429,8 +1604,36 @@ document.addEventListener('DOMContentLoaded', function(){
  cpPeriodos().then(cpCarregar); cpHistorico(); cpSeasonsCarregar();
 });
 window.addEventListener('resize', function(){
- cpDraw(); cpVeloDraw(); cpResidDraw(); histDraw(); });
+ cpDraw(); cpVeloDraw(); cpResidDraw(); histDraw(); cpHeroRender(); cpFig5(); });
 """
+
+
+# Mundo «figura de laboratorio»: a tab passa a folha branca. As cores do
+# tema escuro que o JS e o HTML usam trocam-se aqui pelas da folha, em vez de
+# tocar nas dezenas de sitios onde aparecem.
+_TEMA = {
+    '#c9d1d9': '#16181d', '#e6edf3': '#16181d', '#8b949e': '#4a505c',
+    '#6e7681': '#5b6270', '#484f58': '#9aa0aa', '#30363d': '#d9dce1',
+    '#21262d': '#e3e5e9', '#161b22': '#ffffff', '#0d1117': '#ffffff',
+    '#1c2331': '#ffffff', '#22304a': '#f1f3f6',
+    '#3fb950': '#1a7f37', '#2ecc71': '#1a7f37', '#f85149': '#b42318',
+    '#ff7b72': '#b42318', '#e3b341': '#9a6700', '#f0883e': '#bc4c00',
+    '#58a6ff': '#1d4ed8', '#79c0ff': '#0a58ca', '#5dade2': '#0969da',
+    '#a371f7': '#8250df', '#d2a8ff': '#8250df',
+    '#9e6a03': '#e9d8a6', '#2d2107': '#fdf6e3',
+    'rgba(88,166,255,': 'rgba(29,78,216,', 'rgba(63,185,80,': 'rgba(26,127,55,',
+    'rgba(248,81,73,': 'rgba(180,35,24,', 'rgba(139,148,158,': 'rgba(74,80,92,',
+}
+
+
+def _tema(txt):
+    import re
+    return re.sub('|'.join(re.escape(k) for k in _TEMA),
+                  lambda m: _TEMA[m.group(0).lower()], txt, flags=re.I)
+
+
+BODY = _tema(BODY)
+JS = _tema(JS)
 
 
 def render():

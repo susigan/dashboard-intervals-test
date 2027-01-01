@@ -137,13 +137,18 @@ BODY = r"""
 <h1>Atividades</h1>
 <div class="sub" id="sub">A carregar...</div>
 <style>
+.controls button:not(.vista button),.mais{background:#1c2331;border:1px solid #30363d;color:#c9d1d9;border-radius:6px;padding:0 12px;min-height:32px;font:inherit;font-size:12px;cursor:pointer}
+.controls button:not(.vista button):hover,.mais:hover{border-color:#484f58;color:#e6e6e6}
+.controls button:disabled{opacity:.5;cursor:default}
+:is(.controls button,.mais,#search,select,input):focus-visible{outline:2px solid #58A6FF;outline-offset:2px}
 .vista{display:inline-flex;border:1px solid #30363d;border-radius:6px;overflow:hidden}
-.vista button{border:0;border-radius:0;background:transparent;color:#c9d1d9;padding:5px 12px;cursor:pointer;font:inherit;font-size:12px}
+.vista button{border:0;border-radius:0;background:transparent;color:#c9d1d9;padding:0 12px;min-height:32px;cursor:pointer;font:inherit;font-size:12px}
 .vista button[aria-pressed=true]{background:#22304a;color:#e6e6e6}
 .escala{display:flex;align-items:center;gap:6px 8px;flex-wrap:wrap;font-size:12px;color:#8b949e;margin:0 0 12px}
 .escala .sw{display:inline-flex;align-items:center;justify-content:center;width:22px;height:18px;border-radius:4px;color:#e6e6e6;font-weight:600;font-variant-numeric:tabular-nums}
-.cal{overflow-x:auto;padding-bottom:6px}
-.cal>*{min-width:1120px}
+.rolo{overflow-x:auto;padding-bottom:4px}
+.rolo>*{min-width:1120px}
+.cal-cab{margin:0 0 2px}
 .cal-cab,.cal-dias{display:grid;grid-template-columns:repeat(7,minmax(0,1fr)) minmax(0,.9fr);gap:6px}
 .cal-cab{padding:6px 0;font-size:11px;color:#8b949e;text-transform:uppercase;letter-spacing:.5px}
 .cal-cab div{padding:0 4px}
@@ -169,7 +174,9 @@ BODY = r"""
 .sec{display:flex;gap:16px;flex-wrap:wrap;padding-top:6px;margin-top:8px;border-top:1px solid #21262d;font-variant-numeric:tabular-nums}
 .sec span{color:#8b949e;font-size:11.5px;margin-right:4px}
 .sec b{font-weight:600;color:#e6e6e6}
-.cal-dias{padding:6px;border:1px solid #21262d;border-radius:0 0 8px 8px;background:#0d1117}
+.rolo{border:1px solid #21262d;border-radius:0 0 8px 8px;background:#0d1117}
+.cal-dias{padding:6px}
+@media (max-width:900px){.cal-cab{display:none}.zonas{grid-template-columns:auto minmax(90px,1fr) auto auto}.bl-mod{margin-left:0!important}}
 .dia{display:flex;flex-direction:column;gap:5px;min-width:0}
 .dia .n{font-size:11.5px;color:#8b949e;padding:2px 2px 0}
 .dia.hoje .n{color:#58A6FF;font-weight:600}
@@ -178,7 +185,7 @@ BODY = r"""
 .vazio,.extra{aspect-ratio:1/0.82;border-radius:8px}
 .vazio{border:1px solid #161b22}
 .extra{border:1px dashed #30363d;margin-top:22px}
-.act{display:flex;flex-direction:column;text-decoration:none;color:#e6e6e6;border-radius:8px;overflow:hidden;border:1px solid rgba(255,255,255,.08);aspect-ratio:1/0.82;min-width:0;text-align:center}
+.act{position:relative;display:flex;flex-direction:column;text-decoration:none;color:#e6e6e6;border-radius:8px;overflow:hidden;border:1px solid rgba(255,255,255,.08);aspect-ratio:1/0.82;min-width:0;text-align:center}
 .act:hover{border-color:rgba(255,255,255,.35);text-decoration:none}
 .act .top{display:flex;align-items:center;justify-content:space-between;gap:4px;padding:5px 8px;background:rgba(0,0,0,.28);font-size:12.5px;font-weight:600;font-variant-numeric:tabular-nums}
 .act .tp{display:flex;align-items:center;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
@@ -191,6 +198,7 @@ BODY = r"""
 .act.semrpe{background:#1c2128;border:1px dashed #484f58}
 .mais{display:block;margin:4px auto 0}
 .mais[hidden]{display:none}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 :is(.act,.vista button,.mais):focus-visible{outline:2px solid #58A6FF;outline-offset:2px}
 </style>
 <div class="controls">
@@ -212,8 +220,8 @@ BODY = r"""
 <div class="count" id="count"></div>
 <div id="vistaCal">
   <div class="escala" id="escala"></div>
-  <div class="cal">
-    <div class="cal-cab" aria-hidden="true"><div>Seg</div><div>Ter</div><div>Qua</div><div>Qui</div><div>Sex</div><div>Sáb</div><div>Dom</div><div>Extra</div></div>
+  <div>
+    <div class="rolo" style="border:0;background:none"><div class="cal-cab" aria-hidden="true"><div>Seg</div><div>Ter</div><div>Qua</div><div>Qui</div><div>Sex</div><div>Sáb</div><div>Dom</div><div>Extra</div></div></div>
     <div id="semanas"><p class="sub">A carregar...</p></div>
   </div>
   <button type="button" class="mais" id="btnMais" hidden>Mostrar mais 8 semanas</button>
@@ -292,7 +300,7 @@ function cardAtv(r){
  return '<a class="act'+(rpe?'':' semrpe')+'" href="/activity/'+encodeURIComponent(r.id)+'"'+
   (rpe?' style="background:'+RPE_BG[rpe]+'"':'')+' title="'+esc(r.name)+'">'+
   '<div class="top"><span class="tp"><span class="dot" style="background:'+(CORES[r.type]||'#8b949e')+'"></span>'+
-  esc(NOMES[r.type]||r.type)+'</span><span>'+(r.training_load?'L '+nf(r.training_load,0):'')+'</span></div>'+
+  esc(NOMES[r.type]||r.type)+'</span><span title="Load">'+(r.training_load?'<span aria-hidden="true">L</span><span class="vh">Load</span> '+nf(r.training_load,0):'')+'</span></div>'+
   '<div class="corpo"><div class="dur">'+hm(r.duration_min)+'</div>'+
   (met.length?'<div class="met">'+met.join(' · ')+'</div>':'')+
   '<div class="rpe">'+(rpe?'RPE '+rpe:'sem RPE')+'</div></div>'+
@@ -315,7 +323,7 @@ function topoSemana(d0,acts){
   '<div class="bl"><h3>Horas</h3><div class="horas"><div><b>'+hm(soma(acts,r=>r.duration_min))+'</b><span>total</span></div>'+
   '<div><b>'+hm(soma(cic,r=>r.duration_min))+'</b><span>cíclicos</span></div><div><b>'+hm(soma(forca,r=>r.duration_min))+'</b><span>força</span></div></div></div>'+
   '<div class="bl"><h3>Zonas · cíclicos</h3><div class="zonas">'+zonas+'</div></div>'+
-  '<div class="bl" style="margin-left:auto"><h3>Por modalidade</h3><div class="mods">'+
+  '<div class="bl bl-mod" style="margin-left:auto"><h3>Por modalidade</h3><div class="mods">'+
   Object.keys(mods).sort((a,b)=>mods[b]-mods[a]).map(t=>'<span><span class="dot" style="background:'+(CORES[t]||'#8b949e')+'"></span>'+esc(NOMES[t]||t)+' '+hm(mods[t])+'</span>').join('')+'</div></div>'+
   '</div><div class="sec"><div><span>Sessões</span><b>'+acts.length+'</b></div><div><span>Distância</span><b>'+nf(soma(acts,r=>r.distance_km),1)+' km</b></div>'+
   '<div><span>Trabalho</span><b>'+nf(soma(acts,r=>r.kj),0)+' kJ</b></div><div><span>Load</span><b>'+nf(soma(acts,r=>r.training_load),0)+'</b></div>'+
@@ -337,11 +345,11 @@ function renderCal(){
  while(s>=fim&&n<N_SEM){
   const dias=[0,1,2,3,4,5,6].map(i=>{const d=new Date(s);d.setUTCDate(d.getUTCDate()+i);return isoDia(d);});
   const acts=[].concat.apply([],dias.map(d=>porDia[d]||[]));
-  h+='<section class="semana" aria-label="Semana '+semanaISO(s)+'">'+topoSemana(new Date(s),acts)+'<div class="cal-dias">'+
+  h+='<section class="semana" aria-label="Semana '+semanaISO(s)+'">'+topoSemana(new Date(s),acts)+'<div class="rolo"><div class="cal-dias">'+
    dias.map(function(d,i){const l=porDia[d]||[];
     return '<div class="dia'+(d===hoje?' hoje':'')+'"><div class="n">'+DSEM[i]+' '+Number(d.slice(8))+'</div><div class="lista">'+
      (l.length?l.map(cardAtv).join(''):'<div class="vazio" aria-hidden="true"></div>')+'</div></div>';}).join('')+
-   '<div class="extra" aria-hidden="true"></div></div></section>';
+   '<div class="extra" aria-hidden="true"></div></div></div></section>';
   s.setUTCDate(s.getUTCDate()-7);n++;
  }
  el.innerHTML=h;

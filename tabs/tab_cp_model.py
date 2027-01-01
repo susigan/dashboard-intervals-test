@@ -84,6 +84,7 @@ BODY = """
   </div>
   <div id="cpLegenda" style="margin-top:6px;"></div>
   <div id="cpTeto" style="margin-top:8px;"></div>
+  <div id="cpPontosAtv" style="margin-top:8px;overflow-x:auto;"></div>
 
   <details style="margin-top:10px;">
     <summary style="cursor:pointer;font-size:13px;color:#8b949e;padding:4px 0;">O que significa cada linha do gráfico</summary>
@@ -280,7 +281,7 @@ function cpCarregar(){
     + (Object.keys(d.overrides_aplicados||{}).length ? ' · VALORES EDITADOS' : '');
   cpDursEdit(); cpSensib(); cpValidacao(); cpMMPEdit(); cpTabela(); cpDraw();
   cpResidMenu(); cpVeloDraw(); cpResidDraw(); cpAnalise(); cpGloss(); cpDetalhe();
-  cpConcordancia(); cpTetoRender();
+  cpConcordancia(); cpTetoRender(); cpPontosAtvRender();
  }).catch(e=>{ est.textContent = 'erro: ' + e.message; });
 }
 
@@ -666,6 +667,16 @@ function cpDraw(){
   g.strokeStyle='#0d1117'; g.stroke();
   CP_PONTOS.push({x:x, y:y, t:p.t, w:p.w, usado:usado});
  });
+ // pontos juntados das actividades (losangos)
+ CP_PONTOS_ATV = [];
+ (CP.pontos_atividade||[]).forEach(function(p){
+  if(p.t<tmin||p.t>tmax) return;
+  const x=X(p.t), y=Y(p.w), r=7;
+  g.fillStyle = p.excluido ? '#6e7681' : p.no_ajuste ? '#3FB950' : '#E3B341';
+  g.beginPath(); g.moveTo(x,y-r); g.lineTo(x+r,y); g.lineTo(x,y+r); g.lineTo(x-r,y); g.closePath();
+  g.fill(); g.strokeStyle='#0d1117'; g.lineWidth=2; g.stroke(); g.lineWidth=1;
+  CP_PONTOS_ATV.push({x:x, y:y, p:p});
+ });
 
  // legenda
  g.textAlign='left'; g.font='10px sans-serif';
@@ -690,6 +701,18 @@ function cpLigarTip(){
   const mx=(ev.clientX-r.left)*esc, my=(ev.clientY-r.top)*esc;
   const e=CP_ESCALA;
 
+  let pa=null, da=14;
+  (CP_PONTOS_ATV||[]).forEach(function(q){ const d=Math.hypot(q.x-mx,q.y-my); if(d<da){ da=d; pa=q; } });
+  if(pa){
+   const p=pa.p;
+   let h='<b>◆ '+cpMmss(p.t)+' · '+Math.round(p.w)+' W</b><br><span style="color:#8b949e;">juntado da sessão de '+p.data+' · '+(p.season||'—')+'</span>'
+    +'<br><span style="color:'+(p.excluido?'#6e7681':p.no_ajuste?'#3FB950':'#E3B341')+';">'
+    +(p.excluido?'sessão marcada «Não conta»':p.no_ajuste?'no ajuste':p.uso==='ajuste'?'no ajuste, mas de outra season':'só validação')+'</span>';
+   tip.innerHTML=h; tip.style.display='block';
+   tip.style.left=Math.min(ev.clientX-r.left+14, r.width-230)+'px';
+   tip.style.top=Math.max(4, ev.clientY-r.top-46)+'px';
+   return;
+  }
   let perto=null, dmin=14;
   CP_PONTOS.forEach(function(p){
    const d=Math.hypot(p.x-mx,p.y-my);
@@ -809,6 +832,55 @@ function cpVeloDraw(){
 
 // ── concordância: CP × Moxy × perfil metabólico ─────────────────────────
 let CONC = null; const CONC_CACHE = {};
+// Pontos juntados a partir da pagina de cada actividade: esforcos maximos
+// de 1 a 60 min. 'validacao' so' mostra o erro de cada modelo; 'ajuste'
+// junta-o aos pontos do ajuste da season dele.
+let CP_PONTOS_ATV = [];
+function cpMmss(t){ return Math.floor(t/60)+':'+String(Math.round(t%60)).padStart(2,'0'); }
+function cpModeloEm(n, t){
+ const cu=(CP.curvas||{})[n]||[];
+ if(!cu.length || t<cu[0].t || t>cu[cu.length-1].t) return null;
+ let k=0; while(k<cu.length-1 && cu[k+1].t<t) k++;
+ const a=cu[k], z=cu[Math.min(k+1,cu.length-1)];
+ const f=(z.t>a.t)?Math.log(t/a.t)/Math.log(z.t/a.t):0;
+ return a.p+(z.p-a.p)*f;
+}
+function cpPontosAtvRender(){
+ const box=document.getElementById('cpPontosAtv'); if(!box) return;
+ const ps=(CP||{}).pontos_atividade||[];
+ if(!ps.length){ box.innerHTML=''; return; }
+ const nomes=Object.keys(CP.modelos||{}).sort((a,b)=>CP.modelos[a].see_pct-CP.modelos[b].see_pct).slice(0,4);
+ const nf=x=>String(x).replace('.',',');
+ const nAj=ps.filter(p=>p.no_ajuste).length;
+ let h='<h3 style="font-size:13px;color:#8b949e;margin:10px 0 4px;">Pontos juntados das atividades ◆</h3>'
+  +'<div style="font-size:11px;color:#8b949e;">Esforços máximos de 1 a 60 min que juntaste a partir da página de cada sessão. «Só validação» mostra o erro de cada modelo fora dos pontos do ajuste; «entra no ajuste» junta-o aos pontos do ajuste da season dele (na mesma duração fica o maior; a regra dos duplicados aplica-se). '
+  +nAj+' no ajuste agora.</div>'
+  +'<table style="width:100%;border-collapse:collapse;font-size:12px;margin-top:4px;"><tr style="color:#8b949e;text-align:left;border-bottom:1px solid #21262d;">'
+  +'<th style="padding:5px;">Sessão</th><th>Duração</th><th>Potência</th>'+nomes.map(n=>'<th>'+n+'</th>').join('')+'<th>Uso</th><th></th></tr>';
+ ps.forEach(function(p){
+  const risc=p.excluido?'text-decoration:line-through;color:#6e7681;':'';
+  h+='<tr style="border-bottom:1px solid #161b22;'+risc+'"><td style="padding:5px;"><a href="/activity/'+p.activity_id+'" style="color:inherit;">'+p.data+'</a>'
+   +' <span style="color:#8b949e;font-size:11px;">'+(p.season||'')+'</span></td><td>'+cpMmss(p.t)+'</td><td><b>'+Math.round(p.w)+' W</b></td>'
+   +nomes.map(function(n){const v=cpModeloEm(n,p.t); if(v==null) return '<td style="color:#6e7681;">—</td>';
+     const e=(p.w/v-1)*100; const c=Math.abs(e)<=2?'#3FB950':Math.abs(e)<=5?'#E3B341':'#F0883E';
+     return '<td>'+Math.round(v)+' W · <span style="color:'+c+';">'+(e>0?'+':'')+nf(e.toFixed(1))+' %</span></td>';}).join('')
+   +'<td>'+(p.excluido?'sessão «Não conta»':'<select data-aid="'+p.activity_id+'" data-t="'+p.t+'" data-acao="uso" onchange="cpPontoAtv(this)">'
+     +'<option value="validacao"'+(p.uso!=='ajuste'?' selected':'')+'>só validação</option>'
+     +'<option value="ajuste"'+(p.uso==='ajuste'?' selected':'')+'>entra no ajuste</option></select>'
+     +(p.uso==='ajuste'&&!p.no_ajuste?' <span style="color:#8b949e;font-size:11px;">(outra season)</span>':''))+'</td>'
+   +'<td><button data-aid="'+p.activity_id+'" data-t="'+p.t+'" data-acao="tirar" onclick="cpPontoAtv(this)">Tirar</button></td></tr>';
+ });
+ box.innerHTML=h+'</table><div style="font-size:11px;color:#8b949e;margin-top:3px;">Erro = observado ÷ modelo − 1. Verde até 2 %, amarelo até 5 %.</div>';
+}
+function cpPontoAtv(el){
+ const acao=el.dataset.acao, mod=document.getElementById('cpModalidade').value;
+ if(acao==='tirar' && !confirm('Tirar este ponto do CP Model?')) return;
+ fetch('/api/cp/pontos_atividade/'+mod,{method:'POST',headers:{'Content-Type':'application/json'},
+  body:JSON.stringify({acao:acao, activity_id:el.dataset.aid, t:Number(el.dataset.t), uso:el.value})})
+ .then(r=>r.json()).then(function(d){ if(d.status!=='ok'){ alert('erro: '+(d.mensagem||'')); return; } cpCarregar(); })
+ .catch(e=>alert('erro: '+e.message));
+}
+
 // Sessoes acima do teto de 1 s: ficam fora da curva ate' o atleta decidir
 // se o valor era real (o teto sobe) ou pico do sensor (deixa de ser apontada)
 function cpTetoRender(){

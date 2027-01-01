@@ -14,7 +14,7 @@ def _intervalo_nome(de, ate):
     if not (de and ate and _DATA_NOME.match(de) and _DATA_NOME.match(ate)):
         return 'sem_data'
     return de if de == ate else f'{de}_a_{ate}'
-from config import CORES_MOD
+from config import CORES_MOD, CICLICOS
 from tabs.base import page
 
 SLUG = 'atividades'
@@ -45,6 +45,8 @@ def api_data():
             'rpe': a.get('icu_rpe'), 'xss': round(num(a.get('SS')), 0),
             'avg_hr': num(a.get('average_heartrate')), 'max_hr': num(a.get('max_heartrate')),
             'source': a.get('source'),
+            # segundos por zona (campos Z1sec/Z2sec/Z3sec da Intervals.icu), para o calendario
+            'z1_sec': num(a.get('Z1sec')), 'z2_sec': num(a.get('Z2sec')), 'z3_sec': num(a.get('Z3sec')),
             # tags vem null quando nao ha nenhuma, e lista de strings quando ha
             'tags': [t for t in (a.get('tags') or []) if t],
         })
@@ -56,7 +58,7 @@ def api_data():
     if limit:
         out = out[:limit]
     todas_tags = sorted({t for r in out for t in r['tags']})
-    return jsonify({'status': 'OK', 'total': len(out), 'cores': CORES_MOD,
+    return jsonify({'status': 'OK', 'total': len(out), 'cores': CORES_MOD, 'ciclicos': CICLICOS,
                     'tags': todas_tags, 'activities': out})
 
 
@@ -134,7 +136,68 @@ def api_export_pacote():
 BODY = r"""
 <h1>Atividades</h1>
 <div class="sub" id="sub">A carregar...</div>
+<style>
+.vista{display:inline-flex;border:1px solid #30363d;border-radius:6px;overflow:hidden}
+.vista button{border:0;border-radius:0;background:transparent;color:#c9d1d9;padding:5px 12px;cursor:pointer;font:inherit;font-size:12px}
+.vista button[aria-pressed=true]{background:#22304a;color:#e6e6e6}
+.escala{display:flex;align-items:center;gap:6px 8px;flex-wrap:wrap;font-size:12px;color:#8b949e;margin:0 0 12px}
+.escala .sw{display:inline-flex;align-items:center;justify-content:center;width:22px;height:18px;border-radius:4px;color:#e6e6e6;font-weight:600;font-variant-numeric:tabular-nums}
+.cal{overflow-x:auto;padding-bottom:6px}
+.cal>*{min-width:1120px}
+.cal-cab,.cal-dias{display:grid;grid-template-columns:repeat(7,minmax(0,1fr)) minmax(0,.9fr);gap:6px}
+.cal-cab{padding:6px 0;font-size:11px;color:#8b949e;text-transform:uppercase;letter-spacing:.5px}
+.cal-cab div{padding:0 4px}
+.semana{margin:0 0 16px}
+.sem-top{padding:10px 12px 8px;background:#161b22;border:1px solid #21262d;border-bottom:0;border-radius:8px 8px 0 0}
+.blocos{display:flex;gap:10px 28px;flex-wrap:wrap;align-items:flex-start}
+.sem-t{margin:0;padding:0;border:0;font-weight:600;color:#c9d1d9;font-size:14px;min-width:110px;display:flex;flex-direction:column}
+.sem-t small{color:#8b949e;font-weight:400;font-size:12px}
+.bl{display:flex;flex-direction:column;gap:4px;min-width:0}
+.bl h3{margin:0;font-size:11px;font-weight:500;color:#8b949e;text-transform:uppercase;letter-spacing:.5px}
+.horas{display:flex;gap:18px;font-variant-numeric:tabular-nums}
+.horas div{display:flex;flex-direction:column}
+.horas b{font-size:17px;font-weight:700;color:#e6e6e6;line-height:1.15}
+.horas span{font-size:11.5px;color:#8b949e}
+.zonas{display:grid;grid-template-columns:auto minmax(140px,220px) auto auto;gap:3px 8px;align-items:center;font-size:12px;font-variant-numeric:tabular-nums}
+.zonas .zn{font-weight:600}
+.zonas .bar{height:10px;border-radius:5px;background:#21262d;overflow:hidden}
+.zonas .bar i{display:block;height:100%;border-radius:5px}
+.zonas .pc{text-align:right;color:#e6e6e6;font-weight:600;min-width:46px}
+.zonas .hz{color:#8b949e;text-align:right;min-width:48px}
+.mods{display:grid;grid-template-columns:repeat(2,auto);gap:2px 14px;font-size:12px;color:#c9d1d9;font-variant-numeric:tabular-nums}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px;vertical-align:1px}
+.sec{display:flex;gap:16px;flex-wrap:wrap;padding-top:6px;margin-top:8px;border-top:1px solid #21262d;font-variant-numeric:tabular-nums}
+.sec span{color:#8b949e;font-size:11.5px;margin-right:4px}
+.sec b{font-weight:600;color:#e6e6e6}
+.cal-dias{padding:6px;border:1px solid #21262d;border-radius:0 0 8px 8px;background:#0d1117}
+.dia{display:flex;flex-direction:column;gap:5px;min-width:0}
+.dia .n{font-size:11.5px;color:#8b949e;padding:2px 2px 0}
+.dia.hoje .n{color:#58A6FF;font-weight:600}
+.dia.hoje{outline:1px solid #1f6feb;outline-offset:2px;border-radius:6px}
+.lista{display:flex;flex-direction:column;gap:6px}
+.vazio,.extra{aspect-ratio:1/0.82;border-radius:8px}
+.vazio{border:1px solid #161b22}
+.extra{border:1px dashed #30363d;margin-top:22px}
+.act{display:flex;flex-direction:column;text-decoration:none;color:#e6e6e6;border-radius:8px;overflow:hidden;border:1px solid rgba(255,255,255,.08);aspect-ratio:1/0.82;min-width:0;text-align:center}
+.act:hover{border-color:rgba(255,255,255,.35);text-decoration:none}
+.act .top{display:flex;align-items:center;justify-content:space-between;gap:4px;padding:5px 8px;background:rgba(0,0,0,.28);font-size:12.5px;font-weight:600;font-variant-numeric:tabular-nums}
+.act .tp{display:flex;align-items:center;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.act .corpo{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:4px 6px}
+.act .dur{font-size:17px;font-weight:700;font-variant-numeric:tabular-nums;line-height:1.1}
+.act .met{font-size:12px;font-variant-numeric:tabular-nums}
+.act .rpe{font-size:12px;font-weight:700;padding:1px 8px;border-radius:10px;background:rgba(0,0,0,.35);font-variant-numeric:tabular-nums;margin-top:3px}
+.act .tags{display:flex;gap:3px;flex-wrap:wrap;justify-content:center;padding:0 6px 6px}
+.act .tag{font-size:11.5px;padding:0 6px;border-radius:9px;background:rgba(0,0,0,.35);border:1px solid rgba(255,255,255,.2)}
+.act.semrpe{background:#1c2128;border:1px dashed #484f58}
+.mais{display:block;margin:4px auto 0}
+.mais[hidden]{display:none}
+:is(.act,.vista button,.mais):focus-visible{outline:2px solid #58A6FF;outline-offset:2px}
+</style>
 <div class="controls">
+  <div class="vista" role="group" aria-label="Vista">
+    <button type="button" id="vCal" aria-pressed="true">Calendário</button>
+    <button type="button" id="vTab" aria-pressed="false">Tabela</button>
+  </div>
   <input id="search" placeholder="Procurar nome...">
   <select id="typeFilter"><option value="">Todos os tipos</option></select>
   <select id="tagFilter"><option value="">Todas as tags</option></select>
@@ -147,7 +210,15 @@ BODY = r"""
   <span class="sub" id="msgCsv"></span>
 </div>
 <div class="count" id="count"></div>
-<div class="wrap"><table>
+<div id="vistaCal">
+  <div class="escala" id="escala"></div>
+  <div class="cal">
+    <div class="cal-cab" aria-hidden="true"><div>Seg</div><div>Ter</div><div>Qua</div><div>Qui</div><div>Sex</div><div>Sáb</div><div>Dom</div><div>Extra</div></div>
+    <div id="semanas"><p class="sub">A carregar...</p></div>
+  </div>
+  <button type="button" class="mais" id="btnMais" hidden>Mostrar mais 8 semanas</button>
+</div>
+<div class="wrap" id="vistaTab" hidden><table>
   <thead><tr id="head"></tr></thead>
   <tbody id="body"><tr><td class="loading">A carregar...</td></tr></tbody>
 </table></div>
@@ -158,7 +229,8 @@ const COLS=[['date','Data',0],['name','Nome',0],['type','Tipo',0],['type_raw','T
  ['duration_min','Min',1],['distance_km','km',1],['kj','kJ',1],['training_load','TL',1],
  ['avg_watts','W',1],['eftp_atividade','eFTP ativ.',1],['ftp_configurado','FTP conf.',1],['rpe','RPE',1],['xss','XSS',1],
  ['avg_hr','HR',1],['max_hr','HR max',1],['tags','Tags',0],['source','Fonte',0]];
-let data=[],CORES={},sortKey='date',sortAsc=false;
+let data=[],CORES={},CIC=[],sortKey='date',sortAsc=false;
+let VISTA='cal',N_SEM=8;
 
 function esc(v){return String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 function fmt(v,num){if(v===null||v===undefined||v==='')return '-';
@@ -176,6 +248,7 @@ function filtrados(){
 }
 
 function render(){
+ if(VISTA==='cal')return renderCal();
  let rows=filtrados();
  rows.sort(function(a,b){var x=a[sortKey],y=b[sortKey];
   if(Array.isArray(x))x=x.join(',');
@@ -197,6 +270,92 @@ function render(){
    return '<td class="'+(c[2]?'num':'')+'">'+v+'</td>';}).join('')+'</tr>').join('');
 }
 
+// ── Calendário semanal ──
+// fundo do card pela RPE: verde (leve) a vermelho (máximo), escuro para texto claro
+const RPE_BG={1:'#123a2c',2:'#154630',3:'#1e4d27',4:'#33531f',5:'#4e521a',6:'#5f4a16',7:'#683b14',8:'#702f16',9:'#76241a',10:'#7c1a22'};
+const RPE_TXT={1:'muito leve',3:'leve',5:'moderado',7:'duro',9:'máximo'};
+const NOMES={Bike:'Bike',Row:'Remo',Run:'Corrida',Ski:'Ski',WeightTraining:'Força',Other:'Outro'};
+const ZCOR=['#3FB950','#D29922','#F85149'];
+const DSEM=['Seg','Ter','Qua','Qui','Sex','Sáb','Dom'];
+const MES=['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'];
+function nf(v,d){return Number(v).toLocaleString('pt-PT',{minimumFractionDigits:d,maximumFractionDigits:d});}
+function hm(m){m=Math.round(m);return m>=60?Math.floor(m/60)+'h'+String(m%60).padStart(2,'0'):m+' min';}
+function isoDia(d){return d.toISOString().slice(0,10);}
+function segundaDe(s){const d=new Date(s+'T12:00:00Z');d.setUTCDate(d.getUTCDate()-(d.getUTCDay()+6)%7);return d;}
+function semanaISO(d){const t=new Date(d);t.setUTCDate(t.getUTCDate()+3);const a=new Date(Date.UTC(t.getUTCFullYear(),0,4));
+ return 1+Math.round(((t-a)/864e5-3+((a.getUTCDay()+6)%7))/7);}
+function rpeNum(r){const v=Math.round(Number(r.rpe));return v>=1&&v<=10?v:null;}
+function cardAtv(r){
+ const rpe=rpeNum(r),met=[];
+ if(r.distance_km)met.push(nf(r.distance_km,1)+' km');
+ if(r.kj)met.push(nf(r.kj,0)+' kJ');
+ return '<a class="act'+(rpe?'':' semrpe')+'" href="/activity/'+encodeURIComponent(r.id)+'"'+
+  (rpe?' style="background:'+RPE_BG[rpe]+'"':'')+' title="'+esc(r.name)+'">'+
+  '<div class="top"><span class="tp"><span class="dot" style="background:'+(CORES[r.type]||'#8b949e')+'"></span>'+
+  esc(NOMES[r.type]||r.type)+'</span><span>'+(r.training_load?'L '+nf(r.training_load,0):'')+'</span></div>'+
+  '<div class="corpo"><div class="dur">'+hm(r.duration_min)+'</div>'+
+  (met.length?'<div class="met">'+met.join(' · ')+'</div>':'')+
+  '<div class="rpe">'+(rpe?'RPE '+rpe:'sem RPE')+'</div></div>'+
+  ((r.tags||[]).length?'<div class="tags">'+r.tags.map(t=>'<span class="tag">'+esc(t)+'</span>').join('')+'</div>':'')+
+  '</a>';
+}
+function topoSemana(d0,acts){
+ const d6=new Date(d0);d6.setUTCDate(d6.getUTCDate()+6);
+ const soma=(l,f)=>l.reduce((x,r)=>x+(Number(f(r))||0),0);
+ const cic=acts.filter(r=>CIC.indexOf(r.type)!==-1),forca=acts.filter(r=>r.type==='WeightTraining');
+ const zs=[soma(acts,r=>r.z1_sec),soma(acts,r=>r.z2_sec),soma(acts,r=>r.z3_sec)],zt=zs[0]+zs[1]+zs[2];
+ const comRpe=acts.filter(r=>rpeNum(r)&&r.duration_min),minR=soma(comRpe,r=>r.duration_min);
+ const rpeM=minR?soma(comRpe,r=>rpeNum(r)*r.duration_min)/minR:null;
+ const mods={};acts.forEach(r=>{mods[r.type]=(mods[r.type]||0)+(r.duration_min||0);});
+ const zonas=zt?zs.map(function(v,k){const p=100*v/zt;
+   return '<span class="zn" style="color:'+ZCOR[k]+'">Z'+(k+1)+'</span><span class="bar" role="img" aria-label="Z'+(k+1)+' '+nf(p,1)+' %, '+hm(v/60)+'"><i style="width:'+p.toFixed(1)+'%;background:'+ZCOR[k]+'"></i></span><span class="pc">'+nf(p,1)+' %</span><span class="hz">'+hm(v/60)+'</span>';}).join('')
+  :'<span style="grid-column:1/-1;color:#8b949e">sem tempo por zona</span>';
+ return '<div class="sem-top"><div class="blocos">'+
+  '<h2 class="sem-t">Semana '+semanaISO(d0)+'<small>'+d0.getUTCDate()+' '+MES[d0.getUTCMonth()]+' – '+d6.getUTCDate()+' '+MES[d6.getUTCMonth()]+' '+d6.getUTCFullYear()+'</small></h2>'+
+  '<div class="bl"><h3>Horas</h3><div class="horas"><div><b>'+hm(soma(acts,r=>r.duration_min))+'</b><span>total</span></div>'+
+  '<div><b>'+hm(soma(cic,r=>r.duration_min))+'</b><span>cíclicos</span></div><div><b>'+hm(soma(forca,r=>r.duration_min))+'</b><span>força</span></div></div></div>'+
+  '<div class="bl"><h3>Zonas · cíclicos</h3><div class="zonas">'+zonas+'</div></div>'+
+  '<div class="bl" style="margin-left:auto"><h3>Por modalidade</h3><div class="mods">'+
+  Object.keys(mods).sort((a,b)=>mods[b]-mods[a]).map(t=>'<span><span class="dot" style="background:'+(CORES[t]||'#8b949e')+'"></span>'+esc(NOMES[t]||t)+' '+hm(mods[t])+'</span>').join('')+'</div></div>'+
+  '</div><div class="sec"><div><span>Sessões</span><b>'+acts.length+'</b></div><div><span>Distância</span><b>'+nf(soma(acts,r=>r.distance_km),1)+' km</b></div>'+
+  '<div><span>Trabalho</span><b>'+nf(soma(acts,r=>r.kj),0)+' kJ</b></div><div><span>Load</span><b>'+nf(soma(acts,r=>r.training_load),0)+'</b></div>'+
+  '<div><span>RPE médio</span><b>'+(rpeM?nf(rpeM,1):'–')+'</b></div></div></div>';
+}
+function renderCal(){
+ const rows=filtrados().filter(r=>r.date);
+ const el=document.getElementById('semanas'),mais=document.getElementById('btnMais');
+ document.getElementById('count').textContent=rows.length+' de '+data.length+' atividades';
+ if(!rows.length){el.innerHTML='<p class="sub">Nenhuma atividade corresponde aos filtros.</p>';mais.hidden=true;return;}
+ const porDia={};rows.forEach(r=>{(porDia[r.date]=porDia[r.date]||[]).push(r);});
+ const datas=Object.keys(porDia).sort();
+ const hoje=isoDia(new Date());
+ const ate=document.getElementById('dtAte').value;
+ // começa na semana mais recente com atividades (ou na semana de hoje, se não houver filtro de datas)
+ let s=segundaDe(!ate&&hoje>datas[datas.length-1]?hoje:datas[datas.length-1]);
+ const fim=segundaDe(datas[0]);
+ let h='',n=0;
+ while(s>=fim&&n<N_SEM){
+  const dias=[0,1,2,3,4,5,6].map(i=>{const d=new Date(s);d.setUTCDate(d.getUTCDate()+i);return isoDia(d);});
+  const acts=[].concat.apply([],dias.map(d=>porDia[d]||[]));
+  h+='<section class="semana" aria-label="Semana '+semanaISO(s)+'">'+topoSemana(new Date(s),acts)+'<div class="cal-dias">'+
+   dias.map(function(d,i){const l=porDia[d]||[];
+    return '<div class="dia'+(d===hoje?' hoje':'')+'"><div class="n">'+DSEM[i]+' '+Number(d.slice(8))+'</div><div class="lista">'+
+     (l.length?l.map(cardAtv).join(''):'<div class="vazio" aria-hidden="true"></div>')+'</div></div>';}).join('')+
+   '<div class="extra" aria-hidden="true"></div></div></section>';
+  s.setUTCDate(s.getUTCDate()-7);n++;
+ }
+ el.innerHTML=h;
+ mais.hidden=!(s>=fim);
+}
+function mudarVista(v){
+ VISTA=v;
+ document.getElementById('vCal').setAttribute('aria-pressed',v==='cal');
+ document.getElementById('vTab').setAttribute('aria-pressed',v==='tab');
+ document.getElementById('vistaCal').hidden=v!=='cal';
+ document.getElementById('vistaTab').hidden=v!=='tab';
+ render();
+}
+
 function buildHead(){
  document.getElementById('head').innerHTML=COLS.map(c=>
   '<th class="'+(c[2]?'num':'')+'" data-k="'+c[0]+'">'+c[1]+'</th>').join('');
@@ -207,12 +366,13 @@ function buildHead(){
 async function load(){
  buildHead();
  const d=await fetch('/api/atividades').then(r=>r.json());
- if(d.error){document.getElementById('sub').textContent='Erro: '+d.error;return;}
- data=d.activities||[];CORES=d.cores||{};
+ if(d.error){document.getElementById('sub').textContent='Erro: '+d.error;
+  document.getElementById('semanas').innerHTML='<p class="sub">Não foi possível carregar as atividades.</p>';return;}
+ data=d.activities||[];CORES=d.cores||{};CIC=d.ciclicos||[];
  const datas=data.map(r=>r.date).filter(Boolean).sort();
  document.getElementById('sub').textContent=
   data.length+' sessões de '+(datas[0]||'?')+' a '+(datas[datas.length-1]||'?')+
-  ' - clica numa linha para ver o detalhe';
+  ' - clica numa atividade para ver o detalhe';
  const types=Array.from(new Set(data.map(r=>r.type))).sort();
  document.getElementById('typeFilter').innerHTML='<option value="">Todos os tipos</option>'+
   types.map(t=>'<option>'+esc(t)+'</option>').join('');
@@ -277,6 +437,12 @@ function exportarPacote(){
 document.getElementById('btnPacote').onclick=exportarPacote;
 ['search','dtDe','dtAte'].forEach(id=>document.getElementById(id).oninput=render);
 ['typeFilter','tagFilter'].forEach(id=>document.getElementById(id).onchange=render);
+document.getElementById('vCal').onclick=function(){mudarVista('cal');};
+document.getElementById('vTab').onclick=function(){mudarVista('tab');};
+document.getElementById('btnMais').onclick=function(){N_SEM+=8;renderCal();};
+document.getElementById('escala').innerHTML='RPE'+[1,2,3,4,5,6,7,8,9,10].map(function(k){
+ return '<span class="sw" style="background:'+RPE_BG[k]+'">'+k+'</span>'+(RPE_TXT[k]?'<span>'+RPE_TXT[k]+'</span>':'');}).join('')+
+ '<span class="sw" style="background:#1c2128;border:1px dashed #484f58;color:#8b949e">–</span><span>sem RPE</span>';
 load();
 """
 

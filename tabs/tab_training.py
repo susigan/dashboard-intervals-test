@@ -18,9 +18,9 @@ SLUG = 'training'
 
 BODY = r"""
 <style>
-#tr{--sf:#161b22;--sf2:#1c2129;--ln:#30363d;--mu:#8b949e;--fa:#6e7681;--pri:#3FB950;--evi:#F0883E;
+#tr{--sf:#161b22;--sf2:#1c2129;--ln:#30363d;--mu:#8b949e;--fa:#848d97;--pri:#3FB950;--evi:#F0883E;
  --z1:#2b4a33;--z2:#5a4620;--z3:#5c2f30}
-#tr .nota{background:var(--sf);border:1px solid var(--ln);border-radius:8px;padding:10px 14px;margin:12px 0;color:var(--mu);font-size:13px}
+#tr .nota{max-width:68ch;background:var(--sf);border:1px solid var(--ln);border-radius:8px;padding:10px 14px;margin:12px 0;color:var(--mu);font-size:13px}
 #tr .nota b{color:#e6e6e6}
 #tr .nota.av{color:var(--evi)}
 #tr .tabs{display:flex;gap:4px;border-bottom:1px solid var(--ln);margin:14px 0 0}
@@ -28,11 +28,11 @@ BODY = r"""
 #tr .tabs button[aria-selected=true]{color:#e6e6e6;border-bottom-color:#5DADE2}
 #tr .perfil{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin:14px 0}
 #tr .cx{background:var(--sf);border:1px solid var(--ln);border-radius:8px;padding:10px 12px}
-#tr .cx .k{font-size:11px;color:var(--mu)}
+#tr .cx .k{font-size:11.5px;color:var(--mu)}
 #tr .cx .v{font-size:17px;font-weight:600;font-variant-numeric:tabular-nums}
-#tr .cx .s{font-size:11.5px;color:var(--fa)}
+#tr .cx .s{font-size:12px;color:var(--fa)}
 #tr .limsel{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:14px 0 8px;font-size:13px}
-#tr .limsel button{background:var(--sf);border:1px solid var(--ln);color:#e6e6e6;border-radius:6px;padding:5px 10px;font:inherit;cursor:pointer}
+#tr .limsel button{background:var(--sf);border:1px solid var(--ln);color:#e6e6e6;border-radius:6px;padding:0 12px;min-height:32px;font:inherit;cursor:pointer}
 #tr .limsel button[aria-pressed=true]{border-color:#5DADE2}
 #tr .fis{background:var(--sf);border:1px solid var(--ln);border-radius:8px;padding:10px 14px;display:grid;gap:6px;font-size:13px}
 #tr .mut{color:var(--mu)} #tr .fa{color:var(--fa)}
@@ -46,19 +46,34 @@ BODY = r"""
 #tr .pri{font-size:11.5px;color:var(--pri)} #tr .evi{font-size:11.5px;color:var(--evi)}
 #tr .wr{font-size:13px} #tr .wr .k{color:var(--mu)}
 #tr .alvos{display:grid;grid-template-columns:repeat(3,1fr);gap:6px 12px}
-#tr .al .k{font-size:11px;color:var(--mu)} #tr .al .v{font-variant-numeric:tabular-nums;font-weight:500;font-size:13px}
-#tr .al .o{font-size:11px;color:var(--fa)}
-#tr .estl{margin:0;color:var(--mu);font-size:12.5px;border-top:1px solid var(--ln);padding-top:8px}
+#tr .al .k{font-size:11.5px;color:var(--mu)} #tr .al .v{font-variant-numeric:tabular-nums;font-weight:500;font-size:13px}
+#tr .al .o{font-size:12px;color:var(--fa)}
+#tr .estl{max-width:68ch;text-wrap:pretty;margin:0;color:var(--mu);font-size:12.5px;border-top:1px solid var(--ln);padding-top:8px}
 #tr .exs{border-top:1px solid var(--ln);padding-top:8px}
-#tr .exs .t{font-size:11px;color:var(--mu);margin-bottom:6px}
-#tr .exg{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:6px}
-#tr .ex{background:var(--sf2);border-left:3px solid var(--ln);border-radius:6px;padding:6px 8px;font-size:12px;display:grid;gap:2px;cursor:default}
-#tr .ex.p{border-left-color:var(--pri)} #tr .ex.s{border-left-color:#8b949e} #tr .ex.x{border-left-color:var(--evi)}
-#tr .ex.n,#tr .ex.x{opacity:.65}
+#tr .exs .t{font-size:12px;color:var(--mu);margin-bottom:6px}
+#tr .exg{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px}
+#tr .ex{background:var(--sf2);border:1px solid var(--ln);border-radius:8px;padding:8px 10px;font-size:12px;display:grid;gap:6px;cursor:default;align-content:start}
+#tr .ex.p{border-color:#2e5a3a;background:#18221c}
+#tr .ex.x{border-color:#5a3a22}
+#tr .ex .top{display:flex;justify-content:space-between;gap:8px;align-items:baseline}
 #tr .ex .n{font-weight:600;font-size:12.5px}
+#tr .ex .lv{flex:none;font-size:11.5px;color:var(--mu)}
+#tr .ex.p .lv{color:var(--pri)} #tr .ex.x .lv{color:var(--evi)}
 #tr .ex .px{color:#c9d1d9}
-#tr .ex .tg{font-size:11px;color:var(--fa)}
-#tr .ex .tg b{font-weight:500} #tr .ex.p .tg b{color:var(--pri)} #tr .ex.x .tg b{color:var(--evi)}
+#tr .ex .mini{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px 10px;border-top:1px solid var(--ln);padding-top:6px}
+#tr .ex .mini .k{font-size:11.5px;color:var(--mu)}
+#tr .ex .mini .v{font-size:12px;font-weight:500;font-variant-numeric:tabular-nums}
+#tr .ex details{font-size:12px;color:var(--mu)}
+#tr .ex summary{cursor:pointer;color:var(--mu);font-size:11.5px;min-height:24px;display:flex;align-items:center}
+#tr .ex details p{margin:4px 0 0;white-space:pre-line;line-height:1.45}
+#tr .ex .tg{font-size:11.5px;color:var(--fa)}
+#tr .zsel{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:14px 0 0;font-size:13px}
+#tr .zsel .seg{display:inline-flex;border:1px solid var(--ln);border-radius:6px;overflow:hidden}
+#tr .zsel button{background:transparent;border:0;color:#c9d1d9;font:inherit;font-size:12.5px;padding:0 14px;min-height:32px;cursor:pointer;display:inline-flex;align-items:center;gap:6px}
+@media (max-width:640px){ #tr .zsel .seg{display:grid;grid-template-columns:repeat(4,auto)} #tr .zsel .d{display:none}}
+#tr .zsel button+button{border-left:1px solid var(--ln)}
+#tr .zsel button[aria-pressed=true]{background:#22304a;color:#e6e6e6}
+#tr :is(.zsel button,.limsel button,.tabs button):focus-visible{outline:2px solid #58A6FF;outline-offset:2px}
 @media (max-width:640px){ #tr .cards{grid-template-columns:1fr} #tr .alvos{grid-template-columns:repeat(2,1fr)}}
 </style>
 <div id="tr">
@@ -118,7 +133,7 @@ const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;'
 const r=v=>Math.round(v);
 const f2=v=>v.toFixed(2).replace('.',',');
 const kj=j=>(j/1000).toFixed(1).replace('.',',')+' kJ';
-let TR=null, trMod='Bike', limSel=null;
+let TR=null, trMod='Bike', limSel=null, zSel='';
 
 // ── Limitadores: fisiologia e estilo por classe (Peikon 2021, pasta Dropbox; utils/intervencoes.py) ──
 const PK_D='Peikon, Training The Delivery Limited Athlete', PK_U='Peikon, Training The Utilization Limited Athlete',
@@ -276,8 +291,15 @@ const PX={'Recuperação contínua':'8–12 km ou 30 min muito leve','LIT contí
  'Intervalos curtos com carga neuromuscular':'10–60 s : < 1 min, arranques','Intervalos curtos glicolíticos':'10–60 s : pausa curta parada',
  'Intervalos curtos glicolíticos com carga neuromuscular':'10–60 s : pausa curta, cadência baixa',
  'Sprints repetidos (RST)':'3–10 s máx : 15–60 s','Sprints longos (SIT)':'20–30 s máx : 1–4 min'};
-function exCard(c,nome,px,alvo,orig,dica,rot){
- return `<div class="ex ${c}" title="${esc(dica)}"><div class="n">${esc(nome)}</div><div class="px">${esc(px)}</div>${alvo?`<div class="px">${alvo}</div>`:''}<div class="tg">${orig} · <b>${rot||LV[c][0]}</b></div></div>`;
+function exCard(c,nome,px,alvos,orig,dica,rot){
+ const mini=alvos&&alvos.length?`<div class="mini">${alvos.map(([k,v])=>`<div><div class="k">${k}</div><div class="v">${v}</div></div>`).join('')}</div>`:'';
+ return `<div class="ex ${c}"><div class="top"><div class="n">${esc(nome)}</div><span class="lv">${rot||LV[c][0]}</span></div><div class="px">${esc(px)}</div>${mini}<details><summary>Porquê e como · ${orig}</summary><p>${esc(dica)}</p></details></div>`;
+}
+// alvos de um exemplo: potência, FC, respiração, RPE e α1 para o intervalo [lo, hi] em W
+function alvosEx(d,run,z,cl,lo,hi,rpe){
+ if(run) return [['Potência',potTxt(lo,hi)],['RPE',rpe||rpeTxt(d,cl,lo,hi).v]];
+ return [['Potência',potTxt(lo,hi)],['FC',fcTxt(d,z,lo,hi,cl).v],['Respiração',rfTxt(d,lo,hi).v.replace(' resp/min','')],
+  ['RPE',rpe||rpeTxt(d,cl,lo,hi).v],['α1',a1Txt(d,z,lo,hi).v]];
 }
 
 // ── Catálogo anterior (data/training_master.db): as 10 regras e os tipos auxiliares, na classe a que pertencem ──
@@ -291,17 +313,18 @@ const COD_NOME={CD:'Entrega',UT:'Utilização',RD:'Ventilação',CO2:'Ventilaç�
 function regrasDaClasse(cl){
  return (TR.regras||[]).filter(g=>(REGRA_CLS[g.rule_id]||[REGRA_ZONA_CLS[g.zone]]).includes(cl));
 }
-function regraEx(g){
+function regraEx(g,ctx){
  const cods=String(g.limiter_codes||'').split(',').map(x=>x.trim()).filter(Boolean);
  const c=cods.some(x=>COD_LIM[x]===limSel)?'p':'n';
  const px=g.work_range+(g.recovery_range&&g.recovery_range!=='—'?' : '+g.recovery_range:'');
  const dica=[g.adaptation_target,'Monitorizar: '+g.monitor_primary,'Progressão: '+g.progression_rule,'Falha: '+g.failure_rule,
   'Limitadores: '+cods.map(x=>COD_NOME[x]||x).join(', '),g.rule_id+' · evidência '+g.evidence_level].join('\n');
- return {c,h:exCard(c,g.format+' · '+cods.map(x=>COD_NOME[x]||x).join(' / '),px,'RPE '+esc(g.expected_rpe_work),'Catálogo',dica,c==='p'?'':'outro limitador')};
+ return {c,h:exCard(c,g.format+' · '+cods.map(x=>COD_NOME[x]||x).join(' / '),px,
+  alvosEx(ctx.d,ctx.run,ctx.z,ctx.cl,ctx.lo,ctx.hi,esc(g.expected_rpe_work)),'Catálogo',dica,c==='p'?'':'outro limitador')};
 }
 function auxEx(t){
  const c=limSel==='respiratorio'?'p':'n';
- return {c,h:exCard(c,t.training_type_name,'sessão separada do treino','','Catálogo',t.primary_physiological_targets+'\n'+t.typical_work,c==='p'?'':'outro limitador')};
+ return {c,h:exCard(c,t.training_type_name,'sessão separada do treino, sem alvo de potência',null,'Catálogo',t.primary_physiological_targets+'\n'+t.typical_work,c==='p'?'':'outro limitador')};
 }
 
 // ── Interpolação nos blocos do teste Moxy: [watts, fc, resp, α1, rpe] ──
@@ -369,16 +392,17 @@ function rpeTxt(d,cl,lo,hi){
  const q=(TR.rpe_esperado||{})[cl]||{'Técnica / cadência':[1,3]}[cl];
  return q?{v:q[0]+'–'+q[1],o:'padrão (Reserva W′)'}:{v:'—',o:''};
 }
-function fmtEx(f,d,run){
+function fmtEx(f,d,run,ctx){
  const [c,t]=f.lim[limSel];
- let alvo='';
- if(f.max) alvo='máximo · RPE 9–10';
+ let alvos;
+ if(f.max) alvos=[['Potência','máximo'],['FC','sobe ao longo das séries'],['RPE','9–10']];
  else if(!f.classe&&!run&&topo(d,0)){
+  // formatos de HIIT: intensidade em fracção de P_IncTest (último degrau do teste Moxy)
   const P=topo(d,0)[0],lo=f.lo*P,hi=f.hi*P,rpe=emBloco(d,lo,4);
-  alvo=r(lo)+'–'+r(hi)+' W'+(rpe!=null?' · RPE ≥ '+String(Math.round(rpe*2)/2).replace('.',','):'');
- }
+  alvos=alvosEx(d,run,'Z3',ctx.cl,lo,hi,rpe!=null?'≥ '+String(Math.round(rpe*2)/2).replace('.',','):null);
+ } else alvos=alvosEx(d,run,ctx.z,ctx.cl,ctx.lo,ctx.hi);
  const nome=f.fmt.replace(' (não é HIIT)','')+(/^\d/.test(f.tipo)?' (tipo '+f.tipo+')':'');
- return {c,h:exCard(c,nome,PX[f.fmt]||f.work,alvo,'Buchheit',t+'\n'+f.work+' · '+f.int.replace(/P_IncTest/g,'P IncTest')+' · pausa '+f.rest.replace(/P_IncTest/g,'P IncTest')+'\n'+f.f)};
+ return {c,h:exCard(c,nome,PX[f.fmt]||f.work,alvos,'Buchheit',t+'\n'+f.work+' · '+f.int.replace(/P_IncTest/g,'P IncTest')+' · pausa '+f.rest.replace(/P_IncTest/g,'P IncTest')+'\n'+f.f)};
 }
 
 function trRender(){
@@ -389,7 +413,10 @@ function trRender(){
  const atleta=LIM_REDE[String(d.rede_limitador||'').toLowerCase()]||null;
  if(!limSel) limSel=atleta||'entrega';
  const cpTxt=`<div class="cx"><div class="k">CP · W′</div><div class="v">${r(cp.cp_w)} W · ${cp.wp_j?kj(cp.wp_j):'—'}</div><div class="s">${cp.gravado?'gravado no CP Model':'calculado agora (menor SEE%), ainda não gravado no CP Model'}</div></div>`;
- let h='<div class="perfil">';
+ const zn=run?{Z1:'< 85 % CP',Z2:'75–100 % CP',Z3:'> CP'}:{Z1:'< BP1 · LIT',Z2:'BP1–BP2 · MIT',Z3:'> BP2 · HIIT'};
+ let h=`<div class="zsel"><span class="mut">Mostrar:</span><div class="seg" role="group" aria-label="Zona">`+
+  [['','Todas'],['Z1','Z1'],['Z2','Z2'],['Z3','Z3']].map(([k,t])=>`<button type="button" data-z="${k}" aria-pressed="${k===zSel}">${k?`<span class="zb" style="background:var(--${k.toLowerCase()});margin:0"></span>${t} <span class="fa d">${zn[k]}</span>`:t}</button>`).join('')+`</div></div>`;
+ h+='<div class="perfil">';
  if(!run){
   const coer=d.coerencia?esc(d.coerencia)+(d.coerencia_n_testes?' ('+d.coerencia_n_passou+' de '+d.coerencia_n_testes+')':''):'';
   const a1s=k=>d.a1?`<div class="s">α1 ${f2(d.a1[k])} · só complemento${d.a1.padrao?' (padrão)':''}</div>`:'';
@@ -413,13 +440,14 @@ function trRender(){
  h+='<h2>Limitador × zona</h2><div class="wrap" style="max-height:none"><table class="mtz"><thead><tr><th style="width:130px;cursor:default">Zona</th>';
  Object.keys(LIM).forEach(k=>h+=`<th class="${k===limSel?'sel':''}" style="cursor:default">${LIM[k].nome}${k===atleta?' · o teu':''}</th>`);
  h+='</tr></thead><tbody>';
- ZONAS.forEach(([z,dz])=>{h+=`<tr><td><span class="zb" style="background:var(--${z.toLowerCase()})"></span><b>${z}</b><div class="fa" style="font-size:11px">${dz}</div></td>`;
+ ZONAS.filter(([z])=>!zSel||z===zSel).forEach(([z,dz])=>{h+=`<tr><td><span class="zb" style="background:var(--${z.toLowerCase()})"></span><b>${z}</b><div class="fa" style="font-size:12px">${dz}</div></td>`;
   Object.keys(LIM).forEach(k=>{const c=MATRIZ[k][z];h+=`<td class="${k===limSel?'sel':''}"><div>${c.o}</div><div class="mut" style="margin-top:4px"><b>Ajuste:</b> ${c.a}</div></td>`});h+='</tr>'});
  h+='</tbody></table></div>';
  h+='<h2>Tipos de treino por zona</h2>';
  const nomeZ=run?{Z1:'Z1 · abaixo de 85 % do CP',Z2:'Z2 · 75–100 % do CP',Z3:'Z3 · acima do CP'}:{Z1:'Z1 · abaixo do BP1 (LIT)',Z2:'Z2 · entre BP1 e BP2 (MIT)',Z3:'Z3 · acima do BP2 (HIIT)'};
  let zAnt='';
  for(const [z,cl,lo,hi,pct,estr,w] of classes(d,run)){
+  if(zSel&&z!==zSel)continue;
   if(z!==zAnt){if(zAnt)h+='</div>';zAnt=z;h+=`<div class="zh2"><span class="zb" style="background:var(--${z.toLowerCase()})"></span>${nomeZ[z]}</div><div class="cards">`;}
   const wr=(WR_LIM[limSel]||{})[cl]||WR[cl], es=L.c[cl]||{},
    fc=run?{v:'—',o:'padrão: sem FC de limiar'}:fcTxt(d,z,lo,hi,cl), a=run?{v:'—',o:'sem DFA na corrida'}:a1Txt(d,z,lo,hi),
@@ -428,17 +456,19 @@ function trRender(){
   const al=(k,v,o)=>`<div class="al"><div class="k">${k}</div><div class="v">${v}</div><div class="o">${o||''}</div></div>`;
   const fm=FMT.filter(f=>f.cls.includes(cl)&&!f.na);
   const rg=regrasDaClasse(cl), ax=(TR.auxiliares||[]).filter(t=>AUX_CLS[t.training_type_code]===cl);
-  const exs=[...fm.map(f=>fmtEx(f,d,run)),...rg.map(regraEx),...ax.map(auxEx)].sort((a,b)=>ORD[a.c]-ORD[b.c]);
+  const ctx={d,run,z,cl,lo,hi};
+  const exs=[...fm.map(f=>fmtEx(f,d,run,ctx)),...rg.map(g=>regraEx(g,ctx)),...ax.map(auxEx)].sort((a,b)=>ORD[a.c]-ORD[b.c]);
   h+=`<article class="card"><header><span class="cl">${cl}</span>${marca}</header>
    <div class="wr"><span class="k">Work : rest</span> <b>${wr[0]}</b> <span class="fa">· razão ${wr[1]} · ${estr}</span></div>
    <div class="alvos">${al('Potência',potTxt(lo,hi),pct)}${al('FC',fc.v,fc.o)}${al('Respiração',rf.v,rf.o)}${al('RPE',rp.v,rp.o)}${al('α1',a.v,a.o)}${al('W′',w,/\d+ %/.test(w)&&cp.wp_j?'W′ = '+kj(cp.wp_j):'')}</div>
    ${es.t?`<p class="estl">${es.t}${es.f?` <span class="fa">— ${es.f}</span>`:''}</p>`:''}
-   ${exs.length?`<div class="exs"><div class="t">Exemplos (Buchheit e catálogo anterior) · passa o rato para os detalhes</div><div class="exg">${exs.map(e=>e.h).join('')}</div></div>`:''}
+   ${exs.length?`<div class="exs"><div class="t">Exemplos (Buchheit e catálogo anterior) · alvos para o teu perfil</div><div class="exg">${exs.map(e=>e.h).join('')}</div></div>`:''}
   </article>`;
  }
- h+='</div><p class="fa" style="font-size:11.5px;margin-top:10px">LIT, MIT e HIIT: modelo de três zonas de Laursen e Buchheit (LIT: lactato &lt; 2,5 mmol/L, FC &lt; 80 % da máx; MIT: 2,5–4 mmol/L, 80–90 %; HIIT: &gt; 4 mmol/L, &gt; 90 %). Aqui as zonas são as dos teus limiares BP1 e BP2. P<sub>IncTest</sub> = potência final do teste incremental; aqui, o último degrau do teste Moxy gravado. Catálogo anterior: data/training_master.db. Estilos: Peikon, Training The Delivery / Utilization / Respiratory Limited Athlete e Extended Desaturation Training. Exemplos: Laursen e Buchheit, Science and Application of High-Intensity Interval Training (figuras 4.13–4.17; tabelas 12.1, 16.5 e 16.6).</p>';
+ h+='</div><p class="fa" style="font-size:12px;margin-top:10px;max-width:68ch">LIT, MIT e HIIT: modelo de três zonas de Laursen e Buchheit (LIT: lactato &lt; 2,5 mmol/L, FC &lt; 80 % da máx; MIT: 2,5–4 mmol/L, 80–90 %; HIIT: &gt; 4 mmol/L, &gt; 90 %). Aqui as zonas são as dos teus limiares BP1 e BP2. P<sub>IncTest</sub> = potência final do teste incremental; aqui, o último degrau do teste Moxy gravado. Catálogo anterior: data/training_master.db. Estilos: Peikon, Training The Delivery / Utilization / Respiratory Limited Athlete e Extended Desaturation Training. Exemplos: Laursen e Buchheit, Science and Application of High-Intensity Interval Training (figuras 4.13–4.17; tabelas 12.1, 16.5 e 16.6).</p>';
  el.innerHTML=h;
  el.querySelectorAll('.limsel button').forEach(b=>b.onclick=()=>{limSel=b.dataset.l;trRender();});
+ el.querySelectorAll('.zsel button').forEach(b=>b.onclick=()=>{zSel=b.dataset.z;trRender();});
 }
 
 function trTabs(){

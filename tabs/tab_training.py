@@ -67,7 +67,11 @@ BODY = r"""
 #tr .ex summary{cursor:pointer;color:var(--mu);font-size:11.5px;min-height:24px;display:flex;align-items:center}
 #tr .ex details p{margin:4px 0 0;white-space:pre-line;line-height:1.45}
 #tr .ex .tg{font-size:11.5px;color:var(--fa)}
-#tr .zsel{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:14px 0 0;font-size:13px}
+#tr .tth{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:8px 16px;margin:30px 0 10px;border-bottom:1px solid #21262d;padding-bottom:8px}
+#tr .tth h2{margin:0;border:0;padding:0}
+#tr .zsel{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;font-size:13px}
+#tr .zsel .cat{display:flex;align-items:center;gap:6px;color:var(--mu);font-size:12.5px}
+#tr .zsel select{min-height:32px;padding:0 8px}
 #tr .zsel .seg{display:inline-flex;border:1px solid var(--ln);border-radius:6px;overflow:hidden}
 #tr .zsel button{background:transparent;border:0;color:#c9d1d9;font:inherit;font-size:12.5px;padding:0 14px;min-height:32px;cursor:pointer;display:inline-flex;align-items:center;gap:6px}
 @media (max-width:640px){ #tr .zsel .seg{display:grid;grid-template-columns:repeat(4,auto)} #tr .zsel .d{display:none}}
@@ -133,7 +137,7 @@ const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;'
 const r=v=>Math.round(v);
 const f2=v=>v.toFixed(2).replace('.',',');
 const kj=j=>(j/1000).toFixed(1).replace('.',',')+' kJ';
-let TR=null, trMod='Bike', limSel=null, zSel='';
+let TR=null, trMod='Bike', limSel=null, zSel='', catSel='';
 
 // ── Limitadores: fisiologia e estilo por classe (Peikon 2021, pasta Dropbox; utils/intervencoes.py) ──
 const PK_D='Peikon, Training The Delivery Limited Athlete', PK_U='Peikon, Training The Utilization Limited Athlete',
@@ -413,9 +417,7 @@ function trRender(){
  const atleta=LIM_REDE[String(d.rede_limitador||'').toLowerCase()]||null;
  if(!limSel) limSel=atleta||'entrega';
  const cpTxt=`<div class="cx"><div class="k">CP · W′</div><div class="v">${r(cp.cp_w)} W · ${cp.wp_j?kj(cp.wp_j):'—'}</div><div class="s">${cp.gravado?'gravado no CP Model':'calculado agora (menor SEE%), ainda não gravado no CP Model'}</div></div>`;
- const zn=run?{Z1:'< 85 % CP',Z2:'75–100 % CP',Z3:'> CP'}:{Z1:'< BP1 · LIT',Z2:'BP1–BP2 · MIT',Z3:'> BP2 · HIIT'};
- let h=`<div class="zsel"><span class="mut">Mostrar:</span><div class="seg" role="group" aria-label="Zona">`+
-  [['','Todas'],['Z1','Z1'],['Z2','Z2'],['Z3','Z3']].map(([k,t])=>`<button type="button" data-z="${k}" aria-pressed="${k===zSel}">${k?`<span class="zb" style="background:var(--${k.toLowerCase()});margin:0"></span>${t} <span class="fa d">${zn[k]}</span>`:t}</button>`).join('')+`</div></div>`;
+ let h='';
  h+='<div class="perfil">';
  if(!run){
   const coer=d.coerencia?esc(d.coerencia)+(d.coerencia_n_testes?' ('+d.coerencia_n_passou+' de '+d.coerencia_n_testes+')':''):'';
@@ -440,14 +442,22 @@ function trRender(){
  h+='<h2>Limitador × zona</h2><div class="wrap" style="max-height:none"><table class="mtz"><thead><tr><th style="width:130px;cursor:default">Zona</th>';
  Object.keys(LIM).forEach(k=>h+=`<th class="${k===limSel?'sel':''}" style="cursor:default">${LIM[k].nome}${k===atleta?' · o teu':''}</th>`);
  h+='</tr></thead><tbody>';
- ZONAS.filter(([z])=>!zSel||z===zSel).forEach(([z,dz])=>{h+=`<tr><td><span class="zb" style="background:var(--${z.toLowerCase()})"></span><b>${z}</b><div class="fa" style="font-size:12px">${dz}</div></td>`;
+ ZONAS.forEach(([z,dz])=>{h+=`<tr><td><span class="zb" style="background:var(--${z.toLowerCase()})"></span><b>${z}</b><div class="fa" style="font-size:12px">${dz}</div></td>`;
   Object.keys(LIM).forEach(k=>{const c=MATRIZ[k][z];h+=`<td class="${k===limSel?'sel':''}"><div>${c.o}</div><div class="mut" style="margin-top:4px"><b>Ajuste:</b> ${c.a}</div></td>`});h+='</tr>'});
  h+='</tbody></table></div>';
- h+='<h2>Tipos de treino por zona</h2>';
+ const lista=classes(d,run);
+ if(catSel&&!lista.some(x=>x[1]===catSel&&(!zSel||x[0]===zSel)))catSel='';
+ const zn=run?{Z1:'< 85 % CP',Z2:'75–100 % CP',Z3:'> CP'}:{Z1:'< BP1 · LIT',Z2:'BP1–BP2 · MIT',Z3:'> BP2 · HIIT'};
+ h+=`<div class="tth"><h2>Tipos de treino por zona</h2><div class="zsel"><div class="seg" role="group" aria-label="Zona">`+
+  [['','Todas'],['Z1','Z1'],['Z2','Z2'],['Z3','Z3']].map(([k,t])=>`<button type="button" data-z="${k}" aria-pressed="${k===zSel}">${k?`<span class="zb" style="background:var(--${k.toLowerCase()});margin:0"></span>${t} <span class="fa d">${zn[k]}</span>`:t}</button>`).join('')+
+  `</div><label class="cat">Categoria <select id="trCat"><option value="">Todas</option>`+
+  lista.filter(x=>!zSel||x[0]===zSel).map(x=>`<option value="${esc(x[1])}"${x[1]===catSel?' selected':''}>${esc(x[1])} · ${x[0]}</option>`).join('')+
+  `</select></label></div></div>`;
  const nomeZ=run?{Z1:'Z1 · abaixo de 85 % do CP',Z2:'Z2 · 75–100 % do CP',Z3:'Z3 · acima do CP'}:{Z1:'Z1 · abaixo do BP1 (LIT)',Z2:'Z2 · entre BP1 e BP2 (MIT)',Z3:'Z3 · acima do BP2 (HIIT)'};
  let zAnt='';
- for(const [z,cl,lo,hi,pct,estr,w] of classes(d,run)){
+ for(const [z,cl,lo,hi,pct,estr,w] of lista){
   if(zSel&&z!==zSel)continue;
+  if(catSel&&cl!==catSel)continue;
   if(z!==zAnt){if(zAnt)h+='</div>';zAnt=z;h+=`<div class="zh2"><span class="zb" style="background:var(--${z.toLowerCase()})"></span>${nomeZ[z]}</div><div class="cards">`;}
   const wr=(WR_LIM[limSel]||{})[cl]||WR[cl], es=L.c[cl]||{},
    fc=run?{v:'—',o:'padrão: sem FC de limiar'}:fcTxt(d,z,lo,hi,cl), a=run?{v:'—',o:'sem DFA na corrida'}:a1Txt(d,z,lo,hi),
@@ -469,6 +479,7 @@ function trRender(){
  el.innerHTML=h;
  el.querySelectorAll('.limsel button').forEach(b=>b.onclick=()=>{limSel=b.dataset.l;trRender();});
  el.querySelectorAll('.zsel button').forEach(b=>b.onclick=()=>{zSel=b.dataset.z;trRender();});
+ const sc=el.querySelector('#trCat');if(sc)sc.onchange=()=>{catSel=sc.value;trRender();};
 }
 
 function trTabs(){

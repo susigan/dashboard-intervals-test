@@ -53,6 +53,19 @@ class TestCpSeasons(unittest.TestCase):
         for x in self.p:
             x.stop()
 
+    def test_segunda_leitura_vem_da_cache_e_o_estado_nao(self):
+        self.c.get('/api/cp/seasons/Bike')
+        n = api_cp._registos.call_count
+        d = self.c.get('/api/cp/seasons/Bike').get_json()
+        self.assertEqual(api_cp._registos.call_count, n)   # sem recalcular
+        self.assertIn('_gravar', api_cp._CACHE_CP_DATA[('seasons', 'Bike')][0])
+        self.assertTrue(all('_gravar' not in l for l in d['seasons']))
+        # gravar muda o estado e limpa a cache
+        self.c.post('/api/cp/seasons/Bike/gravar', json={})
+        d = self.c.get('/api/cp/seasons/Bike').get_json()
+        self.assertGreater(api_cp._registos.call_count, n)
+        self.assertTrue(all(l['estado'] in ('gravado', 'sem_dados') for l in d['seasons']), d)
+
     def test_cada_season_so_com_os_seus_esforcos(self):
         d = self.c.get('/api/cp/seasons/Bike').get_json()
         self.assertEqual(d['status'], 'ok', d)

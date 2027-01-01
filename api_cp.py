@@ -674,6 +674,31 @@ def cp_das_seasons(modalidade):
         cn.close()
     except Exception:
         pass
+    linhas = []
+    for l in _seasons_calculadas(cpm, modalidade):
+        linha = dict(l)
+        if linha.get('estado') == 'sem_dados':
+            linhas.append(linha)
+            continue
+        sea, fim = linha['season'], linha['data_referencia']
+        m = {'cp': linha['cp_w'], 'wp': linha['wp_j']}
+        g = gravados.get((sea, fim))
+        linha['estado'] = ('novo' if not g else
+                           'gravado' if abs((g[0] or 0) - m['cp']) < 0.5
+                           and abs((g[1] or 0) - m['wp']) < 50 else 'diferente')
+        if g and linha['estado'] == 'diferente':
+            linha['gravado_cp_w'], linha['gravado_wp_j'] = g
+        linhas.append(linha)
+    return linhas
+
+
+def _seasons_calculadas(cpm, modalidade):
+    """O ajuste de cada season (a parte lenta, ~4 s). Fica em cache ate'
+    limpar_cache_cp_data(): curvas novas, teto, sessoes excluidas ou pontos
+    juntados. O estado face ao gravado calcula-se sempre de novo."""
+    chave = ('seasons', modalidade)
+    if chave in _CACHE_CP_DATA:
+        return _CACHE_CP_DATA[chave]
     lo, hi = cpm.WPRIME_PLAUSIVEL
     linhas = []
     for sea, ini, fim in _fins_de_season(modalidade):
@@ -693,13 +718,8 @@ def cp_das_seasons(modalidade):
                      see_pct=m.get('see_pct'), n_pts=m.get('n_pts'),
                      k_params=m.get('k_params'),
                      _gravar=(fim, modalidade, sea, m, res))
-        g = gravados.get((sea, fim))
-        linha['estado'] = ('novo' if not g else
-                           'gravado' if abs((g[0] or 0) - m['cp']) < 0.5
-                           and abs((g[1] or 0) - m['wp']) < 50 else 'diferente')
-        if g and linha['estado'] == 'diferente':
-            linha['gravado_cp_w'], linha['gravado_wp_j'] = g
         linhas.append(linha)
+    _CACHE_CP_DATA[chave] = linhas
     return linhas
 
 

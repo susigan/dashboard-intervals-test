@@ -44,7 +44,7 @@ BODY = """
       <select id="cpPeriodo" onchange="cpCarregar()"></select>
     </label>
     <button onclick="cpCarregar()">Recalcular</button>
-    <span id="cpEstado" style="color:#8b949e;font-size:12px;margin-left:8px;"></span>
+    <span id="cpEstado" role="status" style="color:#8b949e;font-size:12px;margin-left:8px;"></span>
   </div>
 
   <div class="controls" style="margin-bottom:4px;">
@@ -149,7 +149,7 @@ BODY = """
     <label class="sel">De <input type="date" id="cpHistDe" style="width:150px"></label>
     <label class="sel">Até <input type="date" id="cpHistAte" style="width:150px"></label>
     <button onclick="cpHistorico()">Ver</button>
-    <span id="cpHistEstado" style="color:#8b949e;font-size:12px;margin-left:8px;"></span>
+    <span id="cpHistEstado" role="status" style="color:#8b949e;font-size:12px;margin-left:8px;"></span>
   </div>
   <div class="chartbox"><canvas id="chHist" height="280"></canvas></div>
   <div id="cpHistTabela" style="overflow-x:auto;margin-top:8px;"></div>
@@ -255,6 +255,15 @@ function cpJson(r){
   return {status:'erro', ok:false, mensagem:'resposta inválida do servidor (HTTP '+r.status+'). Tenta outra vez daqui a pouco.'};
  });
 }
+// Mensagem junto do controlo (substitui os alert(): nao bloqueia a pagina
+// e fica visivel ao lado do botao que a causou).
+function cpMsg(el, txt, erro){
+ if(!el) return;
+ let s = el.id==='cpEstado'||el.id==='cpHistEstado' ? el : el.parentNode.querySelector('.cpMsg');
+ if(!s){ s=document.createElement('span'); s.className='cpMsg'; s.style.marginLeft='8px'; s.style.fontSize='12px'; el.parentNode.appendChild(s); }
+ s.setAttribute('role', erro ? 'alert' : 'status');
+ s.textContent = txt; s.style.color = erro ? '#FF7B72' : '#8b949e';
+}
 function cpRotular(id, txt){ const c=document.getElementById(id); if(c){ c.setAttribute('role','img'); c.setAttribute('aria-label', txt); } }
 
 function cpCarregar(){
@@ -300,7 +309,7 @@ function cpCarregar(){
   cpDursEdit(); cpSensib(); cpValidacao(); cpMMPEdit(); cpTabela(); cpDraw();
   cpResidMenu(); cpVeloDraw(); cpResidDraw(); cpAnalise(); cpGloss(); cpDetalhe();
   cpConcordancia(); cpTetoRender(); cpPontosAtvRender();
- }).catch(e=>{ est.textContent = 'erro: ' + e.message; });
+ }).catch(e=>{ est.textContent = 'Não carregou o modelo (' + e.message + '). Carrega em Recalcular para tentar outra vez.'; });
 }
 
 function cpPeriodos(){
@@ -385,7 +394,7 @@ function cpDursAplicar(){
  CP_DURS = Array.prototype.slice.call(document.querySelectorAll('.cpDur'))
    .filter(function(c){ return c.checked; })
    .map(function(c){ return parseInt(c.value); });
- if(CP_DURS.length < 2){ alert('Escolhe pelo menos duas durações.'); return; }
+ if(CP_DURS.length < 2){ cpMsg(document.querySelector('#cpDurs button'), 'Marca pelo menos duas durações para o ajuste.', true); return; }
  cpCarregar();
 }
 
@@ -905,8 +914,8 @@ function cpPontoAtv(el){
  el.disabled=true;
  fetch('/api/cp/pontos_atividade/'+mod,{method:'POST',headers:{'Content-Type':'application/json'},
   body:JSON.stringify({acao:acao, activity_id:el.dataset.aid, t:Number(el.dataset.t), uso:el.value})})
- .then(cpJson).then(function(d){ el.disabled=false; if(d.status!=='ok'){ alert('erro: '+(d.mensagem||'')); return; } cpCarregar(); })
- .catch(e=>{ el.disabled=false; alert('erro: '+e.message); });
+ .then(cpJson).then(function(d){ el.disabled=false; if(d.status!=='ok'){ cpMsg(el, 'Não gravou: '+(d.mensagem||'erro do servidor')+'.', true); return; } cpCarregar(); })
+ .catch(e=>{ el.disabled=false; cpMsg(el, 'Sem ligação ao servidor ('+e.message+'). Tenta outra vez.', true); });
 }
 
 // Sessoes acima do teto de 1 s: ficam fora da curva ate' o atleta decidir
@@ -941,9 +950,9 @@ function cpTetoDecidir(bt){
    body: JSON.stringify({acao:acao, activity_id:aid, w:w, data:data})})
  .then(cpJson).then(function(d){
   bt.disabled=false;
-  if(d.status!=='ok'){ alert('erro: '+(d.mensagem||'')); return; }
+  if(d.status!=='ok'){ cpMsg(bt, 'Não gravou: '+(d.mensagem||'erro do servidor')+'.', true); return; }
   cpCarregar();
- }).catch(e=>{ bt.disabled=false; alert('erro: '+e.message); });
+ }).catch(e=>{ bt.disabled=false; cpMsg(bt, 'Sem ligação ao servidor ('+e.message+'). Tenta outra vez.', true); });
 }
 
 function cpConcordancia(){
@@ -1151,16 +1160,16 @@ function cpGuardar(){
      guardar: quais})})
  .then(cpJson).then(function(d){
   fim();
-  if(d.status==='erro'){ est.textContent = 'erro: ' + d.mensagem; return; }
+  if(d.status==='erro'){ est.textContent = 'Não guardou: ' + (d.mensagem||'erro do servidor') + '.'; return; }
   const c = (d.escrito||{}).cp;
   est.textContent = 'guardado em ' + d.data_referencia
     + (c ? ' · ' + c.modelo + ' · CP ' + Math.round(c.cp_w) + ' W · W\u2032 ' + (c.wp_j/1000).toFixed(1) + ' kJ' : '')
     + (d.status==='gravado_sem_upload' ? ' (local; Drive falhou: '+d.drive+')' : '');
   cpHistorico();
- }).catch(e=>{ fim(); est.textContent = 'erro: ' + e.message; });
+ }).catch(e=>{ fim(); est.textContent = 'Sem ligação ao servidor (' + e.message + '). Nada foi guardado; tenta outra vez.'; });
 }
 
-function cpHistorico(){
+function cpHistorico(aviso){
  const mod = document.getElementById('cpModalidade').value;
  const de = document.getElementById('cpHistDe').value;
  const ate = document.getElementById('cpHistAte').value;
@@ -1173,10 +1182,10 @@ function cpHistorico(){
  .then(cpJson).then(function(d){
   HIST = d;
   if(d.status!=='ok'){ est.textContent = d.mensagem || 'sem dados'; histDraw(); return; }
-  est.textContent = d.n_instantaneos + ' instantâneos · '
+  est.textContent = (aviso ? aviso + ' ' : '') + d.n_instantaneos + ' instantâneos · '
     + (d.cp||[]).length + ' registos de CP';
   histDraw(); histTabela();
- }).catch(e=>{ est.textContent = 'erro: ' + e.message; });
+ }).catch(e=>{ est.textContent = 'Não carregou o histórico (' + e.message + '). Tenta outra vez.'; });
  cpFiabilidade();
 }
 
@@ -1353,11 +1362,13 @@ function cpApagar(data, season){
      modalidade: document.getElementById('cpModalidade').value,
      season: season, data_referencia: data})})
  .then(cpJson).then(function(d){
-   if(d.status==='erro') alert('Não apagou: ' + (d.mensagem||''));
-   else if(d.apagadas && !Object.values(d.apagadas).some(n=>n>0)) alert('Nada encontrado para apagar em ' + data + '.');
-   else if(d.apagadas && d.apagadas.sessoes_a_refazer) alert('Apagado. O W′ de ' + d.apagadas.sessoes_a_refazer + ' sessões desde ' + data + ' vai ser recalculado em segundo plano.');
-   cpHistorico(); cpCarregar();
- }).catch(e=>alert('Erro: ' + e.message));
+   const est = document.getElementById('cpHistEstado');
+   if(d.status==='erro'){ cpMsg(est, 'Não apagou ' + data + ': ' + (d.mensagem||'erro do servidor') + '.', true); return; }
+   let txt = 'Apagado o instantâneo de ' + data + '.';
+   if(d.apagadas && !Object.values(d.apagadas).some(n=>n>0)) txt = 'Nada encontrado para apagar em ' + data + '.';
+   else if(d.apagadas && d.apagadas.sessoes_a_refazer) txt += ' O W′ de ' + d.apagadas.sessoes_a_refazer + ' sessões desde ' + data + ' vai ser recalculado em segundo plano.';
+   cpHistorico(txt); cpCarregar();
+ }).catch(e=>cpMsg(document.getElementById('cpHistEstado'), 'Sem ligação ao servidor ('+e.message+'). Nada foi apagado.', true));
 }
 
 // ── CP de cada season ──

@@ -402,11 +402,11 @@ function cpMMPEdit(){
   const editado = ov[String(p.t)] != null;
   const dt = (CP.datas_dos_mmp||{})[String(p.t)] || '';
   const sea = (CP.seasons_dos_mmp||{})[String(p.t)] || '';
-  const cor = editado ? '#E3B341' : dentro ? '#8b949e' : '#484f58';
-  h += '<div style="margin-right:14px;margin-bottom:6px;opacity:'
-   + (dentro?1:0.55) + ';">'
+  const cor = editado ? '#E3B341' : '#8b949e';
+  h += '<div style="margin-right:14px;margin-bottom:6px;">'
    + '<div style="color:' + cor + ';font-size:10px;">'
-   + (editado ? 'editado' : (dt || '—')) + (sea ? ' · ' + sea : '') + '</div>'
+   + (editado ? 'editado' : (dt || '—')) + (sea ? ' · ' + sea : '')
+   + (dentro ? '' : ' · <span style="color:#F0883E;">fora do ajuste</span>') + '</div>'
    + '<input type="number" class="cpSec" value="' + p.t + '" style="width:64px" title="segundos" aria-label="Duração em segundos do ponto de ' + p.t + ' s">'
    + ' <input type="number" class="cpW" data-sec="' + p.t + '" value="'
    + Math.round(p.w) + '" style="width:70px" title="watts" aria-label="Potência em W do ponto de ' + p.t + ' s"> W'
@@ -442,7 +442,7 @@ function cpMMPEdit(){
     + sea + (usada?' ←':'') + '</td>'
     + durs.map(function(d){
        const v = c.valores[String(d)];
-       return '<td style="padding-right:14px;color:' + (v?'#c9d1d9':'#484f58') + ';">'
+       return '<td style="padding-right:14px;color:' + (v?'#c9d1d9':'#8b949e') + ';">'
          + (v ? Math.round(v)+'W' : '—') + '</td>'; }).join('')
     + '<td style="color:#8b949e;">' + c.n_duracoes + '/' + durs.length + '</td></tr>';
   });
@@ -509,10 +509,10 @@ function cpTabela(){
   const cor = m.see_pct<2 ? '#3FB950' : m.see_pct<5 ? '#F0883E' : '#F85149';
   h += '<tr style="border-bottom:1px solid #161b22;'
     + (i===0&&!inf?'background:rgba(88,166,255,0.06);':'')
-    + (inf?'opacity:0.62;':'') + '">'
+    + '">'
     + '<td style="padding:6px;color:' + (inf?'#8b949e':'#c9d1d9') + ';">' + n
     + (i===0&&!inf?' <span style="color:#58A6FF;font-size:10px;">escolhido</span>':'')
-    + (inf?' <span style="color:#6e7681;font-size:10px;">informativo</span>':'') + '</td>'
+    + (inf?' <span style="color:#8b949e;font-size:10px;">informativo</span>':'') + '</td>'
     + '<td><b>' + m.cp + ' W</b></td>'
     + (temPace ? '<td style="color:#79C0FF;">' + (m.pace||'—') + '</td>' : '')
     + '<td style="color:' + (wpOk?'#c9d1d9':'#F85149') + ';">'
@@ -605,7 +605,7 @@ function cpDraw(){
  // dominios: moderado abaixo do BP1 do Moxy, pesado ate' ao CP, severo acima
  const faixa = function(a,b,cor,rot){
   const ya=Y(Math.max(a,pmin)), yb=Y(Math.min(b,pmax)); if(ya<=yb) return;
-  g.fillStyle=cor; g.globalAlpha=0.07; g.fillRect(PL,yb,w,ya-yb); g.globalAlpha=0.75;
+  g.fillStyle=cor; g.globalAlpha=0.07; g.fillRect(PL,yb,w,ya-yb); g.globalAlpha=1;
   g.font='10px sans-serif'; g.textAlign='right'; g.fillText(rot, PL+w-4, yb+12); g.globalAlpha=1;
  };
  if(cp0){
@@ -617,7 +617,7 @@ function cpDraw(){
  const jn = CP.janela_cp || [120,1200];
  if(jn[0]>=tmin){
   g.fillStyle='#58A6FF'; g.globalAlpha=0.05; g.fillRect(X(jn[0]),PT,X(jn[1])-X(jn[0]),h);
-  g.globalAlpha=0.8; g.font='10px sans-serif'; g.textAlign='center';
+  g.globalAlpha=1; g.font='10px sans-serif'; g.textAlign='center';
   g.fillText('janela 2–20 min', (X(jn[0])+X(jn[1]))/2, PT+12); g.globalAlpha=1;
  }
  // curva completa da season
@@ -719,7 +719,7 @@ function cpLigarTip(){
   if(pa){
    const p=pa.p;
    let h='<b>◆ '+cpMmss(p.t)+' · '+Math.round(p.w)+' W</b><br><span style="color:#8b949e;">juntado da sessão de '+p.data+' · '+(p.season||'—')+'</span>'
-    +'<br><span style="color:'+(p.excluido?'#6e7681':p.no_ajuste?'#3FB950':'#E3B341')+';">'
+    +'<br><span style="color:'+(p.excluido?'#8b949e':p.no_ajuste?'#3FB950':'#E3B341')+';">'
     +(p.excluido?'sessão marcada «Não conta»':p.no_ajuste?'no ajuste':p.uso==='ajuste'?'no ajuste, mas de outra season':'só validação')+'</span>';
    tip.innerHTML=h; tip.style.display='block';
    tip.style.left=Math.min(ev.clientX-r.left+14, r.width-230)+'px';
@@ -873,10 +873,10 @@ function cpPontosAtvRender(){
   +'<table style="width:100%;border-collapse:collapse;font-size:12px;margin-top:4px;"><tr style="color:#8b949e;text-align:left;border-bottom:1px solid #21262d;">'
   +'<th style="padding:5px;">Sessão</th><th>Duração</th><th>Potência</th>'+nomes.map(n=>'<th>'+n+'</th>').join('')+'<th>Uso</th><th></th></tr>';
  ps.forEach(function(p){
-  const risc=p.excluido?'text-decoration:line-through;color:#6e7681;':'';
+  const risc=p.excluido?'text-decoration:line-through;color:#8b949e;':'';
   h+='<tr style="border-bottom:1px solid #161b22;'+risc+'"><td style="padding:5px;"><a href="/activity/'+p.activity_id+'" style="color:inherit;">'+p.data+'</a>'
    +' <span style="color:#8b949e;font-size:11px;">'+(p.season||'')+'</span></td><td>'+cpMmss(p.t)+'</td><td><b>'+Math.round(p.w)+' W</b></td>'
-   +nomes.map(function(n){const v=cpModeloEm(n,p.t); if(v==null) return '<td style="color:#6e7681;">—</td>';
+   +nomes.map(function(n){const v=cpModeloEm(n,p.t); if(v==null) return '<td style="color:#8b949e;">—</td>';
      const e=(p.w/v-1)*100; const c=Math.abs(e)<=2?'#3FB950':Math.abs(e)<=5?'#E3B341':'#F0883E';
      return '<td>'+Math.round(v)+' W · <span style="color:'+c+';">'+(e>0?'+':'')+nf(e.toFixed(1))+' %</span></td>';}).join('')
    +'<td>'+(p.excluido?'sessão «Não conta»':'<select data-aid="'+p.activity_id+'" data-t="'+p.t+'" data-acao="uso" onchange="cpPontoAtv(this)">'
@@ -968,15 +968,15 @@ function cpConcRender(){
  let h = '<table style="width:100%;border-collapse:collapse;font-size:12.5px;">'
   + '<tr style="color:#8b949e;text-align:left;border-bottom:1px solid #21262d;"><th style="padding:6px;">CP</th><th>MLSS ≈ CP − ' + d + ' W</th><th>BP2 Moxy</th><th>MLSS Mader</th><th>MMP 20 min</th><th>MMP 60 min</th></tr>'
   + '<tr><td style="padding:6px;"><b>' + f(cp) + ' W</b></td>'
-  + '<td>' + f(cp-d) + ' W <span style="color:#6e7681;">(' + f(cp-lc[1]) + '–' + f(cp-lc[0]) + ')</span></td>'
-  + '<td style="color:' + cor(mx.bp2_w ? Math.abs(mx.bp2_w-cp)<=20 : null) + ';">' + (mx.bp2_w ? f(mx.bp2_w) + ' W' : '—') + (mx.data ? ' <span style="color:#6e7681;">' + mx.data + '</span>' : '') + '</td>'
+  + '<td>' + f(cp-d) + ' W <span style="color:#8b949e;">(' + f(cp-lc[1]) + '–' + f(cp-lc[0]) + ')</span></td>'
+  + '<td style="color:' + cor(mx.bp2_w ? Math.abs(mx.bp2_w-cp)<=20 : null) + ';">' + (mx.bp2_w ? f(mx.bp2_w) + ' W' : '—') + (mx.data ? ' <span style="color:#8b949e;">' + mx.data + '</span>' : '') + '</td>'
   + '<td style="color:' + cor(md.mlss_w ? md.mlss_w<=cp : null) + ';">' + (md.mlss_w ? md.mlss_w + ' W' : '—') + '</td>'
   + '<td>' + (mmp20 ? mmp20 + ' W' : '—') + '</td><td>' + (mmp60 ? Math.round(mmp60) + ' W' : '—') + '</td></tr>'
   + '<tr style="color:#8b949e;text-align:left;border-bottom:1px solid #21262d;"><th style="padding:6px;">BP1 Moxy</th><th>LT1 Mader</th><th>FatMax Mader</th><th>VO\u2082max 5 min</th><th>W\u2032/kg</th><th>Pmax/CP · reserva anaeróbia</th></tr>'
   + '<tr><td style="padding:6px;">' + (mx.bp1_w ? f(mx.bp1_w) + ' W' : '—') + '</td>'
   + '<td style="color:' + cor(md.lt1_w ? md.lt1_w<cp : null) + ';">' + (md.lt1_w ? md.lt1_w + ' W' : '—') + '</td>'
   + '<td style="color:' + cor(md.fatmax_w ? md.fatmax_w<cp : null) + ';">' + (md.fatmax_w ? md.fatmax_w + ' W' : '—') + '</td>'
-  + '<td>' + f((CONC.vo2max||{}).hawley) + ' <span style="color:#6e7681;">Hawley</span> · ' + f((CONC.vo2max||{}).sitko) + ' <span style="color:#6e7681;">Sitko</span></td>'
+  + '<td>' + f((CONC.vo2max||{}).hawley) + ' <span style="color:#8b949e;">Hawley</span> · ' + f((CONC.vo2max||{}).sitko) + ' <span style="color:#8b949e;">Sitko</span></td>'
   + '<td>' + (mo.wp && peso ? Math.round(mo.wp/peso) + ' J/kg' : '—') + '</td>'
   + '<td>' + (pmax ? f(pmax/cp) + '× · ' + (mmp5 ? Math.round(pmax-mmp5) + ' W' : '—') : '—') + '</td></tr></table>';
  h += al.length
@@ -1179,7 +1179,7 @@ function cpFiabilidade(){
  fetch('/api/metabol/limiares_externos/'+mod+'?todas=1').then(cpJson).then(function(d){
   const f=d.fiabilidade||{};
   if(!f.ok){ box.innerHTML='<span style="color:#8b949e;font-size:12px;">fiabilidade indisponível'+(f.erro?': '+f.erro:'')+'</span>'; return; }
-  const COR={fidedigno:'#3FB950',possivel:'#E3B341',erro:'#F85149',configuracao:'#8b949e',sem_teste:'#8b949e',sem_referencia:'#6e7681'};
+  const COR={fidedigno:'#3FB950',possivel:'#E3B341',erro:'#F85149',configuracao:'#8b949e',sem_teste:'#8b949e',sem_referencia:'#8b949e'};
   const ORD={fidedigno:0,possivel:1,erro:2,sem_teste:3,configuracao:4,sem_referencia:5};
   const tag=c=>'<span style="font-size:11px;padding:1px 7px;border-radius:10px;border:1px solid '+COR[c.veredicto]+';color:'+COR[c.veredicto]+';">'+(c.rotulo_veredicto||c.veredicto)+'</span>';
   const vs=c=>c.vies==null?'—':(c.vies>0?'+':'')+String(c.vies).replace('.',',')+(c.unidade==='bpm'?' bpm':' %');
@@ -1215,7 +1215,7 @@ function cpFiabilidade(){
     const r=v=>v==null?'—':Math.round(v);
     h+='<tr style="border-bottom:1px solid #161b22;"><td style="padding:6px;">'+e.season+(e.teste?' <span style="color:#8b949e;font-size:11px;">(teste '+e.teste+')</span>':'')+'</td>'
      +'<td><b>'+r(e.cp_w)+'</b></td><td>'+r(e.bp1_w)+'</td><td>'+r(e.bp2_w)+'</td>'
-     +nomes.map(n=>{const x=e.campos[n]; return '<td style="color:'+(x?COR[vc[n]]:'#6e7681')+';">'+(x?Math.round(x.v)+(x.un==='bpm'?' bpm':''):'—')+'</td>';}).join('')+'</tr>';
+     +nomes.map(n=>{const x=e.campos[n]; return '<td style="color:'+(x?COR[vc[n]]:'#8b949e')+';">'+(x?Math.round(x.v)+(x.un==='bpm'?' bpm':''):'—')+'</td>';}).join('')+'</tr>';
    });
    h+='</table><div style="font-size:11px;color:#8b949e;margin-top:4px;">Watts, menos onde diz bpm. A cor de cada campo é o seu veredicto.</div>';
   }
@@ -1349,7 +1349,7 @@ function cpApagar(data, season){
 }
 
 // ── CP de cada season ──
-const SEAS_EST = {novo:['por gravar','#58A6FF'], diferente:['mudou','#F0883E'], gravado:['gravado','#3FB950'], sem_dados:['sem dados','#6e7681']};
+const SEAS_EST = {novo:['por gravar','#58A6FF'], diferente:['mudou','#F0883E'], gravado:['gravado','#3FB950'], sem_dados:['sem dados','#8b949e']};
 function cpSeasonsRender(d){
  const box = document.getElementById('cpSeasons'), btn = document.getElementById('cpSeasBtn');
  const mod = document.getElementById('cpModalidade').value;
@@ -1365,7 +1365,7 @@ function cpSeasonsRender(d){
      return '<tr style="border-bottom:1px solid #161b22;"><td style="padding:6px;">' + l.season + '</td>'
       + '<td style="color:#8b949e;">' + l.data_referencia + '</td>'
       + '<td><b>' + (l.cp_w!=null ? f(l.cp_w,1) + ' W' : '—') + '</b>'
-      + (l.gravado_cp_w!=null ? ' <span style="color:#6e7681;font-size:11px;">era ' + f(l.gravado_cp_w,1) + '</span>' : '') + '</td>'
+      + (l.gravado_cp_w!=null ? ' <span style="color:#8b949e;font-size:11px;">era ' + f(l.gravado_cp_w,1) + '</span>' : '') + '</td>'
       + '<td>' + (l.wp_j!=null ? f(l.wp_j/1000,1) + ' kJ' : '—') + '</td>'
       + '<td style="color:#8b949e;">' + (l.see_pct!=null ? f(l.see_pct,2) + '%' : '—') + '</td>'
       + '<td style="color:#8b949e;">' + (l.modelo||'') + '</td>'

@@ -224,12 +224,20 @@ def _totais(acts):
             continue
         seg = _seg(date.fromisoformat(r['date'][:10])).isoformat()
         t = out.setdefault(seg, {})
-        m = t.setdefault(r.get('type') or 'Other', {'n': 0, 'min': 0.0, 'km': 0.0, 'kj': 0.0})
+        m = t.setdefault(r.get('type') or 'Other', _mod_vazio())
         m['n'] += 1
         m['min'] += float(r.get('duration_min') or 0)
         m['km'] += float(r.get('distance_km') or 0)
         m['kj'] += float(r.get('kj') or 0)
+        z = _minutos(r)
+        if sum(z) > 0:
+            m['nz'] += 1
+            m['z'] = [m['z'][k] + z[k] for k in range(3)]
     return out
+
+
+def _mod_vazio():
+    return {'n': 0, 'nz': 0, 'min': 0.0, 'km': 0.0, 'kj': 0.0, 'z': [0.0, 0.0, 0.0]}
 
 
 def _contar(it):
@@ -243,9 +251,11 @@ def _resumo_mes(tots, semanas):
     mods = {}
     for t in tots:
         for k, v in (t or {}).items():
-            m = mods.setdefault(k, {'n': 0, 'min': 0.0, 'km': 0.0, 'kj': 0.0})
-            for c in m:
+            m = mods.setdefault(k, _mod_vazio())
+            for c in ('n', 'nz', 'min', 'km', 'kj'):
                 m[c] += v[c]
+            m['z'] = [m['z'][i] + v['z'][i] for i in range(3)]
     zonas = [sum(w['min'][k] for w in semanas) for k in range(3)]
-    return {'modalidades': {k: {c: round(v, 1) for c, v in m.items()} for k, m in mods.items()},
+    return {'modalidades': {k: {c: ([round(x, 1) for x in v] if c == 'z' else round(v, 1)) for c, v in m.items()}
+                            for k, m in mods.items()},
             'zonas_min': [round(z, 1) for z in zonas], 'carga': round(_carga(zonas))}

@@ -124,3 +124,15 @@ class Rota(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class ResumoPorModalidade(unittest.TestCase):
+    def test_zonas_por_modalidade(self):
+        acts = [atv('2026-03-03', 'Bike', (60, 20, 10)), atv('2026-03-04', 'Row', (30, 0, 5)),
+                atv('2026-03-05', 'Run', (0, 0, 0), dur=40)]
+        mes = [m for m in C.calcular(acts, hoje=date(2026, 6, 1))['meses'] if (m['ano'], m['mes']) == (2026, 3)][0]
+        mods = mes['resumo']['modalidades']
+        self.assertEqual(mods['Bike']['z'], [60.0, 20.0, 10.0])
+        self.assertEqual(mods['Row']['z'], [30.0, 0.0, 5.0])
+        self.assertEqual((mods['Bike']['nz'], mods['Run']['nz'], mods['Run']['n']), (1, 0, 1))
+        self.assertEqual(mods['Run']['z'], [0.0, 0.0, 0.0])

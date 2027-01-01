@@ -58,6 +58,7 @@ class TestVeredicto(unittest.TestCase):
         r = fc.avaliar_campo(c, TESTES, CP, _sd, 84.8)
         self.assertEqual((r['veredicto'], r['n'], r['unidade'], r['vies']),
                          ('possivel', 1, 'bpm', -6.0))
+        self.assertEqual((r['moxy'], r['observado']), (147.0, 141.0))
 
     def test_perto_em_dois_testes_e_fidedigno(self):
         c = _campo('X', 'limiar', 'bpm', {'S23': 160.0, 'S26': 161.0})

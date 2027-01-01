@@ -236,6 +236,53 @@ BODY = r"""
 .mc td.n,.mc th.n{text-align:right}
 .mc .cls{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:12px}
 .mc .cls span{padding:1px 8px;border-radius:10px;background:#0d1117;border:1px solid #30363d}
+.subv{margin:0 0 12px}
+.ctl{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;font-size:12.5px;color:#8b949e}
+.ctl label{display:flex;align-items:center;gap:6px}
+.ctl select{min-width:auto;min-height:36px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chips button{min-height:36px;padding:0 12px;border-radius:18px;border:1px dashed #30363d;background:transparent;color:#8b949e;font:inherit;font-size:12.5px;cursor:pointer}
+.chips button[aria-pressed=true]{background:#22304a;border:1px solid #58A6FF;color:#e6e6e6}
+:is(.chips button,.subv button,.det summary):focus-visible{outline:2px solid #58A6FF;outline-offset:2px}
+.nota{font-size:12.5px;color:#8b949e;margin:6px 0 10px;max-width:90ch}
+.h3{font-size:13px;font-weight:600;color:#e6e6e6;margin:18px 0 6px}
+.leg{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12.5px;color:#c9d1d9;margin:0 0 4px}
+.leg i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:-1px}
+.leg i.esb{background:#8b949e;opacity:.42}
+.leg .s{color:#8b949e}
+.colw{margin:0 0 6px}
+.colsvg{display:block;font-variant-numeric:tabular-nums}
+.colsvg .ax{font-size:12px;fill:#8b949e}
+.colsvg .xl{font-size:12.5px;fill:#c9d1d9}
+.colsvg .fl{font-size:12px;font-weight:600}
+.colsvg .hit{cursor:pointer}
+.colsvg .hit:hover{fill:rgba(88,166,255,.06)}
+.ctip{position:fixed;z-index:50;min-width:190px;max-width:280px;padding:8px 10px;background:#161b22;border:1px solid #30363d;border-radius:8px;box-shadow:0 6px 18px rgba(0,0,0,.45);font-size:12.5px;color:#c9d1d9;pointer-events:none;font-variant-numeric:tabular-nums}
+.ctip .th{font-weight:600;color:#e6e6e6;margin-bottom:4px}
+.ctip .tl{margin-top:6px}
+.ctip .tr{display:flex;align-items:center;gap:6px}
+.ctip .tr i{width:8px;height:8px;border-radius:2px;display:inline-block}
+.ctip .tr span{margin-left:auto}
+.ctip .s{color:#8b949e}
+.dl{font-size:12px;font-weight:500;color:#8b949e;white-space:nowrap}
+.ctab{font-size:12.5px;min-width:560px}
+.ctab.pf{min-width:640px}
+.ctab th{position:static;cursor:default}
+.ctab td{padding:7px 8px;border-bottom:1px solid #21262d;font-variant-numeric:tabular-nums;vertical-align:top}
+.ctab td.n,.ctab th.n{text-align:right}
+.ctab tr.tot td{font-weight:600;border-top:1px solid #30363d}
+.ctab tr.tot.b td{color:#8b949e;font-weight:500}
+.ctab .s{color:#8b949e;font-weight:400;font-size:12px}
+.ctab .baixo{color:#D29922}
+.zst{display:inline-flex;width:96px;height:10px;border-radius:5px;overflow:hidden;background:#21262d;vertical-align:middle;margin-right:8px}
+.zst i{display:block;height:100%}
+.zt{font-size:12px;color:#c9d1d9;white-space:nowrap}
+.fstrip{display:inline-flex;gap:2px}
+.fstrip i{width:10px;height:14px;border-radius:2px;display:block}
+.tw{overflow-x:auto}
+.det{margin:14px 0 0}
+.det summary{cursor:pointer;font-size:13px;color:#c9d1d9;padding:6px 0;min-height:32px}
+.controls[data-vista=mes] :is(#search,#typeFilter,#tagFilter,label.sel),.controls[data-vista=ano] :is(#search,#typeFilter,#tagFilter,label.sel){display:none}
 .vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 :is(.act,.vista button,.mais):focus-visible{outline:2px solid #58A6FF;outline-offset:2px}
 </style>
@@ -244,6 +291,7 @@ BODY = r"""
     <button type="button" id="vCal" aria-pressed="true">Calendário</button>
     <button type="button" id="vTab" aria-pressed="false">Tabela</button>
     <button type="button" id="vMes" aria-pressed="false">Meses</button>
+    <button type="button" id="vAno" aria-pressed="false">Anos</button>
   </div>
   <input id="search" placeholder="Procurar nome...">
   <select id="typeFilter"><option value="">Todos os tipos</option></select>
@@ -267,6 +315,7 @@ BODY = r"""
   <button type="button" class="mais" id="btnMais" hidden>Mostrar mais 8 semanas</button>
 </div>
 <div id="vistaMes" hidden></div>
+<div id="vistaAno" hidden></div>
 <div class="wrap" id="vistaTab" hidden><table>
   <thead><tr id="head"></tr></thead>
   <tbody id="body"><tr><td class="loading">A carregar...</td></tr></tbody>
@@ -299,6 +348,7 @@ function filtrados(){
 function render(){
  if(VISTA==='cal')return renderCal();
  if(VISTA==='mes')return renderMes();
+ if(VISTA==='ano')return renderAno();
  let rows=filtrados();
  rows.sort(function(a,b){var x=a[sortKey],y=b[sortKey];
   if(Array.isArray(x))x=x.join(',');
@@ -371,8 +421,8 @@ function abrirMes(k){
  return '<div class="mesbloco"><div class="mes-lado" style="--c:'+cor+'"><span>'+MESES_L[m-1]+' '+a+' · <b style="color:'+cor+'">'+(f||'sem fase')+'</b>'+(x&&x.estado==='provisória'?' (provisória)':'')+'</span></div><div class="mes-semanas">';
 }
 function dataCurta(s){const d=new Date(s+'T12:00:00Z');return d.getUTCDate()+' '+MES[d.getUTCMonth()];}
-function renderMes(){
- const el=document.getElementById('vistaMes');
+function renderMesCartoes(){
+ const el=document.getElementById('mesCorpo');
  const l=MESZ.filter(x=>x.resumo&&x.semanas_mes).slice(-13).reverse();
  el.innerHTML='<p class="sub" style="margin:0 0 12px">Cada semana (seg–dom) conta para o mês da sua quinta-feira. Os totais usam todas as atividades e não dependem dos filtros.</p><div class="meses">'+l.map(function(x){
   const r=x.resumo,mods=r.modalidades,ks=Object.keys(mods).sort((a,b)=>mods[b].min-mods[a].min);
@@ -404,6 +454,167 @@ function atualizarFase(){
 }
 let faseRaf=0;
 if(typeof window!=='undefined')window.addEventListener('scroll',function(){if(!faseRaf)faseRaf=requestAnimationFrame(function(){faseRaf=0;atualizarFase();});},{passive:true});
+let MSUB='cards',CMP={a:null,b:'',mod:'',col:'zmin'},ANO={mod:'',col:'zmin',esc:'tot',sel:null};
+try{const s=JSON.parse(localStorage.getItem('at_cmp')||'{}');if(s.MSUB)MSUB=s.MSUB;Object.assign(CMP,s.CMP||{});Object.assign(ANO,s.ANO||{});}catch(e){}
+function guardarCmp(){try{localStorage.setItem('at_cmp',JSON.stringify({MSUB:MSUB,CMP:CMP,ANO:ANO}));}catch(e){}}
+const COR_A='#58A6FF',FASES=['Base','Threshold','VO2','Recuperação'],FAB={Base:'B',Threshold:'T',VO2:'V','Recuperação':'R'};
+const nfx=v=>nf(v,v<20&&v%1?1:0);
+const COLZ={
+ zmin:{t:'Horas por zona',fmt:hm,div:60,seg:o=>[['Z1',o.z[0],ZCOR[0]],['Z2',o.z[1],ZCOR[1]],['Z3',o.z[2],ZCOR[2]],['sem zonas',Math.max(0,o.min-o.z[0]-o.z[1]-o.z[2]),'#484f58']]},
+ carga:{t:'Carga Z por zona (Z1×1, Z2×2, Z3×3)',fmt:v=>nf(v,0),div:1,seg:o=>[['Z1 ×1',o.z[0],ZCOR[0]],['Z2 ×2',2*o.z[1],ZCOR[1]],['Z3 ×3',3*o.z[2],ZCOR[2]]]},
+ mod:{t:'Horas por modalidade',fmt:hm,div:60,seg:o=>o.ks.map(k=>[NOMES[k]||k,o.pm[k]||0,CORES[k]||COR_A])},
+ km:{t:'km',fmt:v=>nf(v,0),div:1,seg:o=>[['km',o.km,COR_A]]},
+ kj:{t:'kJ',fmt:v=>nf(v,0),div:1,seg:o=>[['kJ',o.kj,COR_A]]},
+ n:{t:'Sessões',fmt:nfx,div:1,seg:o=>[['sessões',o.n,COR_A]]}
+};
+const MET=[['min','Horas',v=>hm(v)],['km','km',v=>nf(v,0)],['kj','kJ',v=>nf(v,0)],['n','Sessões',nfx],['carga','Carga Z',v=>nf(v,0)]];
+function agg(lista,mod){
+ const o={n:0,nz:0,min:0,km:0,kj:0,z:[0,0,0],pm:{},ks:mod?[mod]:CIC.slice(),sem:0};
+ lista.forEach(x=>{o.sem+=x.semanas_mes||0;const ms=(x.resumo||{}).modalidades||{};o.ks.forEach(k=>{const v=ms[k];if(!v)return;
+  o.n+=v.n;o.nz+=v.nz||0;o.min+=v.min;o.km+=v.km;o.kj+=v.kj;o.pm[k]=(o.pm[k]||0)+v.min;(v.z||[0,0,0]).forEach((z,i)=>{o.z[i]+=z;});});});
+ o.carga=o.z[0]+2*o.z[1]+3*o.z[2];o.cob=o.n?o.nz/o.n:1;return o;
+}
+function porSemana(o){const f=1/Math.max(1,o.sem),r=Object.assign({},o);['n','nz','min','km','kj','carga'].forEach(k=>{r[k]=o[k]*f;});
+ r.z=o.z.map(v=>v*f);r.pm={};Object.keys(o.pm).forEach(k=>{r.pm[k]=o.pm[k]*f;});return r;}
+const totCol=(col,o)=>o?COLZ[col].seg(o).reduce((s,x)=>s+x[1],0):0;
+function anosDisp(){return Array.from(new Set(MESZ.filter(x=>x.resumo).map(x=>x.ano))).sort((a,b)=>b-a);}
+function mesesDoAno(a){return MESZ.filter(x=>x.ano===a&&x.resumo);}
+function opt(v,t,s){return '<option value="'+v+'"'+(String(v)===String(s)?' selected':'')+'>'+t+'</option>';}
+function selMod(id,val){return '<label>Modalidade <select id="'+id+'">'+opt('','Cíclicos (todos)',val)+CIC.map(k=>opt(k,NOMES[k]||k,val)).join('')+'</select></label>';}
+function selCol(id,val){return '<label>Colunas <select id="'+id+'">'+Object.keys(COLZ).map(k=>opt(k,COLZ[k].t,val)).join('')+'</select></label>';}
+function difPct(a,b,suf){if(!b)return '';const d=100*(a/b-1);return '<span class="dl">'+(d>0?'+':d<0?'−':'±')+nf(Math.abs(d),0)+' %'+(suf||'')+'</span>';}
+function zpct(o){const t=o.z[0]+o.z[1]+o.z[2];return t?o.z.map(z=>100*z/t):null;}
+function zBarra(o){const p=zpct(o);if(!p)return '<span class="s">sem zonas</span>';
+ return '<span class="zst" role="img" aria-label="Z1 '+nf(p[0],0)+' %, Z2 '+nf(p[1],0)+' %, Z3 '+nf(p[2],0)+' %">'+p.map((v,k)=>'<i style="width:'+v.toFixed(1)+'%;background:'+ZCOR[k]+'"></i>').join('')+'</span><span class="zt">'+p.map(v=>nf(v,0)).join(' · ')+' %</span>';}
+function faseTxt(f){return f?'<b style="color:'+CLCOR[f]+'">'+f+'</b>':'<span class="s">–</span>';}
+function topo(v){const e=Math.pow(10,Math.floor(Math.log10(v))),m=v/e;return (m<=1?1:m<=2?2:m<=2.5?2.5:m<=5?5:10)*e;}
+// grupos: [{lb, sub, fases:[fA,fB], cols:[o|null,...], tip:html}]; series: rótulos das colunas
+function colunas(el,grupos,col,series,comFase){
+ const C=COLZ[col],cw0=(el&&el.clientWidth)||0,W=Math.max(340,cw0),H=comFase?300:260,PL=62,PR=6,PT=12;
+ const PB=(comFase?18+16*series.length:20)+(grupos.some(g=>g.sub)?16:0)+6;
+ const ph=H-PT-PB,vm=Math.max(1,...grupos.flatMap(g=>g.cols.map(o=>totCol(col,o)))),st=topo(vm/C.div/4)*C.div,nt=Math.max(1,Math.ceil(vm/st)),mx=st*nt;
+ const gw=(W-PL-PR)/grupos.length,nc=series.length,bw=Math.max(6,Math.min(34,(gw*0.78)/nc-2)),estreito=gw<40;
+ let s='<svg class="colsvg" width="'+W+'" height="'+H+'" role="img" aria-label="'+esc(C.t)+' por '+(comFase?'mês':'ano')+'">';
+ for(let i=0;i<=nt;i++){const v=st*i,y=PT+ph-ph*i/nt;s+='<line x1="'+PL+'" x2="'+(W-PR)+'" y1="'+y+'" y2="'+y+'" stroke="'+(i?'#21262d':'#30363d')+'"/><text x="'+(PL-8)+'" y="'+(y+4)+'" text-anchor="end" class="ax">'+(v?C.fmt(v):'0')+'</text>';}
+ grupos.forEach((g,gi)=>{const x0=PL+gi*gw+(gw-nc*(bw+2)+2)/2;
+  g.cols.forEach((o,ci)=>{if(!o)return;let y=PT+ph;const x=x0+ci*(bw+2);
+   C.seg(o).forEach(sg=>{const h=ph*sg[1]/mx;if(h<=0)return;const hh=Math.max(1,h-(h>4?2:0));y-=h;
+    s+='<rect x="'+x.toFixed(1)+'" y="'+(y+(h-hh)).toFixed(1)+'" width="'+bw.toFixed(1)+'" height="'+hh.toFixed(1)+'" rx="2" fill="'+sg[2]+'"'+(ci?' fill-opacity=".42"':'')+'/>';});
+});
+  const cx=PL+gi*gw+gw/2;let ly=PT+ph+16;
+  s+='<text x="'+cx+'" y="'+ly+'" text-anchor="middle" class="xl">'+g.lb+'</text>';
+  if(g.sub){ly+=15;s+='<text x="'+cx+'" y="'+ly+'" text-anchor="middle" class="ax">'+g.sub+'</text>';}
+  if(comFase)g.fases.forEach((f,k)=>{ly+=16;s+='<text x="'+cx+'" y="'+ly+'" text-anchor="middle" class="fl" fill="'+(f?CLCOR[f]:'#6e7681')+'"'+(k?' opacity=".8"':'')+'>'+(f?(estreito?FAB[f]:f==='Threshold'?'Thr':f==='Recuperação'?'Rec':f):'–')+'</text>';});
+  s+='<rect class="hit" data-g="'+gi+'" x="'+(PL+gi*gw)+'" y="'+PT+'" width="'+gw+'" height="'+(H-PT)+'" fill="transparent"/>';
+ });
+ if(comFase){let ly=PT+ph+16+(grupos.some(g=>g.sub)?15:0);series.forEach(sr=>{ly+=16;s+='<text x="'+(PL-8)+'" y="'+ly+'" text-anchor="end" class="ax">'+sr+'</text>';});}
+ s+='</svg>';
+ const lg=C.seg(grupos.find(g=>g.cols[0])?.cols[0]||agg([],''));
+ const leg='<div class="leg">'+(lg.length>1?lg.map(x=>'<span><i style="background:'+x[2]+'"></i>'+esc(x[0])+'</span>').join(''):'')+
+  (nc>1?'<span><i style="background:#8b949e"></i>'+series[0]+' sólido</span><span><i class="esb"></i>'+series[1]+' esbatido</span><span class="s">fase de cada ano por baixo do mês</span>':'')+
+  (comFase&&estreito?'<span class="s">B Base · T Threshold · V VO2 · R Recuperação</span>':'')+'</div>';
+ return leg+'<div class="tw colw">'+s+'</div>';
+}
+function ligarTip(el,grupos){
+ el.querySelectorAll('.hit').forEach(r=>{const mostra=ev=>{let t=document.getElementById('czTip');
+   if(!t){t=document.createElement('div');t.id='czTip';t.className='ctip';t.setAttribute('role','tooltip');document.body.appendChild(t);}
+   t.innerHTML=grupos[+r.dataset.g].tip;t.hidden=false;
+   const x=Math.min(ev.clientX+14,window.innerWidth-t.offsetWidth-8),y=Math.min(ev.clientY+14,window.innerHeight-t.offsetHeight-8);
+   t.style.left=Math.max(8,x)+'px';t.style.top=Math.max(8,y)+'px';};
+  r.addEventListener('mousemove',mostra);r.addEventListener('click',mostra);
+  r.addEventListener('mouseleave',()=>{const t=document.getElementById('czTip');if(t)t.hidden=true;});});
+}
+function tipSerie(rot,o,col,f,ref,suf){
+ if(!o)return '<div class="tl"><b>'+rot+'</b> <span class="s">sem treinos</span></div>';
+ const C=COLZ[col],t=totCol(col,o);
+ return '<div class="tl"><b>'+rot+'</b>'+(f?' · '+faseTxt(f):'')+' · <b>'+C.fmt(t)+'</b>'+(ref?' '+difPct(t,totCol(col,ref),suf):'')+'</div>'+
+  (C.seg(o).length>1?C.seg(o).map(x=>'<div class="tr"><i style="background:'+x[2]+'"></i>'+esc(x[0])+'<span>'+C.fmt(x[1])+'</span></div>').join(''):'')+
+  (o.cob<0.8?'<div class="s">zonas em '+nf(100*o.cob,0)+' % dos treinos</div>':'');
+}
+function renderMes(){
+ const el=document.getElementById('vistaMes');
+ el.innerHTML='<div class="subv vista" role="group" aria-label="Meses"><button type="button" data-s="cards" aria-pressed="'+(MSUB==='cards')+'">Cartões</button><button type="button" data-s="cmp" aria-pressed="'+(MSUB==='cmp')+'">Comparação</button></div><div id="mesCorpo"></div>';
+ el.querySelectorAll('.subv button').forEach(b=>b.onclick=()=>{MSUB=b.dataset.s;guardarCmp();renderMes();});
+ if(MSUB==='cmp')renderMesCmp();else renderMesCartoes();
+}
+function renderMesCmp(){
+ const el=document.getElementById('mesCorpo'),anos=anosDisp();
+ if(!anos.length){el.innerHTML='<p class="sub">Ainda não há meses com treinos cíclicos.</p>';return;}
+ if(CMP.a==null||anos.indexOf(+CMP.a)<0)CMP.a=anos[0];
+ if(CMP.b&&(anos.indexOf(+CMP.b)<0||+CMP.b===+CMP.a))CMP.b='';
+ if(!COLZ[CMP.col])CMP.col='zmin';
+ const A=+CMP.a,B=CMP.b?+CMP.b:null,col=CMP.col,series=B?[String(A),String(B)]:[String(A)];
+ const porMes=a=>{const o={};mesesDoAno(a).forEach(x=>{o[x.mes]=x;});return o;};
+ const ma=porMes(A),mb=B?porMes(B):{},grupos=[],linhas=[];
+ for(let m=1;m<=12;m++){
+  const xa=ma[m],xb=mb[m],oa=xa?agg([xa],CMP.mod):null,ob=xb?agg([xb],CMP.mod):null;
+  if(!xa&&!xb)continue;
+  grupos.push({lb:MES[m-1],fases:B?[xa&&xa.fase,xb&&xb.fase]:[xa&&xa.fase],cols:B?[oa,ob]:[oa],
+   tip:'<div class="th">'+MESES_L[m-1]+'</div>'+tipSerie(A,oa,col,xa&&xa.fase,ob)+(B?tipSerie(B,ob,col,xb&&xb.fase):'')});
+  linhas.push([m,xa,oa,ob]);
+ }
+ const ta=agg(Object.values(ma),CMP.mod),tb=B?agg(Object.values(mb),CMP.mod):null;
+ // por fase: média por mês da métrica das colunas
+ const fase=(mm,f)=>{const l=Object.values(mm).filter(x=>x.fase===f);return {k:l.length,o:agg(l,CMP.mod)};};
+ const pf=FASES.map(f=>[f,fase(ma,f),B?fase(mb,f):null]).filter(r=>r[1].k||(r[2]&&r[2].k));
+ const med=r=>r&&r.k?totCol(col,r.o)/r.k:null,C=COLZ[col];
+ el.innerHTML='<div class="ctl">'+
+  '<label>Ano <select id="cmpA">'+anos.map(a=>opt(a,a,A)).join('')+'</select></label>'+
+  '<label>Comparar com <select id="cmpB">'+opt('','nenhum',CMP.b)+anos.filter(a=>a!==A).map(a=>opt(a,a,CMP.b)).join('')+'</select></label>'+
+  selMod('cmpMod',CMP.mod)+selCol('cmpCol',col)+'</div>'+
+  '<p class="nota">Só treinos cíclicos'+(CMP.mod?' de '+esc(NOMES[CMP.mod]||CMP.mod):'')+'. Cada semana conta para o mês da sua quinta-feira. Os filtros do topo não se aplicam aqui. Passa o rato (ou toca) num mês para ver os valores.</p>'+
+  '<div id="cmpGraf"></div>'+
+  '<h3 class="h3">Por fase · média por mês de '+esc(C.t.toLowerCase())+'</h3>'+
+  '<div class="tw"><table class="ctab pf"><thead><tr><th>Fase</th><th class="n">'+A+'</th>'+(B?'<th class="n">'+B+'</th><th class="n">Diferença</th>':'')+'<th>Zonas '+A+' (Z1 · Z2 · Z3)</th>'+(B?'<th>Zonas '+B+'</th>':'')+'</tr></thead><tbody>'+
+  pf.map(r=>'<tr><td>'+faseTxt(r[0])+'</td><td class="n">'+(r[1].k?C.fmt(med(r[1]))+' <span class="s">'+r[1].k+(r[1].k>1?' meses':' mês')+'</span>':'–')+'</td>'+
+   (B?'<td class="n">'+(r[2].k?C.fmt(med(r[2]))+' <span class="s">'+r[2].k+(r[2].k>1?' meses':' mês')+'</span>':'–')+'</td><td class="n">'+(r[1].k&&r[2].k?difPct(med(r[1]),med(r[2])):'–')+'</td>':'')+
+   '<td>'+(r[1].k?zBarra(r[1].o):'–')+'</td>'+(B?'<td>'+(r[2].k?zBarra(r[2].o):'–')+'</td>':'')+'</tr>').join('')+'</tbody></table></div>'+
+  '<details class="det"><summary>Tabela completa por mês</summary><div class="tw"><table class="ctab"><thead><tr><th>Mês</th><th>Fase</th>'+MET.map(m=>'<th class="n">'+m[1]+'</th>').join('')+'<th>Zonas (Z1 · Z2 · Z3)</th></tr></thead><tbody>'+
+  linhas.map(([m,xa,oa,ob])=>'<tr><td>'+MESES_L[m-1]+'</td><td>'+faseTxt(xa&&xa.fase)+'</td>'+
+   MET.map(mt=>'<td class="n">'+(oa?mt[2](oa[mt[0]]):'–')+(B&&oa&&ob?'<br>'+(mt[0]==='carga'&&(oa.cob<0.8||ob.cob<0.8)?'<span class="dl">n/c</span>':difPct(oa[mt[0]],ob[mt[0]])):'')+'</td>').join('')+
+   '<td>'+(oa?zBarra(oa):'–')+'</td></tr>').join('')+
+  '<tr class="tot"><td>Total '+A+'</td><td></td>'+MET.map(mt=>'<td class="n">'+mt[2](ta[mt[0]])+(tb?'<br>'+difPct(ta[mt[0]],tb[mt[0]]):'')+'</td>').join('')+'<td>'+zBarra(ta)+'</td></tr>'+
+  (tb?'<tr class="tot b"><td>Total '+B+'</td><td></td>'+MET.map(mt=>'<td class="n">'+mt[2](tb[mt[0]])+'</td>').join('')+'<td>'+zBarra(tb)+'</td></tr>':'')+
+  '</tbody></table></div>'+(B?'<p class="nota">As percentagens comparam com o mesmo mês de '+B+'. «n/c»: um dos meses tem zonas em menos de 80 % dos treinos.</p>':'')+'</details>';
+ const g=document.getElementById('cmpGraf');g.innerHTML=colunas(g,grupos,col,series,true);ligarTip(g,grupos);
+ const on=(id,k)=>{document.getElementById(id).onchange=e=>{CMP[k]=e.target.value;guardarCmp();renderMesCmp();};};
+ on('cmpA','a');on('cmpB','b');on('cmpMod','mod');on('cmpCol','col');
+}
+function renderAno(){
+ const el=document.getElementById('vistaAno'),anos=anosDisp();
+ if(!anos.length){el.innerHTML='<p class="sub">Ainda não há meses com treinos cíclicos.</p>';return;}
+ if(!ANO.sel)ANO.sel=anos.slice();
+ if(!COLZ[ANO.col])ANO.col='zmin';
+ const col=ANO.col,sem=ANO.esc==='sem',C=COLZ[col];
+ const dados=anos.filter(a=>ANO.sel.indexOf(a)>=0).sort((a,b)=>a-b).map(a=>{const ms=mesesDoAno(a),o=agg(ms,ANO.mod);o.ano=a;o.meses=ms.length;
+  o.fm={};ms.forEach(x=>{o.fm[x.mes]=x.fase;});o.de=ms.length?ms[0].mes:0;o.ate=ms.length?ms[ms.length-1].mes:0;o.parcial=o.meses<12;return o;});
+ const parc=o=>o.parcial?MES[o.de-1]+'–'+MES[o.ate-1]:'';
+ const ant=o=>dados.find(x=>x.ano===o.ano-1);
+ const v=o=>sem?porSemana(o):o;
+ const dlt=(o,k)=>{const p=ant(o);if(!p)return '';if(k==='carga'&&(o.cob<0.8||p.cob<0.8))return '<br><span class="dl">n/c</span>';
+  const ps=sem||o.parcial||p.parcial,a=ps?porSemana(o):o,b=ps?porSemana(p):p;return '<br>'+difPct(a[k],b[k],ps&&!sem?' /sem':'');};
+ const grupos=dados.map(o=>{const p=ant(o),ps=sem||o.parcial||(p&&p.parcial);
+  const cur=(document.getElementById('vistaAno').clientWidth||900)/Math.max(1,dados.length)<90;
+  return {lb:String(o.ano),sub:o.parcial?(cur?'parcial':parc(o)):(o.cob<0.8&&(col==='zmin'||col==='carga')?(cur?'z ':'zonas ')+nf(100*o.cob,0)+' %':''),cols:[v(o)],
+   tip:'<div class="th">'+o.ano+(o.parcial?' <span class="s">(parcial: '+parc(o)+')</span>':'')+'</div>'+tipSerie(sem?'por semana':'total',v(o),col,null,p?(ps?porSemana(p):p):null,p?(ps&&!sem?' /sem vs '+p.ano:' vs '+p.ano):'')};});
+ const LIN=[['Horas',o=>hm(o.min),'min'],['km',o=>nf(o.km,0),'km'],['kJ',o=>nf(o.kj,0),'kj'],['Sessões',o=>nf(o.n,0),'n'],['Carga Z',o=>nf(o.carga,0),'carga'],
+  ['Intensidade média (Carga Z ÷ min com zonas)',o=>{const t=o.z[0]+o.z[1]+o.z[2];return t?nf(o.carga/t,2):'–';},null],
+  ['Horas por semana',o=>hm(o.min/Math.max(1,o.sem)),null],
+  ['Zonas (Z1 · Z2 · Z3)',o=>zBarra(o),null],
+  ['Treinos com zonas',o=>o.n?'<span'+(o.cob<0.8?' class="baixo"':'')+'>'+nf(100*o.cob,0)+' %</span>':'–',null],
+  ['Fase de cada mês',o=>'<span class="fstrip" role="img" aria-label="'+[...Array(12)].map((_,i)=>MES[i]+' '+(o.fm[i+1]||'sem dados')).join(', ')+'">'+[...Array(12)].map((_,i)=>{const f=o.fm[i+1];return '<i title="'+MES[i]+': '+(f||'sem dados')+'" style="background:'+(f?CLCOR[f]:'#21262d')+'"></i>';}).join('')+'</span>',null]];
+ el.innerHTML='<div class="ctl">'+selMod('anoMod',ANO.mod)+selCol('anoCol',col)+
+  '<label>Escala <select id="anoEsc">'+opt('tot','Total do ano',ANO.esc)+opt('sem','Média por semana',ANO.esc)+'</select></label>'+
+  '<div class="chips" role="group" aria-label="Anos a mostrar">'+anos.slice().sort((a,b)=>a-b).map(a=>'<button type="button" data-a="'+a+'" aria-pressed="'+(ANO.sel.indexOf(a)>=0)+'">'+a+'</button>').join('')+'</div></div>'+
+  '<p class="nota">Só treinos cíclicos'+(ANO.mod?' de '+esc(NOMES[ANO.mod]||ANO.mod):'')+'. Cada semana conta para o ano da sua quinta-feira. Um ano parcial compara-se com o anterior pela média por semana («/sem»). Os filtros do topo não se aplicam aqui.</p>'+
+  (dados.length?'<div id="anoGraf"></div><div class="tw"><table class="ctab"><thead><tr><th></th>'+dados.map(o=>'<th class="n">'+o.ano+(o.parcial?'<br><span class="s">parcial: '+parc(o)+'</span>':'')+'</th>').join('')+'</tr></thead><tbody>'+
+  LIN.map(l=>'<tr><td>'+l[0]+'</td>'+dados.map(o=>'<td class="n">'+l[1](o)+(l[2]?dlt(o,l[2]):'')+'</td>').join('')+'</tr>').join('')+
+  '</tbody></table></div><p class="nota">A percentagem compara com o ano anterior. «n/c»: um dos anos tem zonas em menos de 80 % dos treinos, por isso a Carga Z não é comparável.</p>':'<p class="sub">Escolhe pelo menos um ano nos botões acima.</p>');
+ if(dados.length){const g=document.getElementById('anoGraf');g.innerHTML=colunas(g,grupos,col,['ano'],false);ligarTip(g,grupos);}
+ const on=(id,k)=>{document.getElementById(id).onchange=e=>{ANO[k]=e.target.value;guardarCmp();renderAno();};};
+ on('anoMod','mod');on('anoCol','col');on('anoEsc','esc');
+ el.querySelectorAll('.chips button').forEach(b=>b.onclick=()=>{const a=+b.dataset.a,i=ANO.sel.indexOf(a);if(i>=0)ANO.sel.splice(i,1);else ANO.sel.push(a);guardarCmp();renderAno();});
+}
 function segundaDe(s){const d=new Date(s+'T12:00:00Z');d.setUTCDate(d.getUTCDate()-(d.getUTCDay()+6)%7);return d;}
 function semanaISO(d){const t=new Date(d);t.setUTCDate(t.getUTCDate()+3);const a=new Date(Date.UTC(t.getUTCFullYear(),0,4));
  return 1+Math.round(((t-a)/864e5-3+((a.getUTCDay()+6)%7))/7);}
@@ -481,6 +692,10 @@ function mudarVista(v){
  document.getElementById('vistaTab').hidden=v!=='tab';
  document.getElementById('vMes').setAttribute('aria-pressed',v==='mes');
  document.getElementById('vistaMes').hidden=v!=='mes';
+ document.getElementById('vAno').setAttribute('aria-pressed',v==='ano');
+ document.getElementById('vistaAno').hidden=v!=='ano';
+ document.querySelector('.controls').dataset.vista=v;
+ document.getElementById('count').hidden=v==='mes'||v==='ano';
  render();FASE_MES='';atualizarFase();
 }
 
@@ -569,6 +784,7 @@ document.getElementById('btnPacote').onclick=exportarPacote;
 document.getElementById('vCal').onclick=function(){mudarVista('cal');};
 document.getElementById('vTab').onclick=function(){mudarVista('tab');};
 document.getElementById('vMes').onclick=function(){mudarVista('mes');};
+document.getElementById('vAno').onclick=function(){mudarVista('ano');};
 document.getElementById('btnMais').onclick=function(){N_SEM+=8;renderCal();};
 document.getElementById('escala').innerHTML='RPE'+[1,2,3,4,5,6,7,8,9,10].map(function(k){
  return '<span class="sw" style="background:'+RPE_BG[k]+'">'+k+'</span>'+(RPE_TXT[k]?'<span>'+RPE_TXT[k]+'</span>':'');}).join('')+

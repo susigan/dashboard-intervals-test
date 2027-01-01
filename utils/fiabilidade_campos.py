@@ -77,6 +77,7 @@ def avaliar_campo(c, testes, cp_por_season, season_de, peso):
                 'motivo': 'não há um BP do Moxy que meça o mesmo'}
     ref_w, ref_bpm = REF_DO_GRUPO[grupo]
     difs, difs_cp, unidade = [], [], None
+    refs, vals = [], []                  # o que o Moxy achou e o que o campo diz
     for t in testes:
         sea = season_de(t.get('data'))
         v, un = _valor_na_season(c, sea, peso)
@@ -86,6 +87,8 @@ def avaliar_campo(c, testes, cp_por_season, season_de, peso):
         if not ref:
             continue
         unidade = un
+        refs.append(float(ref))
+        vals.append(v)
         difs.append(v - ref if un == 'bpm' else (v / ref - 1) * 100)
         cp = cp_por_season.get(sea)
         if un == 'W' and grupo == 'limiar' and cp:
@@ -100,6 +103,8 @@ def avaliar_campo(c, testes, cp_por_season, season_de, peso):
 
     out = {'n': len(difs), 'unidade': unidade, 'r_cp': r_cp,
            'vies': round(_st.mean(difs), 1) if difs else None,
+           'moxy': round(_st.mean(refs), 1) if refs else None,
+           'observado': round(_st.mean(vals), 1) if vals else None,
            'dp': round(_st.pstdev(difs), 1) if len(difs) > 1 else None,
            'vies_cp_pct': round(_st.mean(difs_cp), 1) if difs_cp else None}
     if not difs:

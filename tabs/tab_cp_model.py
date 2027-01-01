@@ -1087,15 +1087,17 @@ function cpFiabilidade(){
   const ORD={fidedigno:0,possivel:1,erro:2,sem_teste:3,configuracao:4,sem_referencia:5};
   const tag=c=>'<span style="font-size:11px;padding:1px 7px;border-radius:10px;border:1px solid '+COR[c.veredicto]+';color:'+COR[c.veredicto]+';">'+(c.rotulo_veredicto||c.veredicto)+'</span>';
   const vs=c=>c.vies==null?'—':(c.vies>0?'+':'')+String(c.vies).replace('.',',')+(c.unidade==='bpm'?' bpm':' %');
+  const uv=(v,c)=>v==null?'—':Math.round(v)+(c.unidade==='bpm'?' bpm':' W');
   const cs=(f.campos||[]).slice().sort((a,b)=>(ORD[a.veredicto]-ORD[b.veredicto])||(a.rotulo<b.rotulo?-1:1));
   const th='style="padding:6px;"';
   let h='<h3 style="font-size:13px;color:#8b949e;margin-top:16px;">Fiabilidade dos campos da Intervals.icu</h3>'
-   +'<div style="font-size:11px;color:#8b949e;">Mediana de cada campo na season de cada teste Moxy, contra o BP1 (limiar aeróbio) ou o BP2 (limiar) desse teste; os campos em FC comparam-se em bpm. '
+   +'<div style="font-size:11px;color:#8b949e;">Moxy/VST: média do BP1 ou do BP2 dos testes. Observado: média, nessas mesmas seasons, da mediana do campo nas sessões. Mediana de cada campo na season de cada teste Moxy, contra o BP1 (limiar aeróbio) ou o BP2 (limiar) desse teste; os campos em FC comparam-se em bpm. '
    +f.n_testes_moxy+' teste'+(f.n_testes_moxy===1?'':'s')+' Moxy nesta modalidade. Recalculado a cada visita: um campo com erro continua a ser lido e volta a contar quando passar a regra.</div>'
    +'<table style="width:100%;border-collapse:collapse;font-size:12px;margin-top:6px;">'
-   +'<tr style="color:#8b949e;text-align:left;border-bottom:1px solid #21262d;"><th '+th+'>Campo</th><th>Contra o Moxy</th><th>DP</th><th>Contra o CP</th><th>Testes</th><th>Acompanha o CP</th><th>Veredicto</th><th>Porquê</th></tr>';
+   +'<tr style="color:#8b949e;text-align:left;border-bottom:1px solid #21262d;"><th '+th+'>Campo</th><th>Moxy/VST</th><th>Observado</th><th>Contra o Moxy</th><th>DP</th><th>Contra o CP</th><th>Testes</th><th>Acompanha o CP</th><th>Veredicto</th><th>Porquê</th></tr>';
   cs.forEach(function(c){
    h+='<tr style="border-bottom:1px solid #161b22;"><td style="padding:6px;"><b>'+c.rotulo+'</b></td>'
+    +'<td>'+uv(c.moxy,c)+'</td><td>'+uv(c.observado,c)+'</td>'
     +'<td>'+vs(c)+'</td><td style="color:#8b949e;">'+(c.dp==null?'—':String(c.dp).replace('.',','))+'</td>'
     +'<td>'+(c.vies_cp_pct==null?'—':(c.vies_cp_pct>0?'+':'')+String(c.vies_cp_pct).replace('.',',')+' %')+'</td>'
     +'<td>'+(c.n||0)+'</td><td style="color:#8b949e;">'+(c.r_cp==null?'—':'r = '+String(c.r_cp).replace('.',','))+'</td>'

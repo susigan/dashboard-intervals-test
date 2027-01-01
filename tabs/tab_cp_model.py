@@ -40,6 +40,14 @@ BODY = """
  #cpw .kpis div{padding:8px 0}
  #cpw .kpis span{display:block;font-size:11.5px;color:#8b949e}
  #cpw .kpis b{font-size:12.5px;color:#c9d1d9}
+ #cpw .alvos{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px}
+ #cpw .alvo{background:#161b22;border:1px solid #30363d;border-radius:8px;padding:10px 12px}
+ #cpw .alvo .d{font-size:12px;color:#8b949e}
+ #cpw .alvo .w{font-size:22px;font-weight:600;font-variant-numeric:tabular-nums;color:#e6e6e6;margin:2px 0}
+ #cpw .alvo .w small{font-size:12px;color:#8b949e;font-weight:400}
+ #cpw .alvo p{font-size:12px;color:#c9d1d9;margin:0}
+ #cpw .proxtab td, #cpw .proxtab th{white-space:nowrap}
+ #cpw .ord{display:inline-block;font-size:11px;padding:0 6px;border-radius:10px;border:1px solid #30363d;margin-right:4px}
  #cpw .reserva{padding:10px 12px;background:#2d2107;border:1px solid #9e6a03;border-radius:6px;font-size:12.5px;color:#c9d1d9}
  #cpw .two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px}
  #cpw .two.seas{grid-template-columns:minmax(0,5fr) minmax(0,7fr)}
@@ -79,6 +87,7 @@ BODY = """
           <div class="big" id="cpHeroWp">—</div>
           <div id="cpHeroWpD" style="font-size:12.5px;margin-top:6px;color:#8b949e;"></div></div>
       </div>
+      <div id="cpProxTeste"></div>
       <div class="kpis" id="cpHeroKpis"></div>
       <div id="cpHeroAviso"></div>
     </div>
@@ -114,6 +123,10 @@ BODY = """
   </div>
 
   <h2>Curva de potência</h2>
+  <div class="controls" style="margin:0 0 6px;">
+    <button id="cpZoomBt" onclick="cpZoom()" aria-pressed="false">Ver de 1 s a 60 min</button>
+    <span style="color:#8b949e;font-size:12px;">A vista de 1–20 min é a do ajuste e dos testes sugeridos.</span>
+  </div>
   <figure style="margin:0;">
   <div class="chartbox" style="position:relative;">
     <canvas id="chCP" height="320"></canvas>
@@ -121,7 +134,7 @@ BODY = """
       background:#161b22;border:1px solid #30363d;border-radius:6px;
       padding:6px 9px;font-size:12px;color:#c9d1d9;z-index:5;max-width:230px;"></div>
   </div>
-  <figcaption class="cap"><b>Fig. 2</b> Curva de potência com os domínios moderado, pesado e severo, a janela de 2–20 min do modelo e as curvas dos modelos. Cheios: pontos no ajuste; ◆ pontos juntados das atividades. Toca ou passa o rato num ponto para ver a data e o erro.</figcaption>
+  <figcaption class="cap" id="cpFig2Cap" style="max-width:110ch;"><b>Fig. 2</b> Curva de potência de 1 a 20 min. Linha azul: o modelo escolhido; faixa: entre os modelos M1, M2 e M3. Pontos: os melhores actuais, com a idade em dias; ◆ juntados das atividades. Traços laranja e amarelo: os testes sugeridos e a potência-alvo. Abaixo de 2 min o modelo não dá alvo. Toca ou passa o rato num ponto para ver a data e o erro.</figcaption>
   </figure>
   <div id="cpLegenda" style="margin-top:6px;"></div>
   <div id="cpTeto" style="margin-top:8px;"></div>
@@ -370,7 +383,46 @@ function cpHeroRender(){
   ? '<div class="reserva"><p style="margin:0 0 4px;font-weight:600;color:#E3B341;">Usa com reserva</p><p style="margin:0;">'+av+'</p></div>'
   : '<div class="reserva" style="background:#0f2a17;border-color:#238636;"><p style="margin:0;font-weight:700;color:#3FB950;">Ajuste estável: as durações concordam entre si.</p></div>';
  cpFig1(m, pts);
+ cpProxRender();
 }
+// ── Proximo teste para validar a curva (1 a 20 min), calculado no servidor ──
+const CP_ORD_COR = ['#F0883E','#E3B341','#8b949e'];
+function cpDurTxt(t){ return t<60 ? Math.round(t)+' s' : Math.round(t/60)+' min'; }
+function cpProxRender(){
+ const box = document.getElementById('cpProxTeste'); if(!box) return;
+ const pt = CP && CP.proximo_teste;
+ if(!pt || !pt.suficiente){ box.innerHTML = pt && pt.erro ? '<p style="color:#F0883E;font-size:12px;">Próximo teste: '+cpEsc(pt.erro)+'</p>' : ''; return; }
+ const sg = pt.sugestoes || [];
+ let h = '<p style="margin:0 0 8px;font-size:13px;font-weight:600;color:#c9d1d9;">Próximo teste para validar a curva <span style="color:#8b949e;font-weight:400;">· 1 a 20 min · recalculado a cada ajuste</span></p>';
+ if(!sg.length) h += '<p style="font-size:12px;color:#3FB950;margin:0;">Os pontos do ajuste são recentes e batem com a curva: nenhum teste em falta.</p>';
+ else h += '<div class="alvos">' + sg.map(function(s,i){
+   const alvo = s.alvo_w ? s.alvo_w[0]+'–'+s.alvo_w[1] : (s.alvo_acima_de ? '> '+Math.round(s.alvo_acima_de) : '—');
+   return '<div class="alvo"><div class="d"><span class="ord" style="color:'+CP_ORD_COR[Math.min(i,2)]+';border-color:'+CP_ORD_COR[Math.min(i,2)]+';">'+(i+1)+'.º</span>'
+    + cpDurTxt(s.t)+' máximo</div><div class="w">'+alvo+' <small>W</small></div><p>'+cpEsc(s.motivo||'')+'</p></div>';
+  }).join('') + '</div>';
+ const ls = pt.linhas || [];
+ if(ls.length){
+  const f = (v,d)=>v==null?'—':CP_F(v,d);
+  h += '<details style="margin-top:8px;"><summary>Porque estas durações</summary><div style="overflow-x:auto;margin-top:6px;"><table class="proxtab" style="min-width:640px;">'
+   + '<tr><th>Duração</th><th style="text-align:right;">Melhor</th><th>Data · idade</th>'
+   + Object.keys((ls.find(l=>Object.keys(l.previsto||{}).length)||{}).previsto||{}).map(n=>'<th style="text-align:right;">'+cpEsc(n.split(' ')[0])+' prevê</th>').join('')
+   + '<th style="text-align:right;">Desvio</th><th style="text-align:right;">Peso no CP</th><th style="text-align:right;">Prioridade</th></tr>'
+   + ls.map(function(l){
+      const nomes = Object.keys((ls.find(x=>Object.keys(x.previsto||{}).length)||{}).previsto||{});
+      const ci = l.idade_dias==null?'#8b949e':l.idade_dias>180?'#F0883E':l.idade_dias>60?'#E3B341':'#3FB950';
+      const k = sg.findIndex(s=>s.t===l.t);
+      return '<tr><td>'+(l.no_ajuste?'<b>'+cpDurTxt(l.t)+'</b>':cpDurTxt(l.t))+'</td><td style="text-align:right;">'+Math.round(l.w)+' W</td>'
+       + '<td>'+(l.data||'—')+' · <span style="color:'+ci+';">'+(l.idade_dias==null?'—':l.idade_dias+' d')+'</span>'+(l.outra_season?' <span style="color:#8b949e;">('+cpEsc(l.season)+')</span>':'')+'</td>'
+       + nomes.map(n=>'<td style="text-align:right;">'+(l.previsto&&l.previsto[n]!=null?Math.round(l.previsto[n])+' W':'—')+'</td>').join('')
+       + '<td style="text-align:right;color:'+(l.desvio_pct!=null&&l.desvio_pct<-3?'#E3B341':'#c9d1d9')+';">'+(l.desvio_pct==null?'—':(l.desvio_pct>0?'+':'−')+f(Math.abs(l.desvio_pct),1)+' %')+'</td>'
+       + '<td style="text-align:right;">'+(l.peso_w==null?'—':f(l.peso_w,0)+' W')+'</td>'
+       + '<td style="text-align:right;">'+(k>=0?'<span class="ord" style="color:'+CP_ORD_COR[Math.min(k,2)]+';border-color:'+CP_ORD_COR[Math.min(k,2)]+';">'+(k+1)+'.º</span> ':'')+(l.prioridade==null?(l.no_ajuste?'—':'info'):f(l.prioridade,0))+'</td></tr>';
+     }).join('') + '</table></div>'
+   + '<p class="cap">Peso no CP: quanto o CP do M1 muda sem essa duração. Prioridade = peso × idade (1 até 60 dias, 1,5 até 180, 2 acima ou de outra season) + o desvio quando o melhor está mais de 3 % abaixo do previsto. Só entram as durações do ajuste; 1 e 2 min ficam como informação. Nada acima de 20 min.</p></details>';
+ }
+ box.innerHTML = '<div style="margin-top:2px;">'+h+'</div>';
+}
+
 function cpFig1(m, pts){
  const svg = document.getElementById('cpFig1'); if(!svg) return;
  const cp = m.cp, wp = m.wp/1000;
@@ -728,7 +780,19 @@ function cpTabela(){
 const CP_CORES = ['#58A6FF','#3FB950','#F0883E','#F85149','#A371F7',
                   '#E3B341','#79C0FF','#D2A8FF'];
 
+let CP_ZOOM = true;   // true: 1 a 20 min (ajuste e testes); false: 1 s a 60 min
+function cpZoom(){
+ CP_ZOOM = !CP_ZOOM;
+ const b = document.getElementById('cpZoomBt');
+ b.textContent = CP_ZOOM ? 'Ver de 1 s a 60 min' : 'Ver só 1 a 20 min';
+ b.setAttribute('aria-pressed', String(!CP_ZOOM));
+ document.getElementById('cpFig2Cap').innerHTML = CP_ZOOM
+  ? '<b>Fig. 2</b> Curva de potência de 1 a 20 min. Linha azul: o modelo escolhido; faixa: entre os modelos M1, M2 e M3. Pontos: os melhores actuais, com a idade em dias; ◆ juntados das atividades. Traços laranja e amarelo: os testes sugeridos e a potência-alvo. Abaixo de 2 min o modelo não dá alvo. Toca ou passa o rato num ponto para ver a data e o erro.'
+  : '<b>Fig. 2</b> Curva de potência de 1 s a 60 min, com os domínios moderado, pesado e severo, a janela de 2–20 min e as curvas de todos os modelos. Cheios: pontos no ajuste; ◆ pontos juntados das atividades.';
+ cpDraw();
+}
 function cpDraw(){
+ if(CP_ZOOM) return cpDrawTeste();
  const o = ctx('chCP', 320); if(!o) return;
  const g=o.g, W=o.W, H=o.H;
  if(!CP || !CP.ok){ noData(g,W,H,'Sem modelos para desenhar'); return; }
@@ -875,6 +939,105 @@ function cpDraw(){
   g.fillText(n, XR+6, PT+14+i*13);
  });
  g.font='11px sans-serif';
+ cpLigarTip();
+ if(RUNCS) cpRunRender();
+}
+
+// Fig. 2, vista de 1 a 20 min: modelo escolhido, faixa entre os classicos,
+// melhores actuais com a idade e os testes sugeridos (como no artifact)
+function cpDrawTeste(){
+ const o = ctx('chCP', 320); if(!o) return;
+ const g=o.g, W=o.W, H=o.H;
+ if(!CP || !CP.ok){ noData(g,W,H,'Sem modelos para desenhar'); return; }
+ const escolhido = document.getElementById('cpModeloEscolhido').value || (CP.melhor||{}).nome;
+ const m = (CP.modelos||{})[escolhido] || CP.melhor || {};
+ const cls = Object.keys(CP.modelos||{}).filter(n=>CP.modelos[n].classico && CP.modelos[n].cp && CP.modelos[n].wp);
+ const pt = CP.proximo_teste || {};
+ const linhas = pt.linhas || [];
+ const pts = (CP.mmp_pts_full && CP.mmp_pts_full.length ? CP.mmp_pts_full : CP.mmp_pts || []).filter(p=>p.t>=60 && p.t<=1260);
+ const tmin=55, tmax=1300;
+ const prevs = t => cls.map(n=>CP.modelos[n].cp + CP.modelos[n].wp/t);
+ let pmin=m.cp||1e9, pmax=0;
+ pts.forEach(p=>{ pmin=Math.min(pmin,p.w); pmax=Math.max(pmax,p.w); });
+ prevs(120).concat(prevs(1200)).forEach(v=>{ pmin=Math.min(pmin,v); pmax=Math.max(pmax,v); });
+ (pt.sugestoes||[]).forEach(s=>{ if(s.alvo_w) pmax=Math.max(pmax,s.alvo_w[1]); });
+ const pad=(pmax-pmin)*0.12; pmin-=pad; pmax+=pad*1.6;
+ const estreito = W < 560;   // telemovel: sem legenda a direita, rotulos curtos
+ const PL=44, PR=estreito?14:(RUNEQ?154:104), PT=estreito?30:14, PB=42, w=W-PL-PR, h=H-PT-PB;
+ const XR=PL+w+(RUNEQ&&!estreito?50:0);
+ const lt=Math.log(tmin), lT=Math.log(tmax);
+ const X = t => PL + (Math.log(t)-lt)/(lT-lt)*w;
+ const Y = p => PT + h - (p-pmin)/((pmax-pmin)||1)*h;
+ CP_ESCALA = {X:X, Y:Y, PL:PL, PT:PT, w:w, h:h, tmin:tmin, tmax:tmax, pmin:pmin, pmax:pmax, lt:lt, lT:lT};
+ g.font='11px sans-serif';
+ // grelha
+ const passo = (pmax-pmin)>240?100:(pmax-pmin)>120?50:25;
+ for(let v=Math.ceil(pmin/passo)*passo; v<=pmax; v+=passo){
+  const y=Y(v); g.strokeStyle='#21262d'; g.beginPath(); g.moveTo(PL,y); g.lineTo(PL+w,y); g.stroke();
+  g.fillStyle='#8b949e'; g.textAlign='right'; g.fillText(v+'', PL-6, y+4);
+  if(!estreito && paceEq(v)){ g.fillStyle='#E3B341'; g.textAlign='left'; g.fillText(paceEq(v), PL+w+6, y+4); }
+ }
+ g.strokeStyle='#8b949e'; g.beginPath(); g.moveTo(PL,PT+h); g.lineTo(PL+w,PT+h); g.stroke();
+ (estreito ? [[60,'1'],[120,'2'],[180,'3'],[300,'5'],[720,'12'],[1200,'20 min']] : [[60,'1 min'],[120,'2 min'],[180,'3 min'],[300,'5 min'],[720,'12 min'],[1200,'20 min']]).forEach(function(a){
+  g.fillStyle='#8b949e'; g.textAlign='center'; g.fillText(a[1], X(a[0]), PT+h+18); });
+ g.fillText('duração (escala logarítmica) · potência em W', PL+w/2, PT+h+34);
+ // abaixo de 2 min o modelo de 2 parametros nao preve
+ g.fillStyle='rgba(139,148,158,0.07)'; g.fillRect(PL, PT, X(120)-PL, h);
+ if(!estreito){ g.fillStyle='#8b949e'; g.textAlign='center'; g.fillText('< 2 min: sem alvo', (PL+X(120))/2, PT+12); }
+ // faixa entre os modelos classicos e linha do escolhido
+ const ts=[]; for(let t=120; t<=1260; t*=1.08) ts.push(t); ts.push(1260);
+ if(cls.length>1){
+  g.fillStyle='rgba(88,166,255,0.14)'; g.beginPath();
+  ts.forEach((t,i)=>{ const v=Math.max.apply(null,prevs(t)); i?g.lineTo(X(t),Y(v)):g.moveTo(X(t),Y(v)); });
+  ts.slice().reverse().forEach(t=>g.lineTo(X(t),Y(Math.min.apply(null,prevs(t)))));
+  g.closePath(); g.fill();
+ }
+ if(m.cp && m.wp){
+  g.strokeStyle='#58A6FF'; g.lineWidth=2; g.beginPath();
+  ts.forEach((t,i)=>{ const y=Y(m.cp+m.wp/t); i?g.lineTo(X(t),y):g.moveTo(X(t),y); }); g.stroke(); g.lineWidth=1;
+  const y=Y(m.cp); g.setLineDash([4,4]); g.globalAlpha=0.7; g.beginPath(); g.moveTo(PL,y); g.lineTo(PL+w,y); g.stroke();
+  g.setLineDash([]); g.globalAlpha=1; g.fillStyle='#58A6FF'; g.textAlign='left';
+  g.fillText('CP '+Math.round(m.cp)+' W', X(120)+6, y-6);
+ }
+ // testes sugeridos: traco entre o minimo e o maximo do alvo
+ (pt.sugestoes||[]).forEach(function(s,i){
+  if(!s.alvo_w) return;
+  const x=X(s.t), cor=CP_ORD_COR[Math.min(i,2)];
+  g.strokeStyle=cor; g.lineWidth=4; g.beginPath(); g.moveTo(x,Y(s.alvo_w[1])); g.lineTo(x,Y(s.alvo_w[0])); g.stroke(); g.lineWidth=1;
+  g.fillStyle=cor; g.font='600 11px sans-serif'; const txt='testar '+cpDurTxt(s.t)+' · '+s.alvo_w[0]+'–'+s.alvo_w[1]+' W';
+  if(estreito){ g.textAlign='left'; g.fillText(txt, PL+4, 12+i*14); }
+  else { const dir = x > PL+w*0.6; g.textAlign = dir ? 'right' : 'left';
+   g.fillText(txt, dir ? x : x+8, Y(s.alvo_w[1]) - (dir ? 44 : 6)); }
+  g.font='11px sans-serif';
+ });
+ // melhores actuais com a idade
+ const idade = function(t){ const l=linhas.find(x=>Math.abs(x.t-t)<=0.05*t); return l&&l.idade_dias!=null ? ' · '+l.idade_dias+' d' : ''; };
+ CP_PONTOS = [];
+ pts.forEach(function(p){
+  const x=X(p.t), y=Y(p.w);
+  const usado = (m.pontos_usados||[]).some(u=>Math.abs(u.t-p.t)<1);
+  g.fillStyle = usado ? '#c9d1d9' : '#6e7681';
+  g.beginPath(); g.arc(x,y,5,0,Math.PI*2); g.fill(); g.strokeStyle='#0d1117'; g.lineWidth=2; g.stroke(); g.lineWidth=1;
+  const acima = m.cp && p.t>=120 && p.w > m.cp+m.wp/p.t;
+  g.fillStyle='#c9d1d9'; g.textAlign = p.t>900 ? 'right' : 'left';
+  g.fillText(Math.round(p.w)+(estreito?'':idade(p.t)), p.t>900 ? x-9 : x+9, acima ? y-8 : y+16);
+  CP_PONTOS.push({x:x, y:y, t:p.t, w:p.w, usado:usado});
+ });
+ CP_PONTOS_ATV = [];
+ (CP.pontos_atividade||[]).forEach(function(p){
+  if(p.t<tmin||p.t>tmax) return;
+  const x=X(p.t), y=Y(p.w), r=7;
+  g.fillStyle = p.excluido ? '#6e7681' : p.no_ajuste ? '#3FB950' : '#E3B341';
+  g.beginPath(); g.moveTo(x,y-r); g.lineTo(x+r,y); g.lineTo(x,y+r); g.lineTo(x-r,y); g.closePath();
+  g.fill(); g.strokeStyle='#0d1117'; g.lineWidth=2; g.stroke(); g.lineWidth=1;
+  CP_PONTOS_ATV.push({x:x, y:y, p:p});
+ });
+ // legenda
+ if(!estreito){ g.textAlign='left'; g.fillStyle='#58A6FF'; g.fillText(escolhido||'', XR+6, PT+14); }
+ if(!estreito && cls.length>1){ g.fillStyle='#8b949e'; g.fillText('faixa: '+cls.map(n=>n.split(' ')[0]).join(', '), XR+6, PT+28); }
+ cpRotular('chCP', 'Curva de potência de 1 a 20 min. '+(m.cp?'CP '+Math.round(m.cp)+' W pelo modelo '+escolhido+'. ':'')
+  +((pt.sugestoes||[]).length ? 'Testes sugeridos: '+pt.sugestoes.map(s=>cpDurTxt(s.t)+(s.alvo_w?' a '+s.alvo_w[0]+'–'+s.alvo_w[1]+' W':'')).join('; ')+'. ' : '')
+  +'Os valores estão na tabela «Porque estas durações».');
  cpLigarTip();
  if(RUNCS) cpRunRender();
 }

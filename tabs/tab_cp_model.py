@@ -101,7 +101,7 @@ BODY = """
     <div style="flex:1;min-width:320px;">
       <div style="color:#8b949e;font-size:12px;margin-bottom:4px;">
         Resíduos — observado menos previsto ·
-        <select id="cpResidModelo" onchange="cpResidDraw(); cpAnalise();" style="font-size:12px;"></select></div>
+        <select id="cpResidModelo" aria-label="Modelo dos resíduos" onchange="cpResidDraw(); cpAnalise();" style="font-size:12px;"></select></div>
       <div class="chartbox"><canvas id="chResid" height="240"></canvas></div>
     </div>
   </div>
@@ -121,7 +121,7 @@ BODY = """
     <label class="sel"><input type="checkbox" id="cpGravaCp" checked> CP</label>
     <label class="sel"><input type="checkbox" id="cpGravaPerfil" checked> perfil metabólico</label>
     <label class="sel"><input type="checkbox" id="cpGravaLim" checked> intervalos dos campos</label>
-    <button onclick="cpGuardar()">Guardar</button>
+    <button id="cpBtGuardar" onclick="cpGuardar()">Guardar</button>
     <span id="cpGuardarEstado" style="color:#8b949e;font-size:12px;margin-left:8px;"></span>
   </div>
   <p style="color:#8b949e;font-size:11px;">Grava o modelo escolhido com as durações, os valores editados e o período que estão na página. A mesma data substitui a gravação anterior.</p>
@@ -219,7 +219,7 @@ function cpRunCS(){
  const nf=x=>String(x).replace('.',',');
  const card=(l,v,sub)=>'<div style="background:#161b22;border:1px solid #30363d;border-radius:8px;padding:8px 12px;min-width:150px;"><div style="font-size:11.5px;color:#8b949e;">'+l+'</div><div style="font-size:19px;font-weight:600;">'+v+'</div>'+(sub?'<div style="font-size:11.5px;color:#8b949e;">'+sub+'</div>':'')+'</div>';
  document.getElementById('cpRunTxt').textContent='a calcular…';
- fetch('/api/run/velocidade_critica'+q).then(r=>r.json()).then(function(d){
+ fetch('/api/run/velocidade_critica'+q).then(cpJson).then(function(d){
   if(d.status!=='ok'){document.getElementById('cpRunTxt').textContent='Erro: '+(d.mensagem||'');return;}
   RUNEQ=(d.custo_habitual&&d.peso)?{hab:d.custo_habitual,peso:d.peso}:null;
   if(CP&&CP.ok) cpDraw();
@@ -239,6 +239,15 @@ function cpRunCS(){
  }).catch(e=>{document.getElementById('cpRunTxt').textContent='Erro: '+e.message;});
 }
 
+// Resposta da API: JSON, ou um erro legivel quando o servidor devolve HTML
+// (502/504 da Railway) ou nada -- antes dava «Unexpected token <».
+function cpJson(r){
+ return r.json().catch(function(){
+  return {status:'erro', ok:false, mensagem:'resposta inválida do servidor (HTTP '+r.status+'). Tenta outra vez daqui a pouco.'};
+ });
+}
+function cpRotular(id, txt){ const c=document.getElementById(id); if(c){ c.setAttribute('role','img'); c.setAttribute('aria-label', txt); } }
+
 function cpCarregar(){
  cpRunCS();
  const mod = document.getElementById('cpModalidade').value;
@@ -256,7 +265,7 @@ function cpCarregar(){
  if(!document.getElementById('cpExclDup').checked) q += '&duplicados=manter';
  q += CP_AJUSTES;
  CP_OPCOES = Object.fromEntries(new URLSearchParams(q.slice(1)));
- fetch('/api/cp/modelos/' + mod + q).then(r=>r.json()).then(function(d){
+ fetch('/api/cp/modelos/' + mod + q).then(cpJson).then(function(d){
   CP = d;
   if(d.status !== 'ok' || !d.ok){
    // mesmo sem ajuste, mostrar as durações e os MMP: é com eles que o
@@ -289,7 +298,7 @@ function cpPeriodos(){
  const sel = document.getElementById('cpPeriodo');
  const mod = document.getElementById('cpModalidade').value;
  sel.innerHTML = '<option value="season:">season actual</option>';
- return fetch('/api/cp/periodos/' + mod).then(r=>r.json()).then(function(d){
+ return fetch('/api/cp/periodos/' + mod).then(cpJson).then(function(d){
   if(d.status !== 'ok') return;
   (d.seasons||[]).forEach(function(p, i){
    if(p.actual) return;
@@ -398,9 +407,9 @@ function cpMMPEdit(){
    + (dentro?1:0.55) + ';">'
    + '<div style="color:' + cor + ';font-size:10px;">'
    + (editado ? 'editado' : (dt || '—')) + (sea ? ' · ' + sea : '') + '</div>'
-   + '<input type="number" class="cpSec" value="' + p.t + '" style="width:64px" title="segundos">'
+   + '<input type="number" class="cpSec" value="' + p.t + '" style="width:64px" title="segundos" aria-label="Duração em segundos do ponto de ' + p.t + ' s">'
    + ' <input type="number" class="cpW" data-sec="' + p.t + '" value="'
-   + Math.round(p.w) + '" style="width:70px" title="watts"> W'
+   + Math.round(p.w) + '" style="width:70px" title="watts" aria-label="Potência em W do ponto de ' + p.t + ' s"> W'
    + (pc[String(p.t)] && pc[String(p.t)].texto
       ? '<div style="color:#79C0FF;font-size:10px;" title="'
         + (pc[String(p.t)].origem==='real' ? 'pace real da corrida nessa janela' : 'pace equivalente em plano (custo habitual × peso)') + '">'
@@ -678,6 +687,10 @@ function cpDraw(){
   CP_PONTOS_ATV.push({x:x, y:y, p:p});
  });
 
+ cpRotular('chCP', 'Curva de potência. '+(m&&m.cp?'CP '+Math.round(m.cp)+' W pelo modelo '+escolhido+'. ':'')
+  +pts.length+' pontos MMP, de '+Math.round(pts[0].t)+' s a '+Math.round(pts[pts.length-1].t)+' s'
+  +((CP.pontos_atividade||[]).length?'; '+CP.pontos_atividade.length+' pontos juntados das atividades':'')
+  +'. Os valores estão nas tabelas «MMP usados» e «Pontos juntados».');
  // legenda
  g.textAlign='left'; g.font='10px sans-serif';
  nomes.slice(0,6).forEach(function(n,i){
@@ -782,6 +795,8 @@ function cpLigarTip(){
 // ── W' ponto a ponto ─────────────────────────────────────────────────────
 function cpVeloDraw(){
  const o = ctx('chVelo', 240); if(!o) return;
+ cpRotular('chVelo', 'W′ calculado em cada ponto MMP: deveria ser constante. '+(((CP||{}).veloclinic||{}).pontos||[])
+  .map(p=>Math.round(p.p)+' W → '+(p.wp/1000).toFixed(1)+' kJ').join(', '));
  const g=o.g, W=o.W, H=o.H;
  const v = CP && CP.veloclinic;
  if(!v || !v.pontos || v.pontos.length<2){ noData(g,W,H,'Sem diagnóstico'); return; }
@@ -875,10 +890,11 @@ function cpPontosAtvRender(){
 function cpPontoAtv(el){
  const acao=el.dataset.acao, mod=document.getElementById('cpModalidade').value;
  if(acao==='tirar' && !confirm('Tirar este ponto do CP Model?')) return;
+ el.disabled=true;
  fetch('/api/cp/pontos_atividade/'+mod,{method:'POST',headers:{'Content-Type':'application/json'},
   body:JSON.stringify({acao:acao, activity_id:el.dataset.aid, t:Number(el.dataset.t), uso:el.value})})
- .then(r=>r.json()).then(function(d){ if(d.status!=='ok'){ alert('erro: '+(d.mensagem||'')); return; } cpCarregar(); })
- .catch(e=>alert('erro: '+e.message));
+ .then(cpJson).then(function(d){ el.disabled=false; if(d.status!=='ok'){ alert('erro: '+(d.mensagem||'')); return; } cpCarregar(); })
+ .catch(e=>{ el.disabled=false; alert('erro: '+e.message); });
 }
 
 // Sessoes acima do teto de 1 s: ficam fora da curva ate' o atleta decidir
@@ -908,12 +924,14 @@ function cpTetoDecidir(bt){
  const acao=bt.dataset.acao, aid=bt.dataset.aid, w=Number(bt.dataset.w), data=bt.dataset.data;
  const mod=document.getElementById('cpModalidade').value;
  if(acao==='actualizar' && !confirm('Actualizar o teto de 1 s do '+mod+' para '+w+' W?')) return;
+ bt.disabled=true;
  fetch('/api/cp/teto_pmax/'+mod, {method:'POST', headers:{'Content-Type':'application/json'},
    body: JSON.stringify({acao:acao, activity_id:aid, w:w, data:data})})
- .then(r=>r.json()).then(function(d){
+ .then(cpJson).then(function(d){
+  bt.disabled=false;
   if(d.status!=='ok'){ alert('erro: '+(d.mensagem||'')); return; }
   cpCarregar();
- }).catch(e=>alert('erro: '+e.message));
+ }).catch(e=>{ bt.disabled=false; alert('erro: '+e.message); });
 }
 
 function cpConcordancia(){
@@ -921,7 +939,7 @@ function cpConcordancia(){
  const usar = function(d){ CONC = d; cpConcRender(); cpDraw(); };
  if(CONC_CACHE[mod]){ usar(CONC_CACHE[mod]); return; }
  CONC = null; cpConcRender();
- fetch('/api/cp/concordancia/' + mod).then(r=>r.json())
+ fetch('/api/cp/concordancia/' + mod).then(cpJson)
   .then(function(d){ CONC_CACHE[mod] = d; if(document.getElementById('cpModalidade').value===mod) usar(d); })
   .catch(e=>{ document.getElementById('cpConc').innerHTML = '<span style="color:#F85149;font-size:12px;">erro: ' + e.message + '</span>'; });
 }
@@ -988,6 +1006,8 @@ function cpResidDraw(){
  const o = ctx('chResid', 240); if(!o) return;
  const g=o.g, W=o.W, H=o.H;
  const rs = cpResiduos();
+ cpRotular('chResid', 'Resíduos do modelo '+((document.getElementById('cpResidModelo')||{}).value||'')+': '
+  +rs.map(r=>Math.round(r.t/60*10)/10+' min '+(r.erro_w>0?'+':'')+r.erro_w+' W').join(', '));
  if(!rs.length){ noData(g,W,H,'Sem resíduos'); return; }
  const maxE = Math.max(2, Math.max.apply(null, rs.map(r=>Math.abs(r.erro_w)))*1.3);
  const PL=52,PR=16,PT=14,PB=34,w=W-PL-PR,h=H-PT-PB;
@@ -1105,6 +1125,9 @@ function cpGuardar(){
  if(document.getElementById('cpGravaLim').checked) quais.push('limiares');
  if(!quais.length){ est.textContent = 'nada seleccionado'; return; }
  est.textContent = 'a guardar...';
+ // um segundo clique durante a gravacao gravava duas vezes
+ const bt = document.getElementById('cpBtGuardar'); if(bt) bt.disabled = true;
+ const fim = function(){ if(bt) bt.disabled = false; };
  fetch('/api/perfil/guardar', {method:'POST',
    headers:{'Content-Type':'application/json'},
    body: JSON.stringify({
@@ -1114,14 +1137,15 @@ function cpGuardar(){
      modelo_cp: document.getElementById('cpModeloEscolhido').value || null,
      opcoes: CP_OPCOES,
      guardar: quais})})
- .then(r=>r.json()).then(function(d){
+ .then(cpJson).then(function(d){
+  fim();
   if(d.status==='erro'){ est.textContent = 'erro: ' + d.mensagem; return; }
   const c = (d.escrito||{}).cp;
   est.textContent = 'guardado em ' + d.data_referencia
     + (c ? ' · ' + c.modelo + ' · CP ' + Math.round(c.cp_w) + ' W · W\u2032 ' + (c.wp_j/1000).toFixed(1) + ' kJ' : '')
     + (d.status==='gravado_sem_upload' ? ' (local; Drive falhou: '+d.drive+')' : '');
   cpHistorico();
- }).catch(e=>{ est.textContent = 'erro: ' + e.message; });
+ }).catch(e=>{ fim(); est.textContent = 'erro: ' + e.message; });
 }
 
 function cpHistorico(){
@@ -1134,7 +1158,7 @@ function cpHistorico(){
  if(de) q.push('de=' + de);
  if(ate) q.push('ate=' + ate);
  fetch('/api/perfil/historico/' + mod + (q.length?'?'+q.join('&'):''))
- .then(r=>r.json()).then(function(d){
+ .then(cpJson).then(function(d){
   HIST = d;
   if(d.status!=='ok'){ est.textContent = d.mensagem || 'sem dados'; histDraw(); return; }
   est.textContent = d.n_instantaneos + ' instantâneos · '
@@ -1152,7 +1176,7 @@ function cpFiabilidade(){
  const box=document.getElementById('cpFiab'); if(!box) return;
  const mod=document.getElementById('cpModalidade').value;
  box.innerHTML='<span style="color:#8b949e;font-size:12px;">a calcular a fiabilidade dos campos…</span>';
- fetch('/api/metabol/limiares_externos/'+mod+'?todas=1').then(r=>r.json()).then(function(d){
+ fetch('/api/metabol/limiares_externos/'+mod+'?todas=1').then(cpJson).then(function(d){
   const f=d.fiabilidade||{};
   if(!f.ok){ box.innerHTML='<span style="color:#8b949e;font-size:12px;">fiabilidade indisponível'+(f.erro?': '+f.erro:'')+'</span>'; return; }
   const COR={fidedigno:'#3FB950',possivel:'#E3B341',erro:'#F85149',configuracao:'#8b949e',sem_teste:'#8b949e',sem_referencia:'#6e7681'};
@@ -1201,6 +1225,8 @@ function cpFiabilidade(){
 
 function histDraw(){
  const o = ctx('chHist', 280); if(!o) return;
+ cpRotular('chHist', 'Evolução do CP e do perfil guardados: '+((HIST&&HIST.cp)||[]).length+' registos de CP e '
+  +((HIST&&HIST.perfil)||[]).length+' instantâneos. Os valores estão nas tabelas por baixo.');
  const g=o.g, W=o.W, H=o.H;
  const ps = (HIST && HIST.perfil) || [];
  const cps = (HIST && HIST.cp) || [];
@@ -1314,7 +1340,7 @@ function cpApagar(data, season){
    body: JSON.stringify({
      modalidade: document.getElementById('cpModalidade').value,
      season: season, data_referencia: data})})
- .then(r=>r.json()).then(function(d){
+ .then(cpJson).then(function(d){
    if(d.status==='erro') alert('Não apagou: ' + (d.mensagem||''));
    else if(d.apagadas && !Object.values(d.apagadas).some(n=>n>0)) alert('Nada encontrado para apagar em ' + data + '.');
    else if(d.apagadas && d.apagadas.sessoes_a_refazer) alert('Apagado. O W′ de ' + d.apagadas.sessoes_a_refazer + ' sessões desde ' + data + ' vai ser recalculado em segundo plano.');
@@ -1349,7 +1375,7 @@ function cpSeasonsRender(d){
 function cpSeasonsCarregar(){
  const mod = document.getElementById('cpModalidade').value;
  document.getElementById('cpSeasons').innerHTML = '<p style="color:#8b949e;font-size:12px;">a calcular as seasons do ' + mod + '...</p>';
- fetch('/api/cp/seasons/' + mod).then(r=>r.json()).then(cpSeasonsRender)
+ fetch('/api/cp/seasons/' + mod).then(cpJson).then(cpSeasonsRender)
   .catch(e=>{ document.getElementById('cpSeasons').innerHTML = '<p style="color:#F85149;font-size:12px;">erro: ' + e.message + '</p>'; });
 }
 async function cpSeasonsGravar(todas){

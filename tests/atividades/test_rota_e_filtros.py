@@ -77,8 +77,10 @@ class RotaCsv(unittest.TestCase):
         self.assertEqual(len(j['activities']), len(FIXTURE))
         chaves = set(j['activities'][0].keys())
         self.assertEqual(chaves, {'id', 'date', 'name', 'type', 'type_raw', 'duration_min', 'distance_km',
-                                  'kj', 'training_load', 'avg_watts', 'ftp', 'rpe', 'xss', 'avg_hr',
-                                  'max_hr', 'source', 'tags'})
+                                  'kj', 'training_load', 'avg_watts', 'eftp_atividade', 'ftp_configurado',
+                                  'rpe', 'xss', 'avg_hr', 'max_hr', 'source', 'tags',
+                                  'z1_sec', 'z2_sec', 'z3_sec'})
+        self.assertEqual(j['ciclicos'], ['Bike', 'Row', 'Run', 'Ski'])
         self.assertNotIn('trimp', chaves)            # resumo continua igual: trimp so no CSV
 
     def test_08_pagina_html_tem_botao_e_link_json(self):
@@ -89,6 +91,10 @@ class RotaCsv(unittest.TestCase):
         self.assertIn('Exportar CSV', html)
         self.assertIn('id="btnCsv"', html)
         self.assertIn('href="/api/atividades" target="_blank">JSON</a>', html)
+        # calendario por omissao, com o botao para voltar a tabela antiga
+        self.assertIn('id="vCal" aria-pressed="true"', html)
+        self.assertIn('id="vTab" aria-pressed="false"', html)
+        self.assertIn('id="vistaTab" hidden', html)
 
     def test_09_sem_credenciais_nas_respostas(self):
         r = self.post({'ids': ['i100001']})

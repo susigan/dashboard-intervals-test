@@ -18,6 +18,7 @@ BODY = """
  #cpw input[type=number]{min-width:0}
  #cpw button{background:#1c2331;border:1px solid #30363d;color:#c9d1d9;border-radius:6px;padding:5px 10px;font:inherit;font-size:12px;cursor:pointer}
  #cpw button:hover{background:#22304a}
+ #cpw :is(button,select,input,a):focus-visible{outline:2px solid #58A6FF;outline-offset:2px}
  #cpw button:disabled{opacity:.6;cursor:wait}
  /* toque: alvos com pelo menos 36 px de altura */
  @media (pointer:coarse){
@@ -27,7 +28,8 @@ BODY = """
  }
  #cpw p, #cpw .aviso{text-wrap:pretty}
  #cpw h2, #cpw h3{text-wrap:balance}
- #cpw .aviso{font-size:12px;color:#8b949e;margin:3px 0;border-left:2px solid;padding-left:8px}
+ #cpw .aviso{font-size:12px;color:#8b949e;margin:3px 0;padding-left:1.4em;text-indent:-1.4em}
+ #cpw h3.sub{font-size:13px;color:#8b949e;font-weight:600;margin:16px 0 6px}
 </style>
 <div id="cpw">
 
@@ -67,7 +69,7 @@ BODY = """
    <div id="cpRunCards" style="display:flex;flex-wrap:wrap;gap:10px;margin-bottom:10px;"></div>
    <div id="cpRunTxt" style="font-size:13.5px;color:#c9d1d9;margin-bottom:10px;"></div>
    <div style="overflow-x:auto;"><table class="cpt" id="cpRunTab" style="font-size:13px;border-collapse:collapse;min-width:620px;"></table></div>
-   <h3 style="font-size:14px;margin:16px 0 6px;">Custo (W/kg ÷ m/s) de cada corrida</h3>
+   <h3 class="sub">Custo (W/kg ÷ m/s) de cada corrida</h3>
    <p style="color:#8b949e;font-size:12.5px;margin:0 0 6px;">Um ponto fora da linha costuma ser GPS, vento ou calibração.</p>
    <svg id="cpRunSerie" width="100%" height="150" style="background:#0d1117;border:1px solid #30363d;border-radius:6px;"></svg>
   </div>
@@ -425,7 +427,7 @@ function cpMMPEdit(){
    + '<div style="color:' + cor + ';font-size:12px;">'
    + (editado ? 'editado' : (dt || '—')) + (sea ? ' · ' + sea : '')
    + (dentro ? '' : ' · <span style="color:#F0883E;">fora do ajuste</span>') + '</div>'
-   + '<input type="number" class="cpSec" value="' + p.t + '" style="width:64px" title="segundos" aria-label="Duração em segundos do ponto de ' + p.t + ' s">'
+   + '<input type="number" class="cpSec" value="' + p.t + '" style="width:76px" title="segundos" aria-label="Duração em segundos do ponto de ' + p.t + ' s">'
    + ' <input type="number" class="cpW" data-sec="' + p.t + '" value="'
    + Math.round(p.w) + '" style="width:70px" title="watts" aria-label="Potência em W do ponto de ' + p.t + ' s"> W'
    + (pc[String(p.t)] && pc[String(p.t)].texto
@@ -498,7 +500,7 @@ function cpValidacao(){
  const cores = {alto:'#F85149', medio:'#F0883E', baixo:'#8b949e', ok:'#3FB950'};
  const icones = {alto:'\u25CF', medio:'\u25CF', baixo:'\u25CB', ok:'\u2713'};
  const ordem = {alto:0, medio:1, baixo:2, ok:3};
- const linha = (g,t)=>'<p class="aviso" style="border-color:'+cores[g]+'"><b style="color:'+cores[g]+'">'+icones[g]+'</b> '+t+'</p>';
+ const linha = (g,t)=>'<p class="aviso"><b style="color:'+cores[g]+'">'+icones[g]+'</b> '+t+'</p>';
  let h = ret.map(r=>linha('medio', Math.round(r.t/60*10)/10 + ' e ' + Math.round(r.igual_a_t/60*10)/10
     + ' min com a mesma potência (' + Math.round(r.w) + ' W): contam como um ponto só.')).join('');
  av.slice().sort((a,b)=>ordem[a.gravidade]-ordem[b.gravidade]).forEach(a=>{ h += linha(a.gravidade in cores ? a.gravidade : 'baixo', a.texto); });
@@ -888,7 +890,7 @@ function cpPontosAtvRender(){
  const nomes=Object.keys(CP.modelos||{}).sort((a,b)=>CP.modelos[a].see_pct-CP.modelos[b].see_pct).slice(0,4);
  const nf=x=>String(x).replace('.',',');
  const nAj=ps.filter(p=>p.no_ajuste).length;
- let h='<h3 style="font-size:13px;color:#8b949e;margin:10px 0 4px;">Pontos juntados das atividades ◆</h3>'
+ let h='<h3 class="sub">Pontos juntados das atividades ◆</h3>'
   +'<div style="font-size:12px;color:#8b949e;">Esforços máximos de 1 a 60 min que juntaste a partir da página de cada sessão. «Só validação» mostra o erro de cada modelo fora dos pontos do ajuste; «entra no ajuste» junta-o aos pontos do ajuste da season dele (na mesma duração fica o maior; a regra dos duplicados aplica-se). '
   +nAj+' no ajuste agora.</div>'
   +'<table style="width:100%;border-collapse:collapse;font-size:12px;margin-top:4px;"><tr style="color:#8b949e;text-align:left;border-bottom:1px solid #21262d;">'
@@ -1207,7 +1209,7 @@ function cpFiabilidade(){
   const uv=(v,c)=>v==null?'—':Math.round(v)+(c.unidade==='bpm'?' bpm':' W');
   const cs=(f.campos||[]).slice().sort((a,b)=>(ORD[a.veredicto]-ORD[b.veredicto])||(a.rotulo<b.rotulo?-1:1));
   const th='style="padding:6px;"';
-  let h='<h3 style="font-size:13px;color:#8b949e;margin-top:16px;">Fiabilidade dos campos da Intervals.icu</h3>'
+  let h='<h3 class="sub">Fiabilidade dos campos da Intervals.icu</h3>'
    +'<div style="font-size:12px;color:#8b949e;">Moxy/VST: média do BP1 ou do BP2 dos testes. Observado: média, nessas mesmas seasons, da mediana do campo nas sessões. Mediana de cada campo na season de cada teste Moxy, contra o BP1 (limiar aeróbio) ou o BP2 (limiar) desse teste; os campos em FC comparam-se em bpm. '
    +f.n_testes_moxy+' teste'+(f.n_testes_moxy===1?'':'s')+' Moxy nesta modalidade. Recalculado a cada visita: um campo com erro continua a ser lido e volta a contar quando passar a regra.</div>'
    +'<table style="width:100%;border-collapse:collapse;font-size:12px;margin-top:6px;">'
@@ -1228,7 +1230,7 @@ function cpFiabilidade(){
    .filter(n=>ev.some(e=>e.campos[n]));
   if(ev.length && nomes.length){
    const vc={}; cs.forEach(c=>vc[c.rotulo]=c.veredicto);
-   h+='<h3 style="font-size:13px;color:#8b949e;margin-top:16px;">Evolução por season</h3>'
+   h+='<h3 class="sub">Evolução por season</h3>'
     +'<table style="width:100%;border-collapse:collapse;font-size:12px;">'
     +'<tr style="color:#8b949e;text-align:left;border-bottom:1px solid #21262d;"><th '+th+'>Season</th><th>CP</th><th>BP1</th><th>BP2</th>'
     +nomes.map(n=>'<th style="color:'+COR[vc[n]]+';">'+n+'</th>').join('')+'</tr>';

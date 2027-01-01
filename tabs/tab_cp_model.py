@@ -25,6 +25,8 @@ BODY = """
   #cpw input[type=checkbox]{width:20px;height:20px}
   #cpw label:has(> input[type=checkbox]){display:inline-flex;align-items:center;gap:6px;min-height:36px}
  }
+ #cpw p, #cpw .aviso{text-wrap:pretty}
+ #cpw h2, #cpw h3{text-wrap:balance}
  #cpw .aviso{font-size:12px;color:#8b949e;margin:3px 0;border-left:2px solid;padding-left:8px}
 </style>
 <div id="cpw">
@@ -87,7 +89,7 @@ BODY = """
     <canvas id="chCP" height="320"></canvas>
     <div id="cpTip" style="display:none;position:absolute;pointer-events:none;
       background:#161b22;border:1px solid #30363d;border-radius:6px;
-      padding:6px 9px;font-size:11px;color:#c9d1d9;z-index:5;max-width:220px;"></div>
+      padding:6px 9px;font-size:12px;color:#c9d1d9;z-index:5;max-width:220px;"></div>
   </div>
   <div id="cpLegenda" style="margin-top:6px;"></div>
   <div id="cpTeto" style="margin-top:8px;"></div>
@@ -131,7 +133,7 @@ BODY = """
     <button id="cpBtGuardar" onclick="cpGuardar()">Guardar</button>
     <span id="cpGuardarEstado" style="color:#8b949e;font-size:12px;margin-left:8px;"></span>
   </div>
-  <p style="color:#8b949e;font-size:11px;">Grava o modelo escolhido com as durações, os valores editados e o período que estão na página. A mesma data substitui a gravação anterior.</p>
+  <p style="color:#8b949e;font-size:12px;">Grava o modelo escolhido com as durações, os valores editados e o período que estão na página. A mesma data substitui a gravação anterior.</p>
 
   <h2>CP de cada season</h2>
   <p style="color:#8b949e;font-size:12px;margin:-4px 0 8px;">Cada season com os esforços até ao seu último dia (a actual até hoje). Só se gravam as novas ou diferentes.</p>
@@ -342,10 +344,10 @@ function cpSensib(){
        + sv.cp_min_plausivel + '–' + sv.cp_max_plausivel + ' W).'
      : ' Nenhuma combinação dá W\u2032 fisiologicamente possível.')
   + '</p>';
- h += '<p style="font-size:11px;color:' + cor + ';">' + sv.veredicto + '</p>';
+ h += '<p style="font-size:12px;color:' + cor + ';">' + sv.veredicto + '</p>';
  h += '<details><summary style="cursor:pointer;font-size:12px;color:#8b949e;">'
   + 'Ver as ' + sv.n_combinacoes + ' combinações</summary>'
-  + '<table style="border-collapse:collapse;font-size:11px;margin-top:6px;">'
+  + '<table style="border-collapse:collapse;font-size:12px;margin-top:6px;">'
   + '<tr style="color:#8b949e;text-align:left;"><th style="padding-right:14px;">Durações</th>'
   + '<th style="padding-right:14px;">CP</th><th style="padding-right:14px;">W\u2032</th>'
   + '<th>SEE%</th></tr>';
@@ -401,7 +403,7 @@ function cpMMPEdit(){
  const ov = CP.overrides_aplicados || {};
  const pc = CP.pace_dos_mmp || {};
  if(!todas.length){ box.innerHTML=''; return; }
- let h = '<div style="color:#8b949e;font-size:11px;margin-bottom:6px;">'
+ let h = '<div style="color:#8b949e;font-size:12px;margin-bottom:6px;">'
   + 'Edita um valor para ver quanto o CP depende dele. Apagado = fora do ajuste.</div>'
   + '<div style="display:flex;flex-wrap:wrap;align-items:flex-end;">';
  todas.forEach(function(p){
@@ -411,14 +413,14 @@ function cpMMPEdit(){
   const sea = (CP.seasons_dos_mmp||{})[String(p.t)] || '';
   const cor = editado ? '#E3B341' : '#8b949e';
   h += '<div style="margin-right:14px;margin-bottom:6px;">'
-   + '<div style="color:' + cor + ';font-size:10px;">'
+   + '<div style="color:' + cor + ';font-size:12px;">'
    + (editado ? 'editado' : (dt || '—')) + (sea ? ' · ' + sea : '')
    + (dentro ? '' : ' · <span style="color:#F0883E;">fora do ajuste</span>') + '</div>'
    + '<input type="number" class="cpSec" value="' + p.t + '" style="width:64px" title="segundos" aria-label="Duração em segundos do ponto de ' + p.t + ' s">'
    + ' <input type="number" class="cpW" data-sec="' + p.t + '" value="'
    + Math.round(p.w) + '" style="width:70px" title="watts" aria-label="Potência em W do ponto de ' + p.t + ' s"> W'
    + (pc[String(p.t)] && pc[String(p.t)].texto
-      ? '<div style="color:#79C0FF;font-size:10px;" title="'
+      ? '<div style="color:#79C0FF;font-size:12px;" title="'
         + (pc[String(p.t)].origem==='real' ? 'pace real da corrida nessa janela' : 'pace equivalente em plano (custo habitual × peso)') + '">'
         + pc[String(p.t)].texto + (pc[String(p.t)].origem==='real' ? ' real' : ' eq.')
         + '</div>' : '')
@@ -436,7 +438,7 @@ function cpMMPEdit(){
     .map(Number).sort(function(a,b){return a-b;});
   h += '<details style="margin-top:8px;"><summary style="cursor:pointer;'
    + 'font-size:12px;color:#8b949e;">Conjunto completo de cada season</summary>'
-   + '<table style="border-collapse:collapse;font-size:11px;margin-top:6px;">'
+   + '<table style="border-collapse:collapse;font-size:12px;margin-top:6px;">'
    + '<tr style="color:#8b949e;text-align:left;"><th style="padding-right:14px;">Season</th>'
    + durs.map(function(d){ return '<th style="padding-right:14px;">'
        + (Math.round(d/60*10)/10) + 'min</th>'; }).join('')
@@ -518,13 +520,13 @@ function cpTabela(){
     + (i===0&&!inf?'background:rgba(88,166,255,0.06);':'')
     + '">'
     + '<td style="padding:6px;color:' + (inf?'#8b949e':'#c9d1d9') + ';">' + n
-    + (i===0&&!inf?' <span style="color:#58A6FF;font-size:10px;">escolhido</span>':'')
-    + (inf?' <span style="color:#8b949e;font-size:10px;">informativo</span>':'') + '</td>'
+    + (i===0&&!inf?' <span style="color:#58A6FF;font-size:11px;">escolhido</span>':'')
+    + (inf?' <span style="color:#8b949e;font-size:11px;">informativo</span>':'') + '</td>'
     + '<td><b>' + m.cp + ' W</b></td>'
     + (temPace ? '<td style="color:#79C0FF;">' + (m.pace||'—') + '</td>' : '')
     + '<td style="color:' + (wpOk?'#c9d1d9':'#F85149') + ';">'
     + (m.wp_kj!=null ? m.wp_kj + ' kJ' : '—')
-    + (wpOk?'':' <span style="font-size:10px;">implausível</span>') + '</td>'
+    + (wpOk?'':' <span style="font-size:11px;">implausível</span>') + '</td>'
     + '<td style="color:' + cor + ';">' + m.see_pct + '%</td>'
     + '<td style="color:' + (df<=1?'#F0883E':'#8b949e') + ';">' + df + '</td>'
     + '<td style="color:#8b949e;">' + m.n_pts + '</td>'
@@ -534,7 +536,7 @@ function cpTabela(){
  });
  h += '</table>';
  const rp = CP.relacao_pace_watts;
- if(rp) h += '<p style="color:#79C0FF;font-size:11px;margin-top:6px;">'
+ if(rp) h += '<p style="color:#79C0FF;font-size:12px;margin-top:6px;">'
    + (rp.suficiente && rp.metodo==='custo'
       ? 'Pace do CP de cada modelo: o equivalente em plano, com o teu custo habitual ('
         + String(rp.custo_habitual).replace('.',',') + ' W/kg ÷ m/s, ' + rp.n + ' corridas) e '
@@ -548,9 +550,9 @@ function cpTabela(){
         + 'de potências.'
       : 'Sem pace: ' + (rp.nota || rp.erro || 'dados insuficientes'))
    + '</p>';
- if((CP.modelos_no_limite||[]).length) h += '<p style="color:#8b949e;font-size:11px;margin-top:6px;">Sem solução (CP preso ao limite do ajuste): '
+ if((CP.modelos_no_limite||[]).length) h += '<p style="color:#8b949e;font-size:12px;margin-top:6px;">Sem solução (CP preso ao limite do ajuste): '
    + CP.modelos_no_limite.join(', ') + '.</p>';
- h += '<p style="color:#8b949e;font-size:11px;margin-top:6px;">Só o M1, o M2 e o M3 disputam o escolhido; os outros são informativos. '
+ h += '<p style="color:#8b949e;font-size:12px;margin-top:6px;">Só o M1, o M2 e o M3 disputam o escolhido; os outros são informativos. '
   + (CP.nota_see||'') + '</p>';
  document.getElementById('cpModelos').innerHTML = h;
 }
@@ -596,7 +598,7 @@ function cpDraw(){
   if(paceEq(pv)){ g.fillStyle='#E3B341'; g.textAlign='left';
    g.fillText(paceEq(pv), PL+w+6, y+4); g.fillStyle='#8b949e'; }
  }
- if(RUNEQ){ g.textAlign='left'; g.fillStyle='#E3B341'; g.font='10px sans-serif';
+ if(RUNEQ){ g.textAlign='left'; g.fillStyle='#E3B341'; g.font='11px sans-serif';
   g.fillText('pace eq. /km', PL+w+6, PT+h+18); g.fillStyle='#8b949e'; g.font='11px sans-serif'; }
  [1,10,60,180,300,720,1200,3600,7200].forEach(function(t){
   if(t<tmin||t>tmax) return;
@@ -613,7 +615,7 @@ function cpDraw(){
  const faixa = function(a,b,cor,rot){
   const ya=Y(Math.max(a,pmin)), yb=Y(Math.min(b,pmax)); if(ya<=yb) return;
   g.fillStyle=cor; g.globalAlpha=0.07; g.fillRect(PL,yb,w,ya-yb); g.globalAlpha=1;
-  g.font='10px sans-serif'; g.textAlign='right'; g.fillText(rot, PL+w-4, yb+12); g.globalAlpha=1;
+  g.font='11px sans-serif'; g.textAlign='right'; g.fillText(rot, PL+w-4, yb+12); g.globalAlpha=1;
  };
  if(cp0){
   faixa(cp0, pmax, '#F85149', 'severo');
@@ -624,7 +626,7 @@ function cpDraw(){
  const jn = CP.janela_cp || [120,1200];
  if(jn[0]>=tmin){
   g.fillStyle='#58A6FF'; g.globalAlpha=0.05; g.fillRect(X(jn[0]),PT,X(jn[1])-X(jn[0]),h);
-  g.globalAlpha=1; g.font='10px sans-serif'; g.textAlign='center';
+  g.globalAlpha=1; g.font='11px sans-serif'; g.textAlign='center';
   g.fillText('janela 2–20 min', (X(jn[0])+X(jn[1]))/2, PT+12); g.globalAlpha=1;
  }
  // curva completa da season
@@ -699,7 +701,7 @@ function cpDraw(){
   +((CP.pontos_atividade||[]).length?'; '+CP.pontos_atividade.length+' pontos juntados das atividades':'')
   +'. Os valores estão nas tabelas «MMP usados» e «Pontos juntados».');
  // legenda
- g.textAlign='left'; g.font='10px sans-serif';
+ g.textAlign='left'; g.font='11px sans-serif';
  nomes.slice(0,6).forEach(function(n,i){
   g.fillStyle=CP_CORES[i%CP_CORES.length];
   g.fillText(n, XR+6, PT+14+i*13);
@@ -836,7 +838,7 @@ function cpVeloDraw(){
  g.strokeStyle='#58A6FF'; g.setLineDash([5,4]);
  g.beginPath(); g.moveTo(PL,Y(media)); g.lineTo(PL+w,Y(media)); g.stroke();
  g.setLineDash([]);
- g.fillStyle='#58A6FF'; g.textAlign='left'; g.font='10px sans-serif';
+ g.fillStyle='#58A6FF'; g.textAlign='left'; g.font='11px sans-serif';
  g.fillText('média ' + (media/1000).toFixed(2) + ' kJ ±10%', PL+4, Y(media)-5);
 
  g.font='11px sans-serif';
@@ -850,7 +852,7 @@ function cpVeloDraw(){
  });
  g.textAlign='center'; g.fillStyle='#8b949e';
  g.fillText('Potência (W)', PL+w/2, PT+h+22);
- g.textAlign='left'; g.font='10px sans-serif';
+ g.textAlign='left'; g.font='11px sans-serif';
  g.fillStyle='#3FB950'; g.fillText('\u25CF dentro da janela', PL+4, PT+12);
  g.fillStyle='#F0883E'; g.fillText('\u25CF fora', PL+124, PT+12);
 }
@@ -878,24 +880,24 @@ function cpPontosAtvRender(){
  const nf=x=>String(x).replace('.',',');
  const nAj=ps.filter(p=>p.no_ajuste).length;
  let h='<h3 style="font-size:13px;color:#8b949e;margin:10px 0 4px;">Pontos juntados das atividades ◆</h3>'
-  +'<div style="font-size:11px;color:#8b949e;">Esforços máximos de 1 a 60 min que juntaste a partir da página de cada sessão. «Só validação» mostra o erro de cada modelo fora dos pontos do ajuste; «entra no ajuste» junta-o aos pontos do ajuste da season dele (na mesma duração fica o maior; a regra dos duplicados aplica-se). '
+  +'<div style="font-size:12px;color:#8b949e;">Esforços máximos de 1 a 60 min que juntaste a partir da página de cada sessão. «Só validação» mostra o erro de cada modelo fora dos pontos do ajuste; «entra no ajuste» junta-o aos pontos do ajuste da season dele (na mesma duração fica o maior; a regra dos duplicados aplica-se). '
   +nAj+' no ajuste agora.</div>'
   +'<table style="width:100%;border-collapse:collapse;font-size:12px;margin-top:4px;"><tr style="color:#8b949e;text-align:left;border-bottom:1px solid #21262d;">'
   +'<th style="padding:5px;">Sessão</th><th>Duração</th><th>Potência</th>'+nomes.map(n=>'<th>'+n+'</th>').join('')+'<th>Uso</th><th></th></tr>';
  ps.forEach(function(p){
   const risc=p.excluido?'text-decoration:line-through;color:#8b949e;':'';
   h+='<tr style="border-bottom:1px solid #161b22;'+risc+'"><td style="padding:5px;"><a href="/activity/'+p.activity_id+'" style="color:inherit;">'+p.data+'</a>'
-   +' <span style="color:#8b949e;font-size:11px;">'+(p.season||'')+'</span></td><td>'+cpMmss(p.t)+'</td><td><b>'+Math.round(p.w)+' W</b></td>'
+   +' <span style="color:#8b949e;font-size:12px;">'+(p.season||'')+'</span></td><td>'+cpMmss(p.t)+'</td><td><b>'+Math.round(p.w)+' W</b></td>'
    +nomes.map(function(n){const v=cpModeloEm(n,p.t); if(v==null) return '<td style="color:#8b949e;">—</td>';
      const e=(p.w/v-1)*100; const c=Math.abs(e)<=2?'#3FB950':Math.abs(e)<=5?'#E3B341':'#F0883E';
      return '<td>'+Math.round(v)+' W · <span style="color:'+c+';">'+(e>0?'+':'')+nf(e.toFixed(1))+' %</span></td>';}).join('')
    +'<td>'+(p.excluido?'sessão «Não conta»':'<select data-aid="'+p.activity_id+'" data-t="'+p.t+'" data-acao="uso" onchange="cpPontoAtv(this)">'
      +'<option value="validacao"'+(p.uso!=='ajuste'?' selected':'')+'>só validação</option>'
      +'<option value="ajuste"'+(p.uso==='ajuste'?' selected':'')+'>entra no ajuste</option></select>'
-     +(p.uso==='ajuste'&&!p.no_ajuste?' <span style="color:#8b949e;font-size:11px;">(outra season)</span>':''))+'</td>'
+     +(p.uso==='ajuste'&&!p.no_ajuste?' <span style="color:#8b949e;font-size:12px;">(outra season)</span>':''))+'</td>'
    +'<td><button data-aid="'+p.activity_id+'" data-t="'+p.t+'" data-acao="tirar" onclick="cpPontoAtv(this)">Tirar</button></td></tr>';
  });
- box.innerHTML=h+'</table><div style="font-size:11px;color:#8b949e;margin-top:3px;">Erro = observado ÷ modelo − 1. Verde até 2 %, amarelo até 5 %.</div>';
+ box.innerHTML=h+'</table><div style="font-size:12px;color:#8b949e;margin-top:3px;">Erro = observado ÷ modelo − 1. Verde até 2 %, amarelo até 5 %.</div>';
 }
 function cpPontoAtv(el){
  const acao=el.dataset.acao, mod=document.getElementById('cpModalidade').value;
@@ -913,7 +915,7 @@ function cpTetoRender(){
  const box=document.getElementById('cpTeto'); if(!box) return;
  const tp=(CP||{}).teto_pmax||{};
  const mod=document.getElementById('cpModalidade').value;
- const nota='<div style="font-size:11px;color:#8b949e;">Teto da potência de 1 s no '+mod+': <b>'
+ const nota='<div style="font-size:12px;color:#8b949e;">Teto da potência de 1 s no '+mod+': <b>'
    +Math.round(tp.teto_w||0)+' W</b>'+(tp.gravado?' (actualizado por ti)':' (padrão)')
    +'. Uma sessão com um valor acima fica fora da curva.</div>';
  const ac=tp.acima||[];
@@ -992,7 +994,7 @@ function cpConcRender(){
  h += al.length
   ? '<p style="color:#F0883E;font-size:12px;margin:6px 0 0;">⚠ ' + al.join(' · ') + '</p>'
   : '<p style="color:#3FB950;font-size:12px;margin:6px 0 0;">Sem incoerências.</p>';
- h += '<p style="color:#8b949e;font-size:11px;margin:4px 0 0;">Em média o CP fica ' + d + ' W acima do MLSS, com limites de '
+ h += '<p style="color:#8b949e;font-size:12px;margin:4px 0 0;">Em média o CP fica ' + d + ' W acima do MLSS, com limites de '
   + lc[0] + ' a +' + lc[1] + ' W entre pessoas (meta-análise de Micheli et al., 2025). Perfil gravado: MLSS = '
   + ((CONC.mlss||{}).fonte||'—') + '; FatMax = ' + ((CONC.fatmax||{}).fonte||'—')
   + '. VO\u2082max pela potência de 5 min (Sitko: ciclismo, subestima ~6,6).</p>';
@@ -1040,7 +1042,7 @@ function cpResidDraw(){
     ? (r.erro_w>=0 ? 'rgba(63,185,80,0.65)' : 'rgba(248,81,73,0.65)')
     : 'rgba(139,148,158,0.45)';
   g.fillRect(cx-bw/2, Math.min(y,y0), bw, Math.abs(y-y0)||1);
-  g.fillStyle='#c9d1d9'; g.textAlign='center'; g.font='10px sans-serif';
+  g.fillStyle='#c9d1d9'; g.textAlign='center'; g.font='11px sans-serif';
   g.fillText((r.erro_w>0?'+':'')+r.erro_w, cx, y + (r.erro_w>=0?-6:14));
   g.fillStyle='#8b949e';
   g.fillText(Math.round(r.t/60*10)/10+'min', cx, PT+h+16);
@@ -1059,11 +1061,11 @@ function cpAnalise(){
  const noAjuste = rs.filter(r=>r.no_ajuste);
  const maxErro = noAjuste.length
    ? Math.max.apply(null, noAjuste.map(r=>Math.abs(r.erro_pct))) : null;
- let h = '<p style="font-size:11px;color:#8b949e;"><b style="color:#c9d1d9;">W\u2032 ponto a ponto</b>: '
+ let h = '<p style="font-size:12px;color:#8b949e;"><b style="color:#c9d1d9;">W\u2032 ponto a ponto</b>: '
   + 't × (P − CP) em cada duração; devia ser constante. Verde dentro de '
   + Math.round(jn[0]/60) + '–' + Math.round(jn[1]/60) + ' min, laranja fora.'
   + (v && vj ? ' Varia ' + v.metricas.cv + '% em todos e ' + vj.metricas.cv + '% na janela.' : '')
-  + '</p><p style="font-size:11px;color:#8b949e;"><b style="color:#c9d1d9;">Resíduos</b>: '
+  + '</p><p style="font-size:12px;color:#8b949e;"><b style="color:#c9d1d9;">Resíduos</b>: '
   + 'observado menos previsto. Cinzentos ficaram fora do ajuste.'
   + (maxErro!=null ? ' Maior erro no ajuste ' + maxErro + '%.' : '');
  const fora = rs.filter(r=>!r.no_ajuste && !r.validacao);
@@ -1080,7 +1082,7 @@ function cpAnalise(){
 
 function cpGloss(){
  const m = (CP.modelos||{})[(CP.melhor||{}).nome] || {};
- const li = (t,d)=>'<p style="font-size:11px;color:#8b949e;margin:3px 0;"><b style="color:#c9d1d9;">'+t+'</b>: '+d+'</p>';
+ const li = (t,d)=>'<p style="font-size:12px;color:#8b949e;margin:3px 0;"><b style="color:#c9d1d9;">'+t+'</b>: '+d+'</p>';
  document.getElementById('cpGlossario').innerHTML =
   li('Pontos','os MMP das power curves da Intervals.icu')
   + li('Curvas','P(t) = CP + W\u2032/t de cada modelo; a mais grossa é o escolhido')
@@ -1099,17 +1101,17 @@ function cpDetalhe(){
   const v = par[1]; if(!v) return;
   h += '<p style="font-size:12px;margin:4px 0;"><b style="color:#8b949e;">'
     + par[0] + ' (n=' + v.n + ')</b> — ' + v.classificacao
-    + '<br><span style="color:#8b949e;font-size:11px;">CV do W\u2032 = '
+    + '<br><span style="color:#8b949e;font-size:12px;">CV do W\u2032 = '
     + v.metricas.cv + '% · média ' + Math.round(v.metricas.mean/1000*100)/100
     + ' kJ · a tendência contra a potência explica '
     + v.metricas.efeito_declive_pct + '% do W\u2032</span></p>';
  });
- h += '<p style="color:#8b949e;font-size:11px;">Veloclinic: se o modelo de CP'
+ h += '<p style="color:#8b949e;font-size:12px;">Veloclinic: se o modelo de CP'
    + ' descrevesse bem o atleta, o W\u2032 calculado em cada ponto'
    + ' (t × (P − CP)) seria constante. A dispersão é o diagnóstico. Comparar'
    + ' as duas linhas diz se a inconsistência vem do modelo ou apenas dos'
    + ' pontos fora da janela onde ele é válido.</p>';
- h += '<table style="border-collapse:collapse;font-size:11px;">'
+ h += '<table style="border-collapse:collapse;font-size:12px;">'
   +'<tr style="color:#8b949e;text-align:left;"><th style="padding-right:16px;">Duração</th>'
   +'<th style="padding-right:16px;">Watts</th><th style="padding-right:16px;">Data</th>'
   +'<th>Season</th></tr>';
@@ -1191,13 +1193,13 @@ function cpFiabilidade(){
   if(!f.ok){ box.innerHTML='<span style="color:#8b949e;font-size:12px;">fiabilidade indisponível'+(f.erro?': '+f.erro:'')+'</span>'; return; }
   const COR={fidedigno:'#3FB950',possivel:'#E3B341',erro:'#F85149',configuracao:'#8b949e',sem_teste:'#8b949e',sem_referencia:'#8b949e'};
   const ORD={fidedigno:0,possivel:1,erro:2,sem_teste:3,configuracao:4,sem_referencia:5};
-  const tag=c=>'<span style="font-size:11px;padding:1px 7px;border-radius:10px;border:1px solid '+COR[c.veredicto]+';color:'+COR[c.veredicto]+';">'+(c.rotulo_veredicto||c.veredicto)+'</span>';
+  const tag=c=>'<span style="font-size:12px;padding:1px 7px;border-radius:10px;border:1px solid '+COR[c.veredicto]+';color:'+COR[c.veredicto]+';">'+(c.rotulo_veredicto||c.veredicto)+'</span>';
   const vs=c=>c.vies==null?'—':(c.vies>0?'+':'')+String(c.vies).replace('.',',')+(c.unidade==='bpm'?' bpm':' %');
   const uv=(v,c)=>v==null?'—':Math.round(v)+(c.unidade==='bpm'?' bpm':' W');
   const cs=(f.campos||[]).slice().sort((a,b)=>(ORD[a.veredicto]-ORD[b.veredicto])||(a.rotulo<b.rotulo?-1:1));
   const th='style="padding:6px;"';
   let h='<h3 style="font-size:13px;color:#8b949e;margin-top:16px;">Fiabilidade dos campos da Intervals.icu</h3>'
-   +'<div style="font-size:11px;color:#8b949e;">Moxy/VST: média do BP1 ou do BP2 dos testes. Observado: média, nessas mesmas seasons, da mediana do campo nas sessões. Mediana de cada campo na season de cada teste Moxy, contra o BP1 (limiar aeróbio) ou o BP2 (limiar) desse teste; os campos em FC comparam-se em bpm. '
+   +'<div style="font-size:12px;color:#8b949e;">Moxy/VST: média do BP1 ou do BP2 dos testes. Observado: média, nessas mesmas seasons, da mediana do campo nas sessões. Mediana de cada campo na season de cada teste Moxy, contra o BP1 (limiar aeróbio) ou o BP2 (limiar) desse teste; os campos em FC comparam-se em bpm. '
    +f.n_testes_moxy+' teste'+(f.n_testes_moxy===1?'':'s')+' Moxy nesta modalidade. Recalculado a cada visita: um campo com erro continua a ser lido e volta a contar quando passar a regra.</div>'
    +'<table style="width:100%;border-collapse:collapse;font-size:12px;margin-top:6px;">'
    +'<tr style="color:#8b949e;text-align:left;border-bottom:1px solid #21262d;"><th '+th+'>Campo</th><th>Moxy/VST</th><th>Observado</th><th>Contra o Moxy</th><th>DP</th><th>Contra o CP</th><th>Testes</th><th>Acompanha o CP</th><th>Veredicto</th><th>Porquê</th></tr>';
@@ -1207,9 +1209,9 @@ function cpFiabilidade(){
     +'<td>'+vs(c)+'</td><td style="color:#8b949e;">'+(c.dp==null?'—':String(c.dp).replace('.',','))+'</td>'
     +'<td>'+(c.vies_cp_pct==null?'—':(c.vies_cp_pct>0?'+':'')+String(c.vies_cp_pct).replace('.',',')+' %')+'</td>'
     +'<td>'+(c.n||0)+'</td><td style="color:#8b949e;">'+(c.r_cp==null?'—':'r = '+String(c.r_cp).replace('.',','))+'</td>'
-    +'<td>'+tag(c)+'</td><td style="color:#8b949e;font-size:11px;">'+(c.motivo||'')+'</td></tr>';
+    +'<td>'+tag(c)+'</td><td style="color:#8b949e;font-size:12px;">'+(c.motivo||'')+'</td></tr>';
   });
-  h+='</table><div style="font-size:11px;color:#8b949e;margin-top:4px;">Fidedigno: |viés| ≤ '+f.regras.fidedigno_pct+' % (ou '+f.regras.fidedigno_bpm+' bpm) em 2 ou mais testes · Possível: ≤ '
+  h+='</table><div style="font-size:12px;color:#8b949e;margin-top:4px;">Fidedigno: |viés| ≤ '+f.regras.fidedigno_pct+' % (ou '+f.regras.fidedigno_bpm+' bpm) em 2 ou mais testes · Possível: ≤ '
    +f.regras.possivel_pct+' % (ou '+f.regras.possivel_bpm+' bpm), ou só 1 teste · Erro: acima disso. No consenso entram só os fidedignos e o Moxy; os possíveis só no limiar aeróbio, quando não há Moxy.</div>';
   // evolucao por season
   const ev=f.evolucao||[];
@@ -1223,11 +1225,11 @@ function cpFiabilidade(){
     +nomes.map(n=>'<th style="color:'+COR[vc[n]]+';">'+n+'</th>').join('')+'</tr>';
    ev.slice().reverse().forEach(function(e){
     const r=v=>v==null?'—':Math.round(v);
-    h+='<tr style="border-bottom:1px solid #161b22;"><td style="padding:6px;">'+e.season+(e.teste?' <span style="color:#8b949e;font-size:11px;">(teste '+e.teste+')</span>':'')+'</td>'
+    h+='<tr style="border-bottom:1px solid #161b22;"><td style="padding:6px;">'+e.season+(e.teste?' <span style="color:#8b949e;font-size:12px;">(teste '+e.teste+')</span>':'')+'</td>'
      +'<td><b>'+r(e.cp_w)+'</b></td><td>'+r(e.bp1_w)+'</td><td>'+r(e.bp2_w)+'</td>'
      +nomes.map(n=>{const x=e.campos[n]; return '<td style="color:'+(x?COR[vc[n]]:'#8b949e')+';">'+(x?Math.round(x.v)+(x.un==='bpm'?' bpm':''):'—')+'</td>';}).join('')+'</tr>';
    });
-   h+='</table><div style="font-size:11px;color:#8b949e;margin-top:4px;">Watts, menos onde diz bpm. A cor de cada campo é o seu veredicto.</div>';
+   h+='</table><div style="font-size:12px;color:#8b949e;margin-top:4px;">Watts, menos onde diz bpm. A cor de cada campo é o seu veredicto.</div>';
   }
   box.innerHTML=h;
  }).catch(e=>{ box.innerHTML='<span style="color:#8b949e;font-size:12px;">erro: '+e.message+'</span>'; });
@@ -1332,7 +1334,7 @@ function histTabela(){
    + '<td style="color:#8b949e;">' + c(r.peso_kg) + '</td>'
    + '<td><button class="cpDel" data-dt="' + dt + '" data-sea="'
    + (r.season||'') + '" style="background:none;border:none;color:#F85149;'
-   + 'font-size:11px;cursor:pointer;padding:0;">apagar</button></td>'
+   + 'font-size:12px;cursor:pointer;padding:0;">apagar</button></td>'
    + '</tr>';
  });
  h += '</table>';
@@ -1375,7 +1377,7 @@ function cpSeasonsRender(d){
      return '<tr style="border-bottom:1px solid #161b22;"><td style="padding:6px;">' + l.season + '</td>'
       + '<td style="color:#8b949e;">' + l.data_referencia + '</td>'
       + '<td><b>' + (l.cp_w!=null ? f(l.cp_w,1) + ' W' : '—') + '</b>'
-      + (l.gravado_cp_w!=null ? ' <span style="color:#8b949e;font-size:11px;">era ' + f(l.gravado_cp_w,1) + '</span>' : '') + '</td>'
+      + (l.gravado_cp_w!=null ? ' <span style="color:#8b949e;font-size:12px;">era ' + f(l.gravado_cp_w,1) + '</span>' : '') + '</td>'
       + '<td>' + (l.wp_j!=null ? f(l.wp_j/1000,1) + ' kJ' : '—') + '</td>'
       + '<td style="color:#8b949e;">' + (l.see_pct!=null ? f(l.see_pct,2) + '%' : '—') + '</td>'
       + '<td style="color:#8b949e;">' + (l.modelo||'') + '</td>'

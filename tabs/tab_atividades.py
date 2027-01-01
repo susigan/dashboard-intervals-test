@@ -5,6 +5,7 @@ from api_client import fetch_activities, cache_info, norm_tipo, num, kj_da_ativi
 import re
 import export
 import db as _db
+import carga_zonas
 
 _DATA_NOME = re.compile(r'^\d{4}-\d{2}-\d{2}$')
 
@@ -51,6 +52,9 @@ def api_data():
             'tags': [t for t in (a.get('tags') or []) if t],
         })
 
+    # Carga Z por semana e fase do mês: sempre com todas as atividades, antes de type/limit
+    cz = carga_zonas.calcular(out, ciclicos=CICLICOS)
+
     limit = request.args.get('limit', type=int)
     atype = request.args.get('type', type=str)
     if atype:
@@ -59,7 +63,8 @@ def api_data():
         out = out[:limit]
     todas_tags = sorted({t for r in out for t in r['tags']})
     return jsonify({'status': 'OK', 'total': len(out), 'cores': CORES_MOD, 'ciclicos': CICLICOS,
-                    'tags': todas_tags, 'activities': out})
+                    'tags': todas_tags, 'activities': out,
+                    'semanas': cz['semanas'], 'meses': cz['meses']})
 
 
 LIMITE_IDS_CSV = 20000
@@ -198,6 +203,39 @@ BODY = r"""
 .act.semrpe{background:#1c2128;border:1px dashed #484f58}
 .mais{display:block;margin:4px auto 0}
 .mais[hidden]{display:none}
+.fase{position:sticky;top:0;z-index:5;background:#0e1117;border-bottom:1px solid #21262d;margin:0 0 10px;padding:8px 0;font-size:13px;color:#c9d1d9;display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px;line-height:1.4;font-variant-numeric:tabular-nums}
+.fase .m{font-weight:600;color:#e6e6e6}
+.fase .f{font-weight:700}
+.fase .s{color:#8b949e}
+.fase .q{width:24px;height:24px;border-radius:50%;border:1px solid #30363d;background:#161b22;color:#c9d1d9;font:inherit;font-size:12px;cursor:pointer;padding:0}
+.fase .q:focus-visible{outline:2px solid #58A6FF;outline-offset:2px}
+.fase .pq{flex-basis:100%;color:#8b949e;font-size:12.5px}
+.cz{display:flex;align-items:baseline;gap:10px;font-variant-numeric:tabular-nums}
+.cz .cl{font-size:17px;font-weight:700;line-height:1.15}
+.cz .v{font-size:14px;font-weight:600;color:#e6e6e6}
+.cz .pm{font-size:12px;color:#8b949e}
+.cz-d{font-size:12px;color:#c9d1d9;font-variant-numeric:tabular-nums}
+.cz-d span,.cz-c{color:#8b949e;font-size:12px}
+.mesbloco{display:flex;gap:8px;align-items:stretch}
+.mes-lado{flex:none;width:28px;border-radius:8px;background:color-mix(in srgb,var(--c) 22%,#161b22);border:1px solid #21262d;margin:0 0 16px}
+.mes-lado span{position:sticky;top:76px;display:block;writing-mode:vertical-rl;transform:rotate(180deg);padding:12px 0;font-size:12.5px;color:#e6e6e6;white-space:nowrap;margin:0 auto}
+.mes-lado b{font-weight:700}
+.mes-semanas{flex:1;min-width:0}
+.meses{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,360px),1fr));gap:12px}
+.mc{background:#161b22;border:1px solid #21262d;border-radius:8px;padding:12px 14px;display:flex;flex-direction:column;gap:10px;font-variant-numeric:tabular-nums}
+.mc h2{margin:0;border:0;padding:0;font-size:16px;color:#e6e6e6;display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline}
+.mc h2 .f{font-size:16px;font-weight:700}
+.mc .s{color:#8b949e;font-size:12px}
+.mc .k{display:flex;flex-wrap:wrap;gap:6px 16px}
+.mc .k div{display:flex;flex-direction:column}
+.mc .k b{font-size:16px;font-weight:700;color:#e6e6e6}
+.mc .k span{font-size:11.5px;color:#8b949e}
+.mc table{font-size:12.5px;width:100%}
+.mc th{position:static;cursor:default;padding:4px 6px;font-size:11px}
+.mc td{padding:4px 6px;border-bottom:1px solid #21262d;white-space:nowrap}
+.mc td.n,.mc th.n{text-align:right}
+.mc .cls{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:12px}
+.mc .cls span{padding:1px 8px;border-radius:10px;background:#0d1117;border:1px solid #30363d}
 .vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 :is(.act,.vista button,.mais):focus-visible{outline:2px solid #58A6FF;outline-offset:2px}
 </style>
@@ -205,6 +243,7 @@ BODY = r"""
   <div class="vista" role="group" aria-label="Vista">
     <button type="button" id="vCal" aria-pressed="true">Calendário</button>
     <button type="button" id="vTab" aria-pressed="false">Tabela</button>
+    <button type="button" id="vMes" aria-pressed="false">Meses</button>
   </div>
   <input id="search" placeholder="Procurar nome...">
   <select id="typeFilter"><option value="">Todos os tipos</option></select>
@@ -219,6 +258,7 @@ BODY = r"""
 </div>
 <div class="count" id="count"></div>
 <div id="vistaCal">
+  <div class="fase" id="faseBar" role="status" aria-live="polite"></div>
   <div class="escala" id="escala"></div>
   <div>
     <div class="rolo" style="border:0;background:none"><div class="cal-cab" aria-hidden="true"><div>Seg</div><div>Ter</div><div>Qua</div><div>Qui</div><div>Sex</div><div>Sáb</div><div>Dom</div><div>Extra</div></div></div>
@@ -226,6 +266,7 @@ BODY = r"""
   </div>
   <button type="button" class="mais" id="btnMais" hidden>Mostrar mais 8 semanas</button>
 </div>
+<div id="vistaMes" hidden></div>
 <div class="wrap" id="vistaTab" hidden><table>
   <thead><tr id="head"></tr></thead>
   <tbody id="body"><tr><td class="loading">A carregar...</td></tr></tbody>
@@ -257,6 +298,7 @@ function filtrados(){
 
 function render(){
  if(VISTA==='cal')return renderCal();
+ if(VISTA==='mes')return renderMes();
  let rows=filtrados();
  rows.sort(function(a,b){var x=a[sortKey],y=b[sortKey];
   if(Array.isArray(x))x=x.join(',');
@@ -289,6 +331,79 @@ const MES=['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','de
 function nf(v,d){return Number(v).toLocaleString('pt-PT',{minimumFractionDigits:d,maximumFractionDigits:d});}
 function hm(m){m=Math.round(m);return m>=60?Math.floor(m/60)+'h'+String(m%60).padStart(2,'0'):m+' min';}
 function isoDia(d){return d.toISOString().slice(0,10);}
+let SEMZ={},MESZ=[];
+const CLCOR={Base:ZCOR[0],Threshold:ZCOR[1],VO2:ZCOR[2],'Recuperação':'#8b949e'};
+const MESES_L=['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
+function sinal(v,f){return (v>0?'+':v<0?'−':'±')+f(Math.abs(v));}
+function blocoCargaZ(seg){
+ const w=SEMZ[seg];if(!w)return '';
+ let cl,cor='#8b949e';
+ if(w.estado==='sem treino')cl='sem treino';
+ else if(w.estado==='dados incompletos')cl='dados incompletos';
+ else if(w.classe){cl=w.classe;cor=CLCOR[w.classe];}
+ else cl=w.estado==='em curso'?'—':'sem referência';
+ const emCurso=w.estado==='em curso'?' <span class="pm">em curso</span>':'';
+ const dif=(w.var_carga_pct!=null||w.var_horas_min!=null)?'<div class="cz-d">'+
+   (w.var_carga_pct!=null?sinal(w.var_carga_pct,x=>x+' %'):'–')+' · '+(w.var_horas_min!=null?sinal(w.var_horas_min,hm):'–')+' <span>vs semana anterior</span></div>':'';
+ const cob=w.treinos&&w.com_zonas<w.treinos?'<div class="cz-c">'+w.com_zonas+' de '+w.treinos+' treinos com zonas</div>':'';
+ const ref=w.referencia?'referência '+nf(w.referencia,0)+(w.corte_base?' · Base < '+nf(w.corte_base,2)+' /min':''):'sem referência: menos de 6 semanas válidas nas 12 anteriores';
+ return '<div class="bl"><h3>Carga Z</h3><div class="cz"><span class="cl" style="color:'+cor+'">'+cl+'</span>'+
+  (w.carga?'<span class="v">'+nf(w.carga,0)+'</span><span class="pm">'+(w.por_min!=null?nf(w.por_min,2)+' /min':'')+'</span>':'')+emCurso+'</div>'+
+  dif+cob+'<div class="cz-c">'+ref+'</div></div>';
+}
+function mesDaSemana(seg){const d=new Date(seg+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+3);return [d.getUTCFullYear(),d.getUTCMonth()+1];}
+function textoFase(a,m){
+ const x=MESZ.find(o=>o.ano===a&&o.mes===m);
+ const nome='<span class="m">'+MESES_L[m-1]+' '+a+'</span>';
+ if(!x||!x.semanas)return nome+'<span class="s">· Fase: ainda sem dados (nenhuma semana completa)</span>';
+ if(!x.fase)return nome+'<span class="s">· Fase: sem referência (menos de 6 semanas válidas antes do mês)</span>';
+ const pp=x.dif.map((v,k)=>'Z'+(k+1)+' '+(v>0?'+':v<0?'−':'±')+nf(Math.abs(v),1)).join(' · ');
+ return nome+'<span>· Fase: <span class="f" style="color:'+CLCOR[x.fase]+'">'+x.fase+'</span>'+(x.estado==='provisória'?' <span class="s">(provisória)</span>':'')+'</span>'+
+  (x.nivel?'<span>· '+x.nivel+'</span>':'')+
+  '<span>· '+x.pct.map((v,k)=>'Z'+(k+1)+' '+nf(v,0)+' %').join(' · ')+'</span>'+
+  '<span>· HIT '+nf(x.dias_hit,1)+' dias/sem</span>'+
+  '<button type="button" class="q" aria-expanded="false" aria-controls="fasePq" aria-label="Porquê esta fase">?</button>'+
+  '<div class="pq" id="fasePq" hidden>'+x.porque+'. Diferença para as 12 semanas anteriores: '+pp+' pontos. HIT '+nf(x.dias_hit,1)+' (ref. '+nf(x.hit_ref,1)+') e MIT '+nf(x.dias_mit,1)+' (ref. '+nf(x.mit_ref,1)+') dias/sem. '+x.semanas+' semana'+(x.semanas===1?'':'s')+' completa'+(x.semanas===1?'':'s')+'.</div>';
+}
+function abrirMes(k){
+ const [a,m]=k.split('-').map(Number),x=MESZ.find(o=>o.ano===a&&o.mes===m);
+ const f=x&&x.fase,cor=f?CLCOR[f]:'#8b949e';
+ return '<div class="mesbloco"><div class="mes-lado" style="--c:'+cor+'"><span>'+MESES_L[m-1]+' '+a+' · <b style="color:'+cor+'">'+(f||'sem fase')+'</b>'+(x&&x.estado==='provisória'?' (provisória)':'')+'</span></div><div class="mes-semanas">';
+}
+function dataCurta(s){const d=new Date(s+'T12:00:00Z');return d.getUTCDate()+' '+MES[d.getUTCMonth()];}
+function renderMes(){
+ const el=document.getElementById('vistaMes');
+ const l=MESZ.filter(x=>x.resumo&&x.semanas_mes).slice(-13).reverse();
+ el.innerHTML='<p class="sub" style="margin:0 0 12px">Cada semana (seg–dom) conta para o mês da sua quinta-feira. Os totais usam todas as atividades e não dependem dos filtros.</p><div class="meses">'+l.map(function(x){
+  const r=x.resumo,mods=r.modalidades,ks=Object.keys(mods).sort((a,b)=>mods[b].min-mods[a].min);
+  const sm=(f,lst)=>(lst||ks).reduce((t,k)=>t+((mods[k]||{})[f]||0),0),cic=ks.filter(k=>CIC.indexOf(k)!==-1);
+  const zt=r.zonas_min[0]+r.zonas_min[1]+r.zonas_min[2];
+  const zonas=zt?r.zonas_min.map(function(v,k){const p=100*v/zt;return '<span class="zn" style="color:'+ZCOR[k]+'">Z'+(k+1)+'</span><span class="bar" role="img" aria-label="Z'+(k+1)+' '+nf(p,1)+' %"><i style="width:'+p.toFixed(1)+'%;background:'+ZCOR[k]+'"></i></span><span class="pc">'+nf(p,1)+' %</span><span class="hz">'+hm(v)+'</span>';}).join(''):'<span style="grid-column:1/-1;color:#8b949e">sem tempo por zona</span>';
+  const cl=Object.keys(x.classes||{}).map(k=>'<span><b style="color:'+CLCOR[k]+'">'+x.classes[k]+'</b> '+k+'</span>').join('');
+  return '<article class="mc"><h2>'+MESES_L[x.mes-1]+' '+x.ano+(x.fase?'<span class="f" style="color:'+CLCOR[x.fase]+'">'+x.fase+'</span>':'<span class="s">sem fase</span>')+
+   '<span class="s">'+[x.estado==='provisória'?'provisória':'',x.nivel||''].filter(Boolean).join(' · ')+'</span></h2>'+
+   '<div class="s">'+dataCurta(x.de)+' – '+dataCurta(x.ate)+' · '+x.semanas_mes+' semanas'+(x.porque?' · '+x.porque:'')+'</div>'+
+   '<div class="k"><div><b>'+hm(sm('min'))+'</b><span>total</span></div><div><b>'+hm(sm('min',cic))+'</b><span>cíclicos</span></div><div><b>'+hm(sm('min',['WeightTraining']))+'</b><span>força</span></div>'+
+   '<div><b>'+nf(sm('kj'),0)+'</b><span>kJ</span></div><div><b>'+nf(sm('km'),0)+'</b><span>km</span></div><div><b>'+nf(r.carga,0)+'</b><span>Carga Z</span></div></div>'+
+   '<div class="zonas">'+zonas+'</div>'+
+   '<table><thead><tr><th>Modalidade</th><th class="n">Sessões</th><th class="n">Horas</th><th class="n">km</th><th class="n">kJ</th></tr></thead><tbody>'+
+   ks.map(k=>'<tr><td><span class="dot" style="background:'+(CORES[k]||'#8b949e')+'"></span>'+esc(NOMES[k]||k)+'</td><td class="n">'+mods[k].n+'</td><td class="n">'+hm(mods[k].min)+'</td><td class="n">'+(mods[k].km?nf(mods[k].km,1):'–')+'</td><td class="n">'+(mods[k].kj?nf(mods[k].kj,0):'–')+'</td></tr>').join('')+'</tbody></table>'+
+   (cl?'<div class="cls">Semanas '+cl+'</div>':'')+'</article>';}).join('')+'</div>';
+}
+let FASE_MES='';
+function atualizarFase(){
+ const bar=document.getElementById('faseBar');if(!bar||!bar.getBoundingClientRect||document.getElementById('vistaCal').hidden)return;
+ const lim=bar.getBoundingClientRect().bottom+1;
+ const sec=[].find.call(document.querySelectorAll('#semanas .semana'),s=>s.getBoundingClientRect().bottom>lim);
+ if(!sec)return;
+ const [a,m]=mesDaSemana(sec.dataset.seg),k=a+'-'+m;
+ if(k===FASE_MES)return;FASE_MES=k;
+ bar.innerHTML=textoFase(a,m);
+ const q=bar.querySelector('.q');
+ if(q)q.onclick=function(){const p=document.getElementById('fasePq');p.hidden=!p.hidden;q.setAttribute('aria-expanded',!p.hidden);};
+}
+let faseRaf=0;
+if(typeof window!=='undefined')window.addEventListener('scroll',function(){if(!faseRaf)faseRaf=requestAnimationFrame(function(){faseRaf=0;atualizarFase();});},{passive:true});
 function segundaDe(s){const d=new Date(s+'T12:00:00Z');d.setUTCDate(d.getUTCDate()-(d.getUTCDay()+6)%7);return d;}
 function semanaISO(d){const t=new Date(d);t.setUTCDate(t.getUTCDate()+3);const a=new Date(Date.UTC(t.getUTCFullYear(),0,4));
  return 1+Math.round(((t-a)/864e5-3+((a.getUTCDay()+6)%7))/7);}
@@ -311,7 +426,7 @@ function topoSemana(d0,acts){
  const d6=new Date(d0);d6.setUTCDate(d6.getUTCDate()+6);
  const soma=(l,f)=>l.reduce((x,r)=>x+(Number(f(r))||0),0);
  const cic=acts.filter(r=>CIC.indexOf(r.type)!==-1),forca=acts.filter(r=>r.type==='WeightTraining');
- const zs=[soma(acts,r=>r.z1_sec),soma(acts,r=>r.z2_sec),soma(acts,r=>r.z3_sec)],zt=zs[0]+zs[1]+zs[2];
+ const zs=[soma(cic,r=>r.z1_sec),soma(cic,r=>r.z2_sec),soma(cic,r=>r.z3_sec)],zt=zs[0]+zs[1]+zs[2];
  const comRpe=acts.filter(r=>rpeNum(r)&&r.duration_min),minR=soma(comRpe,r=>r.duration_min);
  const rpeM=minR?soma(comRpe,r=>rpeNum(r)*r.duration_min)/minR:null;
  const mods={};acts.forEach(r=>{mods[r.type]=(mods[r.type]||0)+(r.duration_min||0);});
@@ -323,7 +438,7 @@ function topoSemana(d0,acts){
   '<div class="bl"><h3>Horas</h3><div class="horas"><div><b>'+hm(soma(acts,r=>r.duration_min))+'</b><span>total</span></div>'+
   '<div><b>'+hm(soma(cic,r=>r.duration_min))+'</b><span>cíclicos</span></div><div><b>'+hm(soma(forca,r=>r.duration_min))+'</b><span>força</span></div></div></div>'+
   '<div class="bl"><h3>Zonas · cíclicos</h3><div class="zonas">'+zonas+'</div></div>'+
-  '<div class="bl bl-mod" style="margin-left:auto"><h3>Por modalidade</h3><div class="mods">'+
+  blocoCargaZ(isoDia(d0))+'<div class="bl bl-mod" style="margin-left:auto"><h3>Por modalidade</h3><div class="mods">'+
   Object.keys(mods).sort((a,b)=>mods[b]-mods[a]).map(t=>'<span><span class="dot" style="background:'+(CORES[t]||'#8b949e')+'"></span>'+esc(NOMES[t]||t)+' '+hm(mods[t])+'</span>').join('')+'</div></div>'+
   '</div><div class="sec"><div><span>Sessões</span><b>'+acts.length+'</b></div><div><span>Distância</span><b>'+nf(soma(acts,r=>r.distance_km),1)+' km</b></div>'+
   '<div><span>Trabalho</span><b>'+nf(soma(acts,r=>r.kj),0)+' kJ</b></div><div><span>Load</span><b>'+nf(soma(acts,r=>r.training_load),0)+'</b></div>'+
@@ -341,19 +456,22 @@ function renderCal(){
  // começa na semana mais recente com atividades (ou na semana de hoje, se não houver filtro de datas)
  let s=segundaDe(!ate&&hoje>datas[datas.length-1]?hoje:datas[datas.length-1]);
  const fim=segundaDe(datas[0]);
- let h='',n=0;
+ let h='',n=0,mk='';
  while(s>=fim&&n<N_SEM){
+  const k=mesDaSemana(isoDia(s)).join('-');if(k!==mk){h+=(mk?'</div></div>':'')+abrirMes(k);mk=k;}
   const dias=[0,1,2,3,4,5,6].map(i=>{const d=new Date(s);d.setUTCDate(d.getUTCDate()+i);return isoDia(d);});
   const acts=[].concat.apply([],dias.map(d=>porDia[d]||[]));
-  h+='<section class="semana" aria-label="Semana '+semanaISO(s)+'">'+topoSemana(new Date(s),acts)+'<div class="rolo"><div class="cal-dias">'+
+  h+='<section class="semana" data-seg="'+isoDia(s)+'" aria-label="Semana '+semanaISO(s)+'">'+topoSemana(new Date(s),acts)+'<div class="rolo"><div class="cal-dias">'+
    dias.map(function(d,i){const l=porDia[d]||[];
     return '<div class="dia'+(d===hoje?' hoje':'')+'"><div class="n">'+DSEM[i]+' '+Number(d.slice(8))+'</div><div class="lista">'+
      (l.length?l.map(cardAtv).join(''):'<div class="vazio" aria-hidden="true"></div>')+'</div></div>';}).join('')+
    '<div class="extra" aria-hidden="true"></div></div></div></section>';
   s.setUTCDate(s.getUTCDate()-7);n++;
  }
+ if(mk)h+='</div></div>';
  el.innerHTML=h;
  mais.hidden=!(s>=fim);
+ FASE_MES='';atualizarFase();
 }
 function mudarVista(v){
  VISTA=v;
@@ -361,7 +479,9 @@ function mudarVista(v){
  document.getElementById('vTab').setAttribute('aria-pressed',v==='tab');
  document.getElementById('vistaCal').hidden=v!=='cal';
  document.getElementById('vistaTab').hidden=v!=='tab';
- render();
+ document.getElementById('vMes').setAttribute('aria-pressed',v==='mes');
+ document.getElementById('vistaMes').hidden=v!=='mes';
+ render();FASE_MES='';atualizarFase();
 }
 
 function buildHead(){
@@ -377,6 +497,7 @@ async function load(){
  if(d.error){document.getElementById('sub').textContent='Erro: '+d.error;
   document.getElementById('semanas').innerHTML='<p class="sub">Não foi possível carregar as atividades.</p>';return;}
  data=d.activities||[];CORES=d.cores||{};CIC=d.ciclicos||[];
+ SEMZ={};(d.semanas||[]).forEach(w=>{SEMZ[w.seg]=w;});MESZ=d.meses||[];
  const datas=data.map(r=>r.date).filter(Boolean).sort();
  document.getElementById('sub').textContent=
   data.length+' sessões de '+(datas[0]||'?')+' a '+(datas[datas.length-1]||'?')+
@@ -447,6 +568,7 @@ document.getElementById('btnPacote').onclick=exportarPacote;
 ['typeFilter','tagFilter'].forEach(id=>document.getElementById(id).onchange=render);
 document.getElementById('vCal').onclick=function(){mudarVista('cal');};
 document.getElementById('vTab').onclick=function(){mudarVista('tab');};
+document.getElementById('vMes').onclick=function(){mudarVista('mes');};
 document.getElementById('btnMais').onclick=function(){N_SEM+=8;renderCal();};
 document.getElementById('escala').innerHTML='RPE'+[1,2,3,4,5,6,7,8,9,10].map(function(k){
  return '<span class="sw" style="background:'+RPE_BG[k]+'">'+k+'</span>'+(RPE_TXT[k]?'<span>'+RPE_TXT[k]+'</span>':'');}).join('')+

@@ -94,6 +94,19 @@ def _dados_cp(cpm, modalidade, registos, season, op):
     if overrides or durs:
         dados = cpm.aplicar_ajustes(dados, modalidade, overrides, durs,
                                     excluir_duplicados=sem_dup)
+    # pontos juntados das actividades com uso 'ajuste', da season do ajuste
+    # (ou das de onde vem o conjunto); numa janela/ano, os do periodo
+    pontos = pontos_atividade(modalidade)
+    if season:
+        seas = {season} | set((dados.get('seasons') or {}).values())
+    else:
+        datas = [r.get('date') for r in registos if r.get('date')]
+        lo, hi = (min(datas), max(datas)) if datas else ('', '')
+        pontos = [p for p in pontos if lo <= (p.get('data') or '') <= hi]
+        seas = None
+    dados['pontos_atividade'] = pontos
+    dados['pontos_no_ajuste'] = juntar_pontos_ao_ajuste(
+        dados, pontos, seas, excluidos(modalidade), sem_dup)
     return dados
 
 
@@ -196,6 +209,103 @@ def gravar_teto(modalidade, acao, activity_id, w=None, data=None):
     cn.close()
     limpar_cache_cp_data()
     ddp.upload_em_fundo()
+
+
+# ── pontos juntados a partir da pagina da actividade ─────────────────────
+# Esforcos maximos de 1 a 60 min que o atleta escolheu juntar ao CP Model.
+# 'validacao' (por omissao): so' se mostram e servem para ver qual modelo
+# acerta fora dos pontos do ajuste. 'ajuste': entram nos pontos do ajuste
+# da season deles.
+
+def _tabela_pontos(cn):
+    cn.execute("""CREATE TABLE IF NOT EXISTS cp_pontos_atividade (
+        activity_id TEXT, modalidade TEXT, data TEXT, season TEXT,
+        t INTEGER, w REAL, uso TEXT, criado TEXT,
+        PRIMARY KEY (activity_id, t))""")
+
+
+def pontos_atividade(modalidade, activity_id=None):
+    """[{activity_id, data, season, t, w, uso}] desta modalidade."""
+    try:
+        import drive_db_perfil as ddp
+        cn = ddp.get_conn()
+        _tabela_pontos(cn)
+        q = ("SELECT activity_id, data, season, t, w, uso FROM cp_pontos_atividade "
+             "WHERE modalidade = ?")
+        a = [modalidade]
+        if activity_id:
+            q += " AND activity_id = ?"
+            a.append(str(activity_id))
+        rows = cn.execute(q + " ORDER BY data, t", a).fetchall()
+        cn.close()
+    except Exception:
+        return []
+    # a season e' lida de novo da data: se as seasons mudarem na
+    # Intervals.icu, o ponto acompanha (a gravada fica so' de registo)
+    try:
+        from config import season_de
+        from api_client import seasons_do_atleta
+        marcos = seasons_do_atleta() or []
+    except Exception:
+        season_de, marcos = None, []
+    return [{'activity_id': r[0], 'data': r[1],
+             'season': season_de(r[1], marcos) if season_de else r[2],
+             't': int(r[3]), 'w': float(r[4]), 'uso': r[5] or 'validacao'}
+            for r in rows]
+
+
+def gravar_ponto(modalidade, acao, activity_id, t, w=None, data=None, uso=None):
+    """acao 'juntar' | 'tirar' | 'uso' (uso: 'validacao' | 'ajuste')."""
+    import drive_db_perfil as ddp
+    from config import season_de
+    agora = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+    cn = ddp.get_conn()
+    _tabela_pontos(cn)
+    if acao == 'juntar':
+        try:
+            from api_client import seasons_do_atleta
+            marcos = seasons_do_atleta() or []
+        except Exception:
+            marcos = []
+        d = str(data or '')[:10]
+        cn.execute("INSERT OR REPLACE INTO cp_pontos_atividade VALUES (?,?,?,?,?,?,?,?)",
+                   (str(activity_id), modalidade, d, season_de(d, marcos),
+                    int(t), float(w), uso or 'validacao', agora))
+    elif acao == 'tirar':
+        cn.execute("DELETE FROM cp_pontos_atividade WHERE activity_id = ? AND t = ?",
+                   (str(activity_id), int(t)))
+    else:
+        cn.execute("UPDATE cp_pontos_atividade SET uso = ? WHERE activity_id = ? AND t = ?",
+                   (uso, str(activity_id), int(t)))
+    cn.commit()
+    cn.close()
+    limpar_cache_cp_data()
+    ddp.upload_em_fundo()
+
+
+def juntar_pontos_ao_ajuste(dados, pontos, seasons, excluidos=(), sem_dup=True):
+    """Poe nos pontos do ajuste os juntados com uso 'ajuste' cuja season e'
+    uma das do ajuste (None: todas). Na mesma duracao fica o maior. Devolve
+    os que entraram."""
+    sys.path.insert(0, _UTILS)
+    import cp_model as cpm
+    usados = [p for p in pontos
+              if p.get('uso') == 'ajuste' and str(p.get('activity_id')) not in excluidos
+              and (seasons is None or p.get('season') in seasons)]
+    if not usados:
+        return []
+    for chave in ('all_mmp_pts', 'all_mmp_pts_full'):
+        pts = {float(t): float(w) for w, t in (dados.get(chave) or [])}
+        for p in usados:
+            t = float(p['t'])
+            pts[t] = max(pts.get(t, 0.0), float(p['w']))
+        lista = sorted(((w, t) for t, w in pts.items()), key=lambda x: x[1])
+        if sem_dup:
+            limpos, _fora = cpm.marcar_duplicados(lista)
+            if len(limpos) >= 3:
+                lista = limpos
+        dados[chave] = lista
+    return usados
 
 
 def _tabela_excluidos(cn):
@@ -753,6 +863,12 @@ def registar(app):
                            if season else None), modalidade, _teto, _ign)
             res['teto_pmax'] = {'teto_w': _teto, 'gravado': _gravado,
                                 'acima': _acima[:5]}
+            _fora = excluidos(modalidade)
+            _no = {(p['activity_id'], p['t']) for p in dados.get('pontos_no_ajuste') or []}
+            res['pontos_atividade'] = [
+                dict(p, excluido=p['activity_id'] in _fora,
+                     no_ajuste=(p['activity_id'], p['t']) in _no)
+                for p in dados.get('pontos_atividade') or []]
 
             # pace, so' na corrida: o pace REAL de cada ponto na sessao de
             # onde veio (run_curvas); sem ele, o equivalente em plano com o
@@ -792,6 +908,23 @@ def registar(app):
         except Exception as e:
             return jsonify({'status': 'erro', 'mensagem': str(e),
                             'trace': traceback.format_exc()}), 500
+
+    @app.route('/api/cp/pontos_atividade/<modalidade>', methods=['POST'])
+    def api_cp_pontos_atividade(modalidade):
+        """{acao: 'juntar'|'tirar'|'uso', activity_id, t, w, data, uso}."""
+        j = request.get_json(silent=True) or {}
+        acao, aid = j.get('acao'), j.get('activity_id')
+        try:
+            t = int(j.get('t'))
+        except (TypeError, ValueError):
+            t = 0
+        if (acao not in ('juntar', 'tirar', 'uso') or not aid or not (60 <= t <= 3600)
+                or (acao == 'juntar' and not (j.get('w') and float(j['w']) > 0 and j.get('data')))
+                or (acao == 'uso' and j.get('uso') not in ('validacao', 'ajuste'))):
+            return jsonify({'status': 'erro', 'mensagem': 'pedido incompleto'}), 400
+        gravar_ponto(modalidade, acao, aid, t, j.get('w'), j.get('data'), j.get('uso'))
+        return jsonify({'status': 'ok',
+                        'pontos': pontos_atividade(modalidade, aid)})
 
     @app.route('/api/cp/teto_pmax/<modalidade>', methods=['POST'])
     def api_cp_teto_pmax(modalidade):

@@ -458,7 +458,8 @@ def _classe_da_sessao(activity_id, act, mod, streams, kw, kh, wres, cp, wp,
         res['modalidade'] = mod
         res['data'] = data
         if res.get('ok'):
-            res['recorde'] = _recorde_da_sessao(mod, data, activity_id, cp_info)
+            res['recorde'] = _recorde_da_sessao(mod, data, activity_id, cp_info,
+                                                watts=streams.get(kw) or [])
             res['historico'] = _gravar_historico(activity_id, act, mod, data, cp, wp,
                                                  res, upload=upload, cp_info=cp_info)
         return res
@@ -689,7 +690,7 @@ def _cp_da_sessao(mod, data, activity_id=None):
     return cp, wp, dict(_CACHE_CP.get(mod + '__info') or {})
 
 
-def _recorde_da_sessao(mod, data, activity_id, cp_info=None):
+def _recorde_da_sessao(mod, data, activity_id, cp_info=None, watts=None):
     """O que o cartao de recorde precisa: os esforcos acima do modelo da
     vespera, se a sessao esta' excluida do CP e se o CP desta data ja' foi
     gravado na tab CP-Model."""
@@ -705,6 +706,8 @@ def _recorde_da_sessao(mod, data, activity_id, cp_info=None):
            'cp_gravado': gravado, 'modalidade': mod, 'data': str(data or '')[:10],
            'provisorio': bool((cp_info or {}).get('provisorio')),
            'margem': _margem_da_sessao(mod, data, activity_id)}
+    if watts and not excl:
+        out['detetados'] = _detetados_da_sessao(mod, data, activity_id, watts)
     if mod == 'Run':
         try:
             import run_curvas
@@ -712,6 +715,39 @@ def _recorde_da_sessao(mod, data, activity_id, cp_info=None):
         except Exception as e:
             out['pace'] = {'erro': f'{type(e).__name__}: {e}'}
     return out
+
+
+def _detetados_da_sessao(mod, data, activity_id, watts):
+    """Esforcos maximos de 1 a 60 min: a melhor media de cada duracao,
+    segundo a segundo, contra a curva de melhores ate' a' vespera (season
+    desta data e a anterior) e o modelo da vespera. Mais os pontos desta
+    sessao ja' juntados ao CP Model."""
+    try:
+        import os as _o
+        import sys as _s
+        _s.path.insert(0, _o.path.join(_o.path.dirname(_o.path.abspath(__file__)), '..', 'utils'))
+        import api_cp as _acp
+        import potencia_detetada as _pd
+        from config import season_de
+        from datetime import date as _d, timedelta as _td
+        ontem = (_d.fromisoformat(str(data)[:10]) - _td(days=1)).isoformat()
+        registos, _l, marcos = _acp._registos(mod, ate=ontem)
+        sea = season_de(str(data)[:10], marcos)
+        nomes = [n for _i, n in sorted(marcos or [])]
+        seas = None
+        if sea in nomes:
+            i = nomes.index(sea)
+            seas = set(nomes[max(0, i - 1):i + 1])
+        teto, _g, ign = _acp.teto_pmax(mod)
+        curva, _acima = _acp._curva_completa(registos, seas, mod, teto, ign)
+        v = _acp.cp_na_data(mod, ontem)
+        cp, wp = ((v.get('cp_w'), v.get('wp_j')) if v.get('status') == 'ok'
+                  else (None, None))
+        faixas = _pd.detetar(_pd.mmp_por_segundo(watts), curva, cp, wp)
+        return {'faixas': faixas, 'juntados': _acp.pontos_atividade(mod, activity_id),
+                'seasons': sorted(seas) if seas else None}
+    except Exception as e:
+        return {'faixas': [], 'erro': f'{type(e).__name__}: {e}'}
 
 
 def _margem_da_sessao(mod, data, activity_id):
@@ -1062,6 +1098,7 @@ details.mais{margin:-8px 0 20px}
 <p class="sub" style="margin:-6px 0 6px">Quanto do W&prime; gastaste acima do CP e quanto recuperaste. Modelo diferencial de Skiba (&tau; = W&prime; &divide; dist&acirc;ncia abaixo do CP).</p>
 <p class="wfonte" id="wFonte"></p>
 <div class="wrec" id="wRecorde" style="display:none"></div>
+<div class="wrec" id="wDetetado" style="display:none"></div>
 <div class="wcls" id="wClasse" style="display:none">
  <div class="wcls-duo">
   <div class="wcls-id"><div class="wcls-lab">Identificado pelo W′ <span class="sub">(sem o aquecimento padrão)</span></div>
@@ -1894,8 +1931,50 @@ function wSim(P,n,t,r,pr,cp,w){let b=w,lo=w;
 function wAlvo(n,t,r,pr,f,cp,w){let lo=cp,hi=cp+w/t+1;
  for(let j=0;j<40;j++){const m=(lo+hi)/2;if(wSim(m,n,t,r,pr,cp,w)>=f*w)lo=m;else hi=m;}
  return lo;}
+// Esforcos maximos de 1 a 60 min (melhor media de cada duracao, segundo a
+// segundo, a >= 97% da curva de melhores ate' a' vespera). O atleta escolhe
+// a duracao e junta-a ao CP Model como ponto de validacao.
+function desenharDetetado(r){
+ const box=document.getElementById('wDetetado'),dt=(r&&r.detetados)||{};
+ const fx=dt.faixas||[],jt=dt.juntados||[];
+ if(r.excluido||(!fx.length&&!jt.length)){box.style.display='none';return;}
+ const mm=t=>Math.floor(t/60)+':'+String(t%60).padStart(2,'0');
+ const nf=x=>String(x).replace('.',',');
+ const dd=s=>(s||'').split('-').reverse().join('/');
+ const ja=new Set(jt.map(p=>p.t));
+ let h='<h3>Esforço máximo detetado (1 a 60 min)</h3>';
+ if(fx.length){
+  h+='<ul>'+fx.map(function(f,i){const p=f.pico;
+   const ops=[{t:p.t,w:p.w,pct:p.pct,pico:1}].concat(f.opcoes||[]).sort((a,b)=>a.t-b.t);
+   return '<li><b>'+mm(p.t)+'</b> a <b>'+Math.round(p.w)+' W</b>'+pW(p.w)+': '+nf(p.pct)+' % do melhor até à véspera ('+Math.round(p.ref)+' W)'
+    +(p.modelo?' · o modelo da véspera dava '+Math.round(p.modelo)+' W ('+(p.pct_modelo>0?'+':'')+nf(p.pct_modelo)+' %)':'')
+    +'<br><span class="mg">a ≥ 97 % do melhor de '+mm(f.de)+' a '+mm(f.ate)+' · o pico começa aos '+mm(p.inicio)+' da sessão</span>'
+    +'<div class="bts" style="margin-top:4px"><select data-f="'+i+'">'+ops.map(o=>'<option value="'+o.t+'" data-w="'+o.w+'"'+(o.pico?' selected':'')+'>'
+      +mm(o.t)+' · '+Math.round(o.w)+' W'+(o.pico?' (pico)':' ('+nf(o.pct)+' %)')+(ja.has(o.t)?' ✓':'')+'</option>').join('')+'</select>'
+    +'<button data-a="juntar" data-f="'+i+'">Juntar ao CP Model</button></div></li>';}).join('')+'</ul>'
+   +'<p>Fica como ponto de validação; no CP Model decides se entra no ajuste.</p>';
+ }
+ if(jt.length) h+='<p style="margin-bottom:4px">No CP Model: '+jt.map(p=>'<b>'+mm(p.t)+'</b> '+Math.round(p.w)+' W ('
+   +(p.uso==='ajuste'?'no ajuste':'validação')+') <button data-a="tirar" data-t="'+p.t+'">Tirar</button>').join(' · ')+'</p>';
+ h+='<div class="bts"><span class="est"></span></div>';
+ box.innerHTML=h;box.style.display='';
+ const est=box.querySelector('.est');
+ box.querySelectorAll('button').forEach(b=>b.onclick=function(){
+  const a=b.dataset.a;let t,w;
+  if(a==='juntar'){const sel=box.querySelector('select[data-f="'+b.dataset.f+'"]');t=Number(sel.value);w=Number(sel.selectedOptions[0].dataset.w);}
+  else t=Number(b.dataset.t);
+  b.disabled=true;est.textContent='A gravar…';
+  fetch('/api/cp/pontos_atividade/'+r.modalidade,{method:'POST',headers:{'Content-Type':'application/json'},
+   body:JSON.stringify({acao:a,activity_id:AID,t:t,w:w,data:r.data})}).then(x=>x.json()).then(function(d){
+   if(d.status!=='ok'){est.textContent='Erro: '+(d.mensagem||'');b.disabled=false;return;}
+   dt.juntados=d.pontos||[];desenharDetetado(r);
+   box.querySelector('.est').textContent=a==='juntar'?'Juntado ao CP Model ✓ ('+mm(t)+' · '+Math.round(w)+' W)':'Tirado do CP Model';
+  }).catch(e=>{est.textContent='Erro: '+e.message;b.disabled=false;});
+ });
+}
 function desenharRecorde(c){
  const box=document.getElementById('wRecorde'),r=(c&&c.recorde)||{};
+ try{desenharDetetado(r);}catch(e){console.error('detetado',e);}
  const novos=r.novos||[],mg=r.margem||[],pc=r.pace||{},np=pc.novos||[],mp=pc.margem||[];
  if(!novos.length&&!np.length&&!mg.length&&!mp.length&&!r.excluido){box.style.display='none';return;}
  const NOME={120:'2 min',180:'3 min',240:'4 min',300:'5 min',420:'7 min',600:'10 min',720:'12 min',900:'15 min',1200:'20 min'};

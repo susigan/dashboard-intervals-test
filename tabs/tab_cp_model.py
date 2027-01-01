@@ -18,6 +18,13 @@ BODY = """
  #cpw input[type=number]{min-width:0}
  #cpw button{background:#1c2331;border:1px solid #30363d;color:#c9d1d9;border-radius:6px;padding:5px 10px;font:inherit;font-size:12px;cursor:pointer}
  #cpw button:hover{background:#22304a}
+ #cpw button:disabled{opacity:.6;cursor:wait}
+ /* toque: alvos com pelo menos 36 px de altura */
+ @media (pointer:coarse){
+  #cpw button, #cpw select, #cpw input[type=number], #cpw input[type=date]{min-height:36px}
+  #cpw input[type=checkbox]{width:20px;height:20px}
+  #cpw label:has(> input[type=checkbox]){display:inline-flex;align-items:center;gap:6px;min-height:36px}
+ }
  #cpw .aviso{font-size:12px;color:#8b949e;margin:3px 0;border-left:2px solid;padding-left:8px}
 </style>
 <div id="cpw">
@@ -707,7 +714,8 @@ function cpLigarTip(){
  const tip=document.getElementById('cpTip');
  if(!cv||!tip||cv._tipCP) return;
  cv._tipCP=true;
- cv.addEventListener('mousemove', function(ev){
+ // pointer em vez de mouse: um toque no telemovel tambem mostra o tooltip
+ const mostrar = function(ev){
   if(!CP_ESCALA || !CP){ tip.style.display='none'; return; }
   const r=cv.getBoundingClientRect();
   const esc=(cv.width/r.width)/(window.devicePixelRatio||1);
@@ -788,8 +796,10 @@ function cpLigarTip(){
   tip.innerHTML=h; tip.style.display='block';
   tip.style.left=Math.min(ev.clientX-r.left+14, r.width-230)+'px';
   tip.style.top=Math.max(4, ev.clientY-r.top-30)+'px';
- });
- cv.addEventListener('mouseleave', function(){ tip.style.display='none'; });
+ };
+ cv.addEventListener('pointermove', mostrar);
+ cv.addEventListener('pointerdown', mostrar);
+ cv.addEventListener('pointerleave', function(ev){ if(ev.pointerType==='mouse') tip.style.display='none'; });
 }
 
 // ── W' ponto a ponto ─────────────────────────────────────────────────────

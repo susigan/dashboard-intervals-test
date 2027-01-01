@@ -1203,6 +1203,121 @@ def quartis_simples(vs):
     return round(vs[n // 2] if n % 2 else (vs[n // 2 - 1] + vs[n // 2]) / 2, 1)
 
 
+def sugerir_testes(res, curva_mmp, datas, seasons, season_actual, hoje,
+                   duracoes=None, t_max=1200):
+    """Que esforcos maximos (1 a 20 min) fazer agora para validar a curva.
+
+    So' olha para 1-20 min: acima disso os esforcos raramente sao maximos e
+    o modelo hiperbolico sobrestima, por isso nao entram aqui.
+
+    Para cada duracao no ajuste:
+      peso      = quanto o CP do M1 muda se essa duracao sair do ajuste (W)
+      fator     = 1 ate' 60 dias, 1,5 ate' 180, 2 acima disso ou de outra season
+      desvio    = melhor actual contra o previsto pelo modelo escolhido (%)
+      prioridade = peso x fator + |desvio| quando o desvio e' < -3 %
+    Sugere-se a melhor curta (<= 5 min) e a melhor longa (>= 12 min), porque
+    o CP precisa das duas pontas. O alvo e' o intervalo entre os modelos
+    classicos (M1, M2, M3) nessa duracao. Abaixo de 2 min o modelo de 2
+    parametros nao preve: 1 min so' aparece como informacao, e e' sugerido
+    quando o melhor tiver mais de 180 dias (alvo: acima do melhor actual).
+    """
+    from datetime import date
+    m = res.get('melhor') or {}
+    usados = [(float(p['w']), float(p['t'])) for p in m.get('pontos_usados') or []]
+    if not m.get('cp') or not m.get('wp') or len(usados) < 2:
+        return {'suficiente': False}
+    classicos = {n: mo for n, mo in (res.get('modelos') or {}).items()
+                 if mo.get('classico') and mo.get('cp') and mo.get('wp')}
+    hoje_d = date.fromisoformat(str(hoje)[:10])
+    curva = {int(p['t']): p for p in curva_mmp or []}
+
+    def _chave(dic, t):
+        # os MMP juntados das atividades podem ter t fora da grelha (1209 s)
+        if not dic:
+            return None
+        if str(int(t)) in dic:
+            return dic[str(int(t))]
+        perto = min(dic, key=lambda k: abs(float(k) - t))
+        return dic[perto] if abs(float(perto) - t) <= 0.05 * t else None
+
+    def _cp_m1(pts):
+        r = fit_m1(pts, make_w([t for _, t in pts], 'log'))
+        return float(r[0]) if r and r[0] is not None else None
+
+    cp_todos = _cp_m1(usados) if len(usados) >= 2 else None
+    t_usados = [t for _, t in usados]
+    cands = set(t_usados) | {60.0, 120.0} | {float(t) for t in duracoes or []}
+    linhas = []
+    for t in sorted(cands):
+        if t < 60 or t > t_max * 1.05:
+            continue
+        no_ajuste = t in t_usados
+        if not no_ajuste and any(abs(u - t) <= 0.05 * t for u in t_usados):
+            continue   # ja' esta' na tabela pelo ponto do ajuste (ex.: 1200 e 1209 s)
+        if no_ajuste:
+            w = next(p for p, tt in usados if tt == t)
+        elif int(t) in curva:
+            w = float(curva[int(t)]['w'])
+        else:
+            continue
+        data = _chave(datas, t) or (curva.get(int(t)) or {}).get('data')
+        season = _chave(seasons, t)
+        idade = (hoje_d - date.fromisoformat(data[:10])).days if data else None
+        outra = bool(season and season_actual and season != season_actual)
+        fator = (2.0 if idade is None or idade > 180 or outra
+                 else 1.5 if idade > 60 else 1.0)
+        prev = {}
+        if t >= 120:
+            prev = {n: round(mo['cp'] + mo['wp'] / t, 1) for n, mo in classicos.items()}
+        prev_esc = m['cp'] + m['wp'] / t if t >= 120 else None
+        desvio = round((w / prev_esc - 1) * 100, 1) if prev_esc else None
+        cp_sem = peso = prioridade = None
+        if no_ajuste and len(usados) >= 3 and cp_todos is not None:
+            cp_sem = _cp_m1([u for u in usados if u[1] != t])
+            if cp_sem is not None:
+                peso = round(abs(cp_todos - cp_sem), 1)
+                prioridade = round(peso * fator + (abs(desvio) if desvio is not None and desvio < -3 else 0), 1)
+        alvo = None
+        if prev:
+            vs = list(prev.values())
+            lo, hi = min(vs), max(vs)
+            if len(vs) == 1 and m.get('see_pct'):
+                lo, hi = vs[0] * (1 - m['see_pct'] / 100), vs[0] * (1 + m['see_pct'] / 100)
+            alvo = [int(round(lo)), int(round(hi))]
+        linhas.append({'t': int(round(t)), 'w': round(w, 1), 'data': data, 'season': season,
+                       'idade_dias': idade, 'outra_season': outra, 'fator': fator,
+                       'previsto': prev, 'desvio_pct': desvio, 'no_ajuste': no_ajuste,
+                       'cp_sem': round(cp_sem, 1) if cp_sem is not None else None,
+                       'peso_w': peso, 'prioridade': prioridade, 'alvo_w': alvo})
+
+    def _motivo(l):
+        partes = []
+        if l['cp_sem'] is not None and cp_todos is not None:
+            partes.append(f"Sem ele o CP passa de {cp_todos:.0f} para {l['cp_sem']:.0f} W")
+        if l['idade_dias'] is not None and l['fator'] > 1:
+            partes.append(f"o melhor tem {l['idade_dias']} dias"
+                          + (f" (season {l['season']})" if l['outra_season'] else ''))
+        if l['desvio_pct'] is not None and l['desvio_pct'] < -3:
+            partes.append(f"está {abs(l['desvio_pct']):.0f} % abaixo do previsto")
+        return '; '.join(partes) + '.' if partes else ''
+
+    sugestoes = []
+    for grupo in ([l for l in linhas if l['no_ajuste'] and l['t'] <= 300],
+                  [l for l in linhas if l['no_ajuste'] and l['t'] >= 720]):
+        grupo = [l for l in grupo if l['prioridade']]
+        if grupo:
+            l = max(grupo, key=lambda x: x['prioridade'])
+            sugestoes.append(dict(l, motivo=_motivo(l)))
+    sugestoes.sort(key=lambda x: -x['prioridade'])
+    um = next((l for l in linhas if l['t'] == 60), None)
+    if um and um['idade_dias'] is not None and um['idade_dias'] > 180:
+        sugestoes.append(dict(um, motivo=f"O melhor de 1 min tem {um['idade_dias']} dias; "
+                              'fica fora do ajuste, mas confirma o W′ e o Pmax.',
+                              alvo_acima_de=um['w']))
+    return {'suficiente': True, 'cp_m1_todos': round(cp_todos, 1) if cp_todos else None,
+            'janela_s': [60, t_max], 'linhas': linhas, 'sugestoes': sugestoes}
+
+
 def curva_do_modelo(cp, wp, t_min=30, t_max=3600, n=120, nome=None, pmax=None):
     """P(t) do modelo, para desenhar. Sem nome, a hiperbole CP + W'/t."""
     if not cp or not wp:

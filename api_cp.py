@@ -883,6 +883,12 @@ def registar(app):
                            if season else None), modalidade, _teto, _ign)
             res['teto_pmax'] = {'teto_w': _teto, 'gravado': _gravado,
                                 'acima': _acima[:5]}
+            try:
+                res['proximo_teste'] = cpm.sugerir_testes(
+                    res, res['curva_mmp'], res['datas_dos_mmp'], res['seasons_dos_mmp'],
+                    season, hoje, res.get('duracoes_disponiveis'))
+            except Exception as _e:
+                res['proximo_teste'] = {'suficiente': False, 'erro': f'{type(_e).__name__}: {_e}'}
             _fora = excluidos(modalidade)
             _no = {(p['activity_id'], p['t']) for p in dados.get('pontos_no_ajuste') or []}
             res['pontos_atividade'] = [

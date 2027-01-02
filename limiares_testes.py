@@ -99,12 +99,15 @@ def da_atividade(act, ivs, phist, hhist):
             'intervalo': duro, 'classe': classe}
 
 
-def backtest(acts, desde, ate, offset, n, get_many):
+def backtest(acts, desde, ate, offset, n, get_many, mods=None, bruto=False):
     """Zonas dos testes para um lote de atividades (Bike, Row, Ski), so' leitura.
 
     Para comparar com o RPE: tempo em cada zona pela potencia e pela FC, e a
-    classe do intervalo mais duro. get_many e' api_client.icu_get_many."""
-    lista = sorted((a for a in acts if norm_tipo(a.get('type')) in LIMIARES
+    classe do intervalo mais duro. get_many e' api_client.icu_get_many.
+    mods: modalidades a incluir (por omissao as que tem testes). bruto: junta
+    os histogramas e os intervalos WORK, para estudar modalidades sem testes."""
+    mods = mods or list(LIMIARES)
+    lista = sorted((a for a in acts if norm_tipo(a.get('type')) in mods
                     and desde <= (a.get('start_date_local') or '')[:10] <= ate),
                    key=lambda a: a.get('start_date_local') or '')
     lote = lista[offset:offset + n]
@@ -121,13 +124,23 @@ def backtest(acts, desde, ate, offset, n, get_many):
         ivs, e1 = res.get(f'{i}|ivs', (None, 'sem resposta'))
         pw, e2 = res.get(f'{i}|pw', (None, 'sem resposta'))
         hr, e3 = res.get(f'{i}|hr', (None, 'sem resposta'))
-        z = da_atividade(a, ivs, pw, hr)
-        itens.append({'id': i, 'date': (a.get('start_date_local') or '')[:10],
+        z = da_atividade(a, ivs, pw, hr) or {'modalidade': norm_tipo(a.get('type')), 'tempos_w': None,
+                                             'tempos_fc': None, 'intervalo': intervalo_mais_duro(ivs), 'classe': None}
+        item = {'id': i, 'date': (a.get('start_date_local') or '')[:10],
                       'type': z['modalidade'], 'rpe': a.get('icu_rpe'),
                       'duration_min': round(num(a.get('moving_time')) / 60.0, 1),
                       'tempos_w': z['tempos_w'], 'tempos_fc': z['tempos_fc'],
                       'intervalo': z['intervalo'], 'classe': z['classe'],
-                      'erros': [e for e in (e1, e2, e3) if e] or None})
+                      'erros': [e for e in (e1, e2, e3) if e] or None}
+        if bruto:
+            lst = ivs.get('icu_intervals') if isinstance(ivs, dict) else ivs
+            item['power_histogram'] = pw if isinstance(pw, list) else None
+            item['hr_histogram'] = hr if isinstance(hr, list) else None
+            item['work'] = [{'s': num(x.get('elapsed_time')), 'w': num(x.get('average_watts'), None),
+                             'fc': num(x.get('average_heartrate'), None), 'fc_max': num(x.get('max_heartrate'), None),
+                             'v': num(x.get('average_speed'), None)}
+                            for x in (lst or []) if isinstance(x, dict) and x.get('type') == 'WORK']
+        itens.append(item)
     return {'total': len(lista), 'offset': offset, 'n': len(itens),
             'faixas': {k: {c: list(v[c]) for c in ('bp1_w', 'bp2_w', 'bp1_fc', 'bp2_fc')}
                        for k, v in LIMIARES.items()},

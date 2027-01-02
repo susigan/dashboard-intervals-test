@@ -14,7 +14,8 @@ Faixas: uma por cada teste Moxy gravado (moxy_limiares), a valer desde a
 data do teste; nos testes de setembro de 2026 usam-se as faixas corrigidas
 Moxy x VST (limiares_testes.LIMIARES). Corrida: provisoria pelo RPE desde
 2026-01-01. Antes do primeiro teste de cada modalidade a Carga Z continua com
-os campos Z1sec/Z2sec/Z3sec da Intervals.icu (tambem por potencia).
+os campos Z1sec/Z2sec/Z3sec da Intervals.icu (tambem por potencia); so' as
+repeticoes SIT/HIIT usam a faixa do 1.o teste.
 
 Leve abaixo do BP1; pesado a partir do BP2 (nos testes Moxy x VST, o valor
 mais baixo de cada faixa).
@@ -164,6 +165,17 @@ def faixa_de(lista, mod, data):
     return max(c, key=lambda f: f['desde']) if c else None
 
 
+def faixa_deteccao(lista, mod, data):
+    """Faixa para detetar SIT/HIIT: a em vigor ou, antes do 1.o teste, a do
+    1.o teste (decisao do utilizador, 2027-01-02). As zonas desses treinos
+    continuam a vir da Intervals.icu."""
+    f = faixa_de(lista, mod, data)
+    if f:
+        return f
+    c = [f for f in lista if f['modalidade'] == mod]
+    return min(c, key=lambda f: f['desde']) if c else None
+
+
 def adicionar_faixa(mod, desde, bp1_w, bp2_w, bp1_fc=(None, None), bp2_fc=(None, None), origem=''):
     """Faixa nova (teste novo). So' os treinos desta modalidade a partir de
     'desde' voltam a ser calculados; os anteriores ficam como estavam."""
@@ -203,11 +215,11 @@ def e_sit_hiit(reps):
 
 
 def _candidatas(acts, lista):
-    """Treinos cíclicos com faixa em vigor na sua data."""
+    """Treinos cíclicos com faixa para a deteção de SIT/HIIT."""
     out = []
     for a in acts:
         d = (a.get('start_date_local') or '')[:10]
-        if a.get('id') and faixa_de(lista, norm_tipo(a.get('type')), d):
+        if a.get('id') and faixa_deteccao(lista, norm_tipo(a.get('type')), d):
             out.append(a)
     return sorted(out, key=lambda a: a.get('start_date_local') or '')
 
@@ -233,7 +245,7 @@ def calcular_lote(acts, get_many, n=40):
     pedidos = {}
     for a in lote:
         pedidos[a['id'] + '|ivs'] = (f"/activity/{a['id']}/intervals", None)
-        if a['id'] not in g:
+        if a['id'] not in g and faixa_de(lista, norm_tipo(a.get('type')), a['start_date_local'][:10]):
             pedidos[a['id'] + '|pw'] = (f"/activity/{a['id']}/power-histogram", None)
             pedidos[a['id'] + '|hr'] = (f"/activity/{a['id']}/hr-histogram", None)
     res = get_many(pedidos) if pedidos else {}
@@ -241,8 +253,19 @@ def calcular_lote(acts, get_many, n=40):
     for a in lote:
         mod, data = norm_tipo(a.get('type')), a['start_date_local'][:10]
         f = faixa_de(lista, mod, data)
+        fd = f or faixa_deteccao(lista, mod, data)
         ivs, e_ivs = res.get(a['id'] + '|ivs', (None, 'sem resposta'))
-        reps = None if e_ivs else reps_sit_hiit(ivs, f['bp2_w_de'])
+        reps = None if e_ivs else reps_sit_hiit(ivs, fd['bp2_w_de'])
+        if f is None:                     # antes do 1.o teste: so' as repeticoes
+            if e_ivs:
+                erros.append({'id': a['id'], 'erro': e_ivs})
+                continue
+            db._exec("""INSERT INTO zonas_atividade (activity_id, modalidade, data, faixa_id,
+                        calculado_em, sit, hiit_curto, hiit_longo) VALUES (?,?,?,?,?,?,?,?)
+                        ON CONFLICT (activity_id) DO NOTHING""",
+                     (a['id'], mod, data, fd['id'], datetime.utcnow().isoformat(timespec='seconds'), *reps))
+            feitos += 1
+            continue
         if a['id'] in g:
             if e_ivs:
                 erros.append({'id': a['id'], 'erro': e_ivs})
@@ -274,8 +297,9 @@ def aplicar(rows):
     """Troca z1_sec/z2_sec/z3_sec dos treinos com faixa em vigor na sua data
     pelos segundos gravados. Sem calculo ainda: fica sem zonas (e conta em
     'faltam'). Sem faixa (antes do 1.o teste): fica com os campos da
-    Intervals.icu. Marca 'sit_hiit' (True/False) quando as repeticoes
-    estao gravadas. Devolve quantos faltam (zonas ou repeticoes)."""
+    Intervals.icu, mas recebe 'sit_hiit' pela faixa do 1.o teste. Marca
+    'sit_hiit' (True/False) quando as repeticoes estao gravadas. Devolve
+    quantos faltam (zonas ou repeticoes)."""
     if not db.ENABLED:
         return 0
     try:
@@ -286,9 +310,15 @@ def aplicar(rows):
         return 0
     faltam = 0
     for r in rows:
-        if r.get('type') not in MODALIDADES or not faixa_de(lista, r['type'], r.get('date') or ''):
+        if r.get('type') not in MODALIDADES or not faixa_deteccao(lista, r['type'], r.get('date') or ''):
             continue
         z = g.get(r.get('id'))
+        if not faixa_de(lista, r['type'], r.get('date') or ''):   # antes do 1.o teste
+            if z and z['reps'] is not None:
+                r['sit_hiit'] = e_sit_hiit(z['reps'])
+            else:
+                faltam += 1
+            continue
         if z:
             r['z1_sec'], r['z2_sec'], r['z3_sec'] = z['w']
             r['zonas_fonte'] = 'testes'

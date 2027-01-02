@@ -93,6 +93,27 @@ class Faixas(unittest.TestCase):
         self.assertEqual(self.row('2026-01-01'), [])
         self.assertNotIn('v1', zp.gravados())
 
+    def test_teste_ignorado_usa_o_seguinte(self):
+        ski = [{'modalidade': 'Ski', 'data': '2024-01-10', 'activity_id': 's1', 'bp1_w': 150, 'bp2_w': 210},
+               {'modalidade': 'Ski', 'data': '2024-06-03', 'activity_id': 's2', 'bp1_w': 194.8, 'bp2_w': 203.2},
+               {'modalidade': 'Ski', 'data': '2024-11-20', 'activity_id': 's3', 'bp1_w': 188.1, 'bp2_w': 215.4}]
+        f = {x[1]: x for x in zp.faixas_dos_testes(ski)}
+        self.assertEqual((f['2024-06-03'][2], f['2024-06-03'][3]), ((188.1, 188.1), (215.4, 215.4)))
+        self.assertIn('ignorado', f['2024-06-03'][6])
+        self.assertEqual(f['2024-01-10'][2], (150, 150))
+
+    def test_troca_faixa_ja_gravada_do_ignorado(self):
+        ski = [{'modalidade': 'Ski', 'data': '2025-05-24', 'activity_id': 's4', 'bp1_w': 202.8, 'bp2_w': 206.9},
+               {'modalidade': 'Ski', 'data': '2026-01-13', 'activity_id': 's5', 'bp1_w': 156.7, 'bp2_w': 203.9}]
+        zp._inserir_faixa('Ski', '2025-05-24', (202.8, 202.8), (206.9, 206.9), (None, None), (None, None),
+                          'Teste Moxy 2025-05-24 (s4)')
+        zp.calcular_lote([act('k', '2025-07-01', 'NordicSki'), act('m', '2025-04-01', 'NordicSki')], falso)
+        self.assertIn('k', zp.gravados())
+        zp.sincronizar_testes(ski)
+        nova = [x for x in zp.faixas() if x['modalidade'] == 'Ski' and x['desde'] == '2025-05-24'][0]
+        self.assertEqual(nova['bp1_w_de'], 156.7)
+        self.assertNotIn('k', zp.gravados())                           # volta a calcular
+
     def test_recusa(self):
         with self.assertRaises(ValueError):
             zp.adicionar_faixa('Row', '2025-05-22', (1, 2), (3, 4))     # mesma data

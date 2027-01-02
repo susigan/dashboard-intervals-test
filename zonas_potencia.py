@@ -31,6 +31,9 @@ INICIAIS = [('Run', '2026-01-01', (340, 340), (405, 405), (None, None), (None, N
 
 # Testes de setembro de 2026: faixas corrigidas Moxy x VST em vez das do Moxy so'.
 MOXY_VST = {'Bike': '2026-09-14', 'Row': '2026-09-10', 'Ski': '2026-09-07'}
+# Testes com BP1 e BP2 quase iguais: o periodo usa os valores do teste seguinte
+# da mesma modalidade (decisao do utilizador, 2027-01-02).
+IGNORAR = {('Ski', '2024-06-03'), ('Ski', '2025-05-24')}
 _ORIGEM_V1 = 'Testes Moxy x VST, setembro de 2026'   # 1.a versao: valia desde 2026-01-01
 
 _COLS_F = ('id', 'modalidade', 'desde', 'bp1_w_de', 'bp1_w_ate', 'bp2_w_de', 'bp2_w_ate',
@@ -94,15 +97,40 @@ def faixas_dos_testes(linhas):
         f1, f2 = (num(t.get('bp1_bpm')) or None, num(t.get('bp2_bpm')) or None) if fc else (None, None)
         out.append((mod, d, (b1, b1), (b2, b2), (f1, f1), (f2, f2),
                     f"Teste Moxy {d} ({t.get('activity_id')})"))
-    return out
+    return _ignorados(out)
+
+
+def _ignorados(out):
+    """Cada teste em IGNORAR fica com os valores do teste seguinte valido da
+    mesma modalidade (sem seguinte: sai, e continua a faixa anterior)."""
+    out = sorted(out)
+    res = []
+    for i, f in enumerate(out):
+        if (f[0], f[1]) not in IGNORAR:
+            res.append(f)
+            continue
+        seg = next((g for g in out[i + 1:] if g[0] == f[0] and (g[0], g[1]) not in IGNORAR), None)
+        if seg:
+            res.append((f[0], f[1]) + seg[2:6] +
+                       (f"Teste Moxy {f[1]} ignorado (BP1 e BP2 quase iguais): valores do teste {seg[1]}",))
+    return res
 
 
 def sincronizar_testes(linhas=None):
     """Acrescenta uma faixa por cada teste Moxy ainda sem faixa. Nunca altera
     as que ja' existem; devolve quantas entraram."""
-    existentes = {(f['modalidade'], f['desde']) for f in faixas()}
+    atuais = {(f['modalidade'], f['desde']): f for f in faixas()}
+    existentes = set(atuais)
     novas = 0
     for f in faixas_dos_testes(_testes_moxy() if linhas is None else linhas):
+        velha = atuais.get((f[0], f[1]))
+        if velha and (f[0], f[1]) in IGNORAR and velha['origem'] != f[6]:
+            # faixa gravada antes de o teste ser ignorado: sai, com as zonas que deu
+            db._exec("DELETE FROM zonas_atividade WHERE faixa_id = ?", (velha['id'],))
+            db._exec("DELETE FROM faixas_zonas WHERE id = ?", (velha['id'],))
+            _inserir_faixa(*f)
+            novas += 1
+            continue
         if (f[0], f[1]) not in existentes:
             adicionar_faixa(f[0], f[1], f[2], f[3], f[4], f[5], f[6])
             existentes.add((f[0], f[1]))

@@ -59,7 +59,9 @@ class Faixas(unittest.TestCase):
     def test_cada_treino_usa_o_teste_em_vigor(self):
         acts = [act('a', '2024-01-10'), act('b', '2024-08-01'), act('c', '2025-07-01'), act('d', '2026-10-01')]
         r = zp.calcular_lote(acts, falso)
-        self.assertEqual((r['calculados'], r['faltam']), (3, 0))        # antes do 1.º teste fica de fora
+        self.assertEqual((r['calculados'], r['faltam']), (4, 0))        # antes do 1.º teste: só repetições
+        self.assertEqual(zp.gravados()['a'], {'w': [None, None, None], 'faixa_id': self.row('2024-05-31')[0]['id'],
+                                              'reps': [0, 0, 0]})
         g = zp.gravados()
         self.assertEqual(g['b']['w'], [600, 600, 300])                 # 160/205,7
         self.assertEqual(g['c']['w'], [600, 900, 0])                   # 196,2/233,3
@@ -69,6 +71,7 @@ class Faixas(unittest.TestCase):
                 {'id': 'x', 'date': '2025-07-02', 'type': 'Row', 'z1_sec': 5, 'z2_sec': 5, 'z3_sec': 5}]
         self.assertEqual(zp.aplicar(rows), 1)
         self.assertEqual(rows[0]['z3_sec'], 9)                         # Intervals.icu intacto
+        self.assertFalse(rows[0]['sit_hiit'])                          # mas com SIT/HIIT pela faixa do 1.º teste
         self.assertEqual(rows[1]['z2_sec'], 900)
         self.assertIsNone(rows[2]['z1_sec'])                           # por calcular
 
@@ -117,6 +120,20 @@ class Faixas(unittest.TestCase):
         rows = [{'id': 'd', 'date': '2026-10-01', 'type': 'Row'}]
         self.assertEqual(zp.aplicar(rows), 0)
         self.assertTrue(rows[0]['sit_hiit'])
+
+    def test_antes_do_primeiro_teste_usa_a_faixa_do_primeiro(self):
+        pedidos = []
+        def so_intervalos(p):
+            pedidos.extend(p)
+            return {k: ({'icu_intervals': [{'type': 'WORK', 'elapsed_time': 30, 'average_watts': 250}] * 5}, None)
+                    for k in p}
+        r = zp.calcular_lote([act('a', '2024-01-10')], so_intervalos)
+        self.assertEqual(pedidos, ['a|ivs'])                           # sem histogramas: zonas ficam da Intervals.icu
+        self.assertEqual((r['calculados'], r['faltam']), (1, 0))
+        self.assertEqual(zp.gravados()['a']['reps'], [5, 0, 0])        # 250 ≥ 1,2 × 205,7 (BP2 de 2024-05-31)
+        rows = [{'id': 'a', 'date': '2024-01-10', 'type': 'Row', 'z1_sec': 7, 'z2_sec': 8, 'z3_sec': 9}]
+        self.assertEqual(zp.aplicar(rows), 0)
+        self.assertEqual((rows[0]['z1_sec'], rows[0]['sit_hiit']), (7, True))
 
     def test_migra_versao_1(self):
         zp._inserir_faixa('Row', '2026-01-01', (149, 162), (211, 223), (None, None), (None, None), zp._ORIGEM_V1)

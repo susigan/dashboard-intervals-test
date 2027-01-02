@@ -1,5 +1,6 @@
 """Carga Z: classificação da semana, fase do mês e rota. Dados fictícios."""
 import os, sys, tempfile, unittest
+from unittest import mock
 from datetime import date, timedelta
 
 os.environ.setdefault('SQLITE_PATH', os.path.join(tempfile.mkdtemp(prefix='cz_test_'), 'teste.db'))
@@ -23,14 +24,24 @@ def semanas_iguais(seg0, n, z=(300, 30, 20)):
 class Semana(unittest.TestCase):
     def test_tabela_do_pedido(self):
         casos = [((360, 125, 0), 610, 1.26, 'Recuperação'), ((840, 95, 0), 1030, 1.10, 'Base'),
-                 ((300, 395, 30), 1180, 1.63, 'Threshold'), ((180, 65, 285), 1165, 2.20, 'VO2')]
+                 ((300, 395, 30), 1210, 1.67, 'Threshold'), ((180, 65, 285), 1450, 2.74, 'VO2')]
         for m, carga, pm, esperado in casos:
             self.assertEqual(C._carga(m), carga)
             self.assertAlmostEqual(carga / sum(m), pm, places=2)
             self.assertEqual(C.classificar_semana(list(m), 960, 1.30), esperado, m)
 
     def test_empate_z2_z3_da_vo2(self):
-        self.assertEqual(C.classificar_semana([0, 30, 20], 50, 1.30), 'VO2')   # 60 = 60
+        self.assertEqual(C.classificar_semana([0, 40, 20], 50, 1.30), 'VO2')   # Z2×2 = Z3×4 = 80
+
+    def test_ajuste_por_sessoes(self):
+        base, vo2, th = [840, 95, 0], [180, 65, 285], [300, 395, 30]
+        self.assertEqual(C.classificar_semana(base, 960, 1.30, moderadas=2), 'Threshold')
+        self.assertEqual(C.classificar_semana(vo2, 960, 1.30, moderadas=3, sit_hiit=1), 'Threshold')
+        self.assertEqual(C.classificar_semana(vo2, 960, 1.30, moderadas=2, sit_hiit=2), 'VO2')  # misto: fica
+        self.assertEqual(C.classificar_semana(th, 960, 1.30, sit_hiit=2, moderadas=1), 'VO2')
+        self.assertEqual(C.classificar_semana(th, 960, 1.30, sit_hiit=2, moderadas=2), 'Threshold')
+        self.assertEqual(C.classificar_semana([360, 125, 0], 960, 1.30, moderadas=4), 'Recuperação')
+        self.assertEqual(C.classificar_semana(base, 960, 1.30, moderadas=1), 'Base')
 
     def test_sem_referencia_ou_corte(self):
         self.assertIsNone(C.classificar_semana([100, 10, 10], None, 1.3))
@@ -75,6 +86,25 @@ class Calcular(unittest.TestCase):
         self.assertEqual(fechada['classe'], 'Recuperação')
         # e a semana em curso não entra na referência da seguinte
         self.assertEqual(C.calcular(acts, hoje=date(2026, 3, 25))['semanas'][-1]['semanas_ref'], 11)
+
+    def test_conta_moderadas_e_sit_hiit_na_semana(self):
+        sem = [atv('2026-02-24', z=(40, 30, 0)), atv('2026-02-25', z=(40, 30, 0)),
+               atv('2026-02-26', z=(40, 5, 10)), atv('2026-02-27', z=(60, 0, 0)), atv('2026-02-28', tipo='Strength')]
+        for x, rpe in zip(sem, (5, 7, 7, 3, 6)):
+            x['rpe'] = rpe
+        sem[2]['sit_hiit'] = True                 # RPE 7, mas é HIIT: não conta como moderada
+        r = C.calcular(semanas_iguais(self.SEG, 8) + sem, hoje=date(2026, 6, 1))
+        w = [x for x in r['semanas'] if x['seg'] == '2026-02-23'][0]
+        self.assertEqual((w['moderadas'], w['sit_hiit']), (2, 1))
+        self.assertEqual(w['classe'], 'Threshold')
+
+    def test_fase_do_mes_nao_muda_com_o_peso_de_z3(self):
+        acts = semanas_iguais(self.SEG, 20)
+        antes = C.calcular(acts, hoje=date(2026, 8, 1))['meses']
+        with mock.patch.object(C, 'PESOS', (1, 2, 9)):
+            depois = C.calcular(acts, hoje=date(2026, 8, 1))['meses']
+        self.assertEqual([m.get('fase') for m in antes], [m.get('fase') for m in depois])
+        self.assertEqual([m.get('pct') for m in antes], [m.get('pct') for m in depois])
 
     def test_treino_sem_zonas_e_dado_em_falta(self):
         acts = semanas_iguais(self.SEG, 8) + [atv('2026-02-25', z=(0, 0, 0), dur=60),

@@ -2,11 +2,17 @@
 
 Puro: sem base de dados nem rede. Entra a lista de atividades de
 /api/atividades (date, type, z1_sec, z2_sec, z3_sec, duration_min).
-Carga Z = min_Z1 × 1 + min_Z2 × 2 + min_Z3 × 3, só em treinos cíclicos.
+Carga Z = min_Z1 × 1 + min_Z2 × 2 + min_Z3 × 4, só em treinos cíclicos.
+A classe da semana é acertada pelas sessões: RPE 5–7 (moderadas) e SIT/HIIT
+(campo 'sit_hiit', detetado nos intervalos por zonas_potencia).
 Não tem relação com icu_training_load, TRIMP ou XSS.
 """
 from datetime import date, timedelta
 
+PESOS = (1, 2, 4)          # Z1, Z2, Z3 (backtest contra o plano, 2027-01-02)
+PESOS_FASE_MES = (1, 2, 3)  # a fase do mês manteve a regra validada com 1/2/3
+RPE_MODERADO = (5, 7)       # sessão moderada (threshold/tempo), se não for SIT/HIIT
+MIN_SESSOES_AJUSTE = 2      # sessões por semana para o ajuste da classe
 CORTE_RECUPERACAO = 0.75   # carga < 0,75 × referência → Recuperação
 JANELA_BASE = 26           # semanas anteriores usadas para o corte de Base (6 meses)
 QUANTIL_BASE = 0.25        # Base = carga por minuto abaixo do 1.º quartil dessas semanas
@@ -31,7 +37,7 @@ def _minutos(r):
 
 def _semana_vazia(seg):
     return {'seg': seg.isoformat(), 'treinos': 0, 'com_zonas': 0, 'min': [0.0, 0.0, 0.0],
-            'horas_cic_min': 0.0, 'dias': {}}
+            'horas_cic_min': 0.0, 'dias': {}, 'moderadas': 0, 'sit_hiit': 0}
 
 
 def _agrupar(acts, ciclicos):
@@ -43,6 +49,11 @@ def _agrupar(acts, ciclicos):
         s = sem.setdefault(_seg(d), _semana_vazia(_seg(d)))
         s['treinos'] += 1
         s['horas_cic_min'] += float(r.get('duration_min') or 0)
+        rpe = r.get('rpe')
+        if r.get('sit_hiit'):
+            s['sit_hiit'] += 1
+        elif isinstance(rpe, (int, float)) and RPE_MODERADO[0] <= rpe <= RPE_MODERADO[1]:
+            s['moderadas'] += 1
         m = _minutos(r)
         if sum(m) <= 0:
             continue                      # sem zonas: dado em falta, não carga zero
@@ -55,8 +66,9 @@ def _agrupar(acts, ciclicos):
     return sem
 
 
-def _carga(mins):
-    return mins[0] * 1 + mins[1] * 2 + mins[2] * 3
+def _carga(mins, p=None):
+    p = p or PESOS
+    return mins[0] * p[0] + mins[1] * p[1] + mins[2] * p[2]
 
 
 def _dias_hit_mit(s):
@@ -72,8 +84,24 @@ def _quantil(v, q):
     return v[i] + (v[min(i + 1, len(v) - 1)] - v[i]) * (pos - i)
 
 
-def classificar_semana(mins, referencia, corte_base):
+def classificar_semana(mins, referencia, corte_base, moderadas=0, sit_hiit=0):
     """Regra da semana, por ordem. Sem referência ou sem corte → sem classe."""
+    c = classe_carga(mins, referencia, corte_base)
+    return ajustar(c, moderadas, sit_hiit)
+
+
+def ajustar(c, moderadas, sit_hiit):
+    """Acerto pelas sessões. Recuperação (e sem classe) fica como está."""
+    n = MIN_SESSOES_AJUSTE
+    if c in ('Base', 'VO2') and moderadas >= n and sit_hiit < n:
+        return 'Threshold'
+    if c == 'Threshold' and sit_hiit >= n and moderadas < n:
+        return 'VO2'
+    return c
+
+
+def classe_carga(mins, referencia, corte_base):
+    """Só pela Carga Z."""
     carga = _carga(mins)
     tot = sum(mins)
     if not tot or referencia is None or corte_base is None:
@@ -82,7 +110,7 @@ def classificar_semana(mins, referencia, corte_base):
         return 'Recuperação'
     if carga / tot < corte_base:
         return 'Base'
-    if mins[2] * 3 >= mins[1] * 2:
+    if mins[2] * PESOS[2] >= mins[1] * PESOS[1]:
         return 'VO2'
     return 'Threshold'
 
@@ -133,7 +161,7 @@ def calcular(acts, hoje=None, ciclicos=CICLICOS_PADRAO):
         w['carga'] = _carga(w['min'])
         tot = sum(w['min'])
         w['por_min'] = w['carga'] / tot if tot else None
-        w['contrib'] = [w['min'][k] * (k + 1) / w['carga'] if w['carga'] else 0 for k in range(3)]
+        w['contrib'] = [w['min'][k] * PESOS[k] / w['carga'] if w['carga'] else 0 for k in range(3)]
         w['hit'], w['mit'] = _dias_hit_mit(w)
 
     def valida(w):
@@ -152,12 +180,12 @@ def calcular(acts, hoje=None, ciclicos=CICLICOS_PADRAO):
         jan = ref_antes(i)
         ref = sum(x['carga'] for x in jan) / len(jan) if jan else None
         cb = corte_antes(i)
-        classe = None
-        if w['estado'] == 'ok' and w['carga'] > 0:
-            classe = classificar_semana(w['min'], ref, cb)
-        elif w['estado'] == 'em curso' and ref is not None and sum(w['min']):
-            c = classificar_semana(w['min'], ref, cb)
-            classe = None if c == 'Recuperação' else c   # em curso: nunca Recuperação
+        classe = c_carga = None
+        if (w['estado'] == 'ok' and w['carga'] > 0) or (w['estado'] == 'em curso' and ref is not None and sum(w['min'])):
+            c_carga = classe_carga(w['min'], ref, cb)
+            if w['estado'] == 'em curso' and c_carga == 'Recuperação':
+                c_carga = None                       # em curso: nunca Recuperação
+            classe = ajustar(c_carga, w['moderadas'], w['sit_hiit'])
         ant = todas[i - 1] if i else None
         out_s.append({
             'seg': w['seg'], 'estado': w['estado'], 'classe': classe,
@@ -170,6 +198,7 @@ def calcular(acts, hoje=None, ciclicos=CICLICOS_PADRAO):
             'var_carga_pct': round(100 * (w['carga'] / ant['carga'] - 1)) if ant and ant['carga'] and w['carga'] else None,
             'var_horas_min': round(w['horas_cic_min'] - ant['horas_cic_min']) if ant else None,
             'dias_hit': w['hit'], 'dias_mit': w['mit'],
+            'classe_carga': c_carga, 'moderadas': w['moderadas'], 'sit_hiit': w['sit_hiit'],
         })
 
     # meses: a semana pertence ao mês da sua quinta-feira
@@ -190,8 +219,8 @@ def calcular(acts, hoje=None, ciclicos=CICLICOS_PADRAO):
             out_m.append(item)
             continue
         mins = [sum(w['min'][k] for w in val) for k in range(3)]
-        carga = _carga(mins)
-        pct = [100 * mins[k] * (k + 1) / carga for k in range(3)]
+        carga = _carga(mins, PESOS_FASE_MES)
+        pct = [100 * mins[k] * PESOS_FASE_MES[k] / carga for k in range(3)]
         hit = sum(w['hit'] for w in val) / len(val)
         mit = sum(w['mit'] for w in val) / len(val)
         item.update(pct=[round(x, 1) for x in pct], dias_hit=round(hit, 2), dias_mit=round(mit, 2),
@@ -201,8 +230,8 @@ def calcular(acts, hoje=None, ciclicos=CICLICOS_PADRAO):
             out_m.append(item)
             continue
         mr = [sum(w['min'][k] for w in jan) for k in range(3)]
-        cr = _carga(mr)
-        pr = [100 * mr[k] * (k + 1) / cr for k in range(3)]
+        cr = _carga(mr, PESOS_FASE_MES)
+        pr = [100 * mr[k] * PESOS_FASE_MES[k] / cr for k in range(3)]
         hr = sum(w['hit'] for w in jan) / len(jan)
         tr = sum(w['mit'] for w in jan) / len(jan)
         fase, pq = classificar_mes(pct, pr, hit, hr, mit, tr)

@@ -55,6 +55,11 @@ if db.ENABLED:
         zonas_potencia.init_schema()
     except Exception as _e:
         print(f"Zonas por potência: tabelas não criadas ({_e})")
+    try:
+        import fases_propostas
+        fases_propostas.init_schema()
+    except Exception as _e:
+        print(f"Fases propostas: tabela não criada ({_e})")
     print(f"Fonte de dados: {db.DRIVER} (com a API como fallback)")
     try:
         import garmin_sync
@@ -710,6 +715,41 @@ def api_zonas_testes_backtest():
         icu_get_many,
         mods=[m for m in (request.args.get('mods') or '').split(',') if m] or None,
         bruto=request.args.get('bruto') == '1'))
+
+
+@app.route('/api/fases_propostas')
+def api_fases_propostas():
+    """Fases propostas gravadas (sem cache), a versão e a fase desta semana."""
+    import fases_propostas as fp
+    if not db.ENABLED:
+        return jsonify({'erro': 'sem base de dados'}), 503
+    return jsonify(fp.estado())
+
+
+@app.route('/api/fases_propostas/<acao>', methods=['POST'])
+def api_fases_propostas_gravar(acao):
+    """atual {fase|null}: a partir desta semana (topo do Calendário).
+    gravar {fases:[{seg,fase}], versao}: a lista toda (Periodização).
+    importar: o plano, só com a lista vazia."""
+    import fases_propostas as fp
+    if not db.ENABLED:
+        return jsonify({'erro': 'sem base de dados'}), 503
+    c = request.get_json(silent=True) or {}
+    try:
+        if acao == 'atual':
+            return jsonify(fp.definir_atual(c.get('fase')))
+        if acao == 'gravar':
+            fases = c.get('fases')
+            if not isinstance(fases, list):
+                return jsonify({'erro': 'lista de fases em falta'}), 400
+            return jsonify(fp.gravar(fases, c.get('versao')))
+        if acao == 'importar':
+            return jsonify(fp.importar_plano())
+    except fp.Conflito as e:
+        return jsonify({'erro': str(e), 'conflito': True}), 409
+    except ValueError as e:
+        return jsonify({'erro': str(e)}), 400
+    return jsonify({'erro': 'ação desconhecida'}), 404
 
 
 @app.route('/api/atividades')

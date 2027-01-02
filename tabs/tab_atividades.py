@@ -285,11 +285,29 @@ BODY = r"""
 .tw{overflow-x:auto}
 .det{margin:14px 0 0}
 .det summary{cursor:pointer;font-size:13px;color:#c9d1d9;padding:6px 0;min-height:32px}
-.controls[data-vista=mes] :is(#search,#typeFilter,#tagFilter,label.sel),.controls[data-vista=ano] :is(#search,#typeFilter,#tagFilter,label.sel){display:none}
+.controls[data-vista=per] :is(#search,#typeFilter,#tagFilter,label.sel),.controls[data-vista=mes] :is(#search,#typeFilter,#tagFilter,label.sel),.controls[data-vista=ano] :is(#search,#typeFilter,#tagFilter,label.sel){display:none}
 .zaviso{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin:8px 0;padding:8px 12px;border:1px solid #30363d;border-radius:8px;background:#161b22;font-size:13px;color:#c9d1d9}
 .zaviso[hidden]{display:none}
 .zaviso button{min-height:32px;padding:0 12px;border:1px solid #58A6FF;border-radius:6px;background:#22304a;color:#e6e6e6;font:inherit;cursor:pointer}
 .zaviso button:focus-visible{outline:2px solid #58A6FF;outline-offset:2px}
+.fprop{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin:0 0 8px;font-size:13px;color:#c9d1d9}
+.fprop select,.per select,.per input[type=date]{min-height:32px;background:#0d1117;color:#e6e6e6;border:1px solid #30363d;border-radius:6px;padding:0 6px;font:inherit;font-size:12.5px;color-scheme:dark}
+.fprop .s,.per .s{color:#8b949e;font-size:12px}
+.lk{background:none;border:0;color:#58A6FF;cursor:pointer;font:inherit;font-size:12.5px;padding:4px}
+.per h2{font-size:15px;color:#e6e6e6;margin:14px 0 8px}
+.per table{border-collapse:collapse;font-variant-numeric:tabular-nums;width:100%}
+.per th{text-align:left;color:#8b949e;font-weight:500;font-size:12px;padding:6px 8px;border-bottom:1px solid #30363d}
+.per td{padding:5px 8px;border-bottom:1px solid #21262d;font-size:12.5px;vertical-align:middle}
+.per .bl{max-width:760px}.per tr.mud td{background:#1d1a10}
+.per tr.pm{cursor:pointer}.per tr.pm:hover td{background:#11161d}.per tr.pm td:first-child{font-weight:600;color:#e6e6e6}
+.per tr.ps td{background:#0b0f14}.per tr.ps td:first-child{padding-left:26px;color:#8b949e}
+.per .ok{color:#3FB950}.per .no{color:#F85149}.per .err{color:#F85149}
+.per .acoes{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:10px 0 4px}
+.per .bt{min-height:34px;padding:0 14px;border:1px solid #30363d;border-radius:6px;background:#21262d;color:#e6e6e6;font:inherit;font-size:12.5px;cursor:pointer}
+.per .bt.pri{background:#238636;border-color:#2ea043}.per .bt:disabled{opacity:.5;cursor:default}
+.per .kpi{display:flex;flex-wrap:wrap;gap:24px;margin:4px 0 10px}.per .kpi b{display:block;font-size:18px;color:#e6e6e6}.per .kpi span{color:#8b949e;font-size:12px}
+.per .tw{overflow-x:auto}
+:is(.lk,.per .bt,.per tr.pm):focus-visible{outline:2px solid #58A6FF;outline-offset:2px}
 .vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 :is(.act,.vista button,.mais):focus-visible{outline:2px solid #58A6FF;outline-offset:2px}
 </style>
@@ -299,6 +317,7 @@ BODY = r"""
     <button type="button" id="vTab" aria-pressed="false">Tabela</button>
     <button type="button" id="vMes" aria-pressed="false">Meses</button>
     <button type="button" id="vAno" aria-pressed="false">Anos</button>
+    <button type="button" id="vPer" aria-pressed="false">Periodização</button>
   </div>
   <input id="search" placeholder="Procurar nome...">
   <select id="typeFilter"><option value="">Todos os tipos</option></select>
@@ -314,6 +333,7 @@ BODY = r"""
 <div class="zaviso" id="zonasAviso" role="status" hidden></div>
 <div class="count" id="count"></div>
 <div id="vistaCal">
+  <div class="fprop" id="faseProp"></div>
   <div class="fase" id="faseBar" role="status" aria-live="polite"></div>
   <div class="escala" id="escala"></div>
   <div>
@@ -324,6 +344,7 @@ BODY = r"""
 </div>
 <div id="vistaMes" hidden></div>
 <div id="vistaAno" hidden></div>
+<div id="vistaPer" hidden></div>
 <div class="wrap" id="vistaTab" hidden><table>
   <thead><tr id="head"></tr></thead>
   <tbody id="body"><tr><td class="loading">A carregar...</td></tr></tbody>
@@ -357,6 +378,7 @@ function render(){
  if(VISTA==='cal')return renderCal();
  if(VISTA==='mes')return renderMes();
  if(VISTA==='ano')return renderAno();
+ if(VISTA==='per')return renderPer();
  let rows=filtrados();
  rows.sort(function(a,b){var x=a[sortKey],y=b[sortKey];
   if(Array.isArray(x))x=x.join(',');
@@ -407,9 +429,11 @@ function blocoCargaZ(seg){
  const aj=w.classe&&w.classe_carga&&w.classe!==w.classe_carga?'<div class="cz-c">pela carga: '+w.classe_carga+'; '+
    w.moderadas+' sess'+(w.moderadas===1?'ão':'ões')+' RPE 5–7 e '+w.sit_hiit+' SIT/HIIT → '+w.classe+'</div>':'';
  const ref=w.referencia?'referência '+nf(w.referencia,0)+(w.corte_base?' · Base < '+nf(w.corte_base,2)+' /min':''):'sem referência: menos de 6 semanas válidas nas 12 anteriores';
+ const pp=propDe(seg),pb=pp&&w.classe&&pp!=='Teste/Prova'?(pp===w.classe?' <span style="color:#3FB950">✓ bate</span>':' <span style="color:#F85149">✗ não bate</span>'):'';
+ const prop=pp?'<div class="cz-c">proposta: <b style="color:'+(FPCOR[pp]||'#8b949e')+'">'+pp+'</b>'+pb+'</div>':'';
  return '<div class="bl"><h3>Carga Z</h3><div class="cz"><span class="cl" style="color:'+cor+'">'+cl+'</span>'+
   (w.carga?'<span class="v">'+nf(w.carga,0)+'</span><span class="pm">'+(w.por_min!=null?nf(w.por_min,2)+' /min':'')+'</span>':'')+emCurso+'</div>'+
-  dif+cob+aj+'<div class="cz-c">'+ref+'</div></div>';
+  dif+cob+aj+prop+'<div class="cz-c">'+ref+'</div></div>';
 }
 function mesDaSemana(seg){const d=new Date(seg+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+3);return [d.getUTCFullYear(),d.getUTCMonth()+1];}
 function textoFase(a,m){
@@ -704,8 +728,11 @@ function mudarVista(v){
  document.getElementById('vistaMes').hidden=v!=='mes';
  document.getElementById('vAno').setAttribute('aria-pressed',v==='ano');
  document.getElementById('vistaAno').hidden=v!=='ano';
+ document.getElementById('vPer').setAttribute('aria-pressed',v==='per');
+ document.getElementById('vistaPer').hidden=v!=='per';
  document.querySelector('.controls').dataset.vista=v;
- document.getElementById('count').hidden=v==='mes'||v==='ano';
+ document.getElementById('count').hidden=v==='mes'||v==='ano'||v==='per';
+ if(v==='per'&&!perSujo())carregarFases();
  render();FASE_MES='';atualizarFase();
 }
 
@@ -732,9 +759,113 @@ async function calcularZonas(){
   await load();
  }catch(e){b.textContent='Erro ao calcular';b.disabled=false;}
 }
+// ---- Fases propostas (base de dados; nada em cache) ----
+const FPS=['Base','Threshold','VO2','Recuperação','Teste/Prova'];
+const FPCOR={Base:'#3FB950',Threshold:'#D29922',VO2:'#F85149','Recuperação':'#8b949e','Teste/Prova':'#58A6FF'};
+let FP={fases:[],versao:null,semana:null,atual:null,plano:0},PER_ED=null,PER_MSG='',PER_ABERTO=new Set(),PER_TODAS=false;
+const dtc=s=>s?s.slice(8,10)+'/'+s.slice(5,7)+'/'+s.slice(2,4):'';
+const dMais=(s,n)=>{const d=new Date(s+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10);};
+const dSeg=s=>{const d=new Date(s+'T12:00:00Z');d.setUTCDate(d.getUTCDate()-((d.getUTCDay()+6)%7));return d.toISOString().slice(0,10);};
+function propDe(seg,lista){let r=null;(lista||FP.fases).forEach(x=>{if(x.seg<=seg)r=x.fase;});return r;}
+function perSujo(){return PER_ED!==null&&JSON.stringify(PER_ED)!==JSON.stringify(FP.fases);}
+async function carregarFases(silencioso){
+ try{const r=await fetch('/api/fases_propostas',{cache:'no-store'});const j=await r.json();
+  if(!r.ok||!Array.isArray(j.fases))throw new Error(j.erro||r.status);FP=j;PER_ED=null;}
+ catch(e){if(!silencioso)PER_MSG='Erro a ler as fases: '+e.message;}
+ renderFaseProp();if(VISTA==='per')renderPer();if(VISTA==='cal'&&!silencioso)render();
+}
+async function postFases(acao,corpo){
+ const r=await fetch('/api/fases_propostas/'+acao,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(corpo||{})});
+ const j=await r.json().catch(()=>({erro:'resposta inválida'}));
+ if(!r.ok){const e=new Error(j.erro||('erro '+r.status));e.conflito=!!j.conflito;throw e;}
+ if(Array.isArray(j.fases))FP=j;return j;
+}
+function renderFaseProp(){
+ const el=document.getElementById('faseProp');if(!el)return;
+ const a=FP.atual,esta=a&&a.seg===FP.semana;
+ el.innerHTML='<label for="fpSel">Fase proposta</label><select id="fpSel"><option value="">— sem proposta —</option>'+
+  FPS.map(x=>'<option'+(a&&a.fase===x?' selected':'')+'>'+x+'</option>').join('')+'</select>'+
+  (a?'<span class="s">desde '+dtc(a.seg)+', até mudares</span>':'<span class="s">vale desta semana em diante</span>')+
+  (esta?'<button type="button" class="lk" id="fpApagar">Apagar a mudança desta semana</button>':'')+
+  '<span class="s" id="fpMsg" role="status"></span>';
+ const msg=t=>{const m=document.getElementById('fpMsg');if(m)m.textContent=t;};
+ const pend=()=>{if(!perSujo())return false;renderFaseProp();msg('Há alterações por gravar na Periodização: grava-as ou desfaz primeiro.');return true;};
+ document.getElementById('fpSel').onchange=async function(){if(pend())return;const v=this.value||null;this.disabled=true;
+  try{await postFases('atual',{fase:v});renderFaseProp();render();}catch(e){renderFaseProp();msg('Erro: '+e.message);}};
+ const ap=document.getElementById('fpApagar');
+ if(ap)ap.onclick=async()=>{if(pend())return;try{await postFases('atual',{fase:null});renderFaseProp();render();}catch(e){msg('Erro: '+e.message);}};
+}
+function semanasDoMes(m){return Object.keys(SEMZ).filter(s=>{const [a,mm]=mesDaSemana(s);return a===m.ano&&mm===m.mes;}).sort();}
+function bateTxt(p,c){if(!p||!c||p==='Teste/Prova')return '<span class="s">–</span>';return p===c?'<span class="ok">✓ bate</span>':'<span class="no">✗</span>';}
+const fcor=x=>x?'<b style="color:'+(FPCOR[x]||'#8b949e')+'">'+x+'</b>':'<span class="s">–</span>';
+function renderPer(){
+ const el=document.getElementById('vistaPer');if(!el)return;
+ const ed=PER_ED||FP.fases,sujo=perSujo(),a=FP.atual;
+ let h='<div class="per"><p>Fase proposta desta semana: '+(a?fcor(a.fase)+' <span class="s">desde '+dtc(a.seg)+'</span>':'<span class="s">nenhuma</span>')+
+  ' <span class="s">· escolhe-se no Calendário; as datas corrigem-se aqui, e o que gravares aqui vale também no Calendário.</span></p>';
+ h+='<h2>Fases propostas</h2>';
+ if(!FP.fases.length&&!PER_ED){
+  h+='<p class="s">Ainda não há fases propostas.</p><div class="acoes"><button type="button" class="bt pri" id="perImp">Importar o plano ('+FP.plano+' fases, 2022–2026)</button><button type="button" class="bt" id="perNova">+ Fase nova</button></div>';
+ }else{
+  const ks=ed.map(x=>x.seg),lst=ed.slice().reverse(),vis=PER_TODAS?lst:lst.slice(0,8),orig={};FP.fases.forEach(x=>{orig[x.seg]=x.fase;});
+  h+='<div class="tw bl"><table><thead><tr><th>Fase</th><th>Início</th><th>Fim</th><th class="n">Semanas</th><th></th></tr></thead><tbody>';
+  vis.forEach(x=>{const i=ks.indexOf(x.seg),nx=ks[i+1],fim=nx?dMais(nx,-1):null;
+   const n=Math.max(1,Math.round(((nx?new Date(nx):new Date(dMais(FP.semana||x.seg,7)))-new Date(x.seg))/6048e5));
+   h+='<tr'+(orig[x.seg]!==x.fase?' class="mud"':'')+'><td><select data-pf="'+x.seg+'" aria-label="Fase">'+FPS.map(f=>'<option'+(f===x.fase?' selected':'')+'>'+f+'</option>').join('')+'</select></td>'+
+    '<td><input type="date" data-pi="'+x.seg+'" value="'+x.seg+'" aria-label="Início"></td>'+
+    '<td>'+(fim?'<input type="date" data-pe="'+nx+'" value="'+fim+'" aria-label="Fim">':'<span class="s">em aberto</span>')+'</td><td class="n">'+n+'</td>'+
+    '<td><button type="button" class="lk" data-pd="'+x.seg+'">Apagar</button></td></tr>';});
+  if(lst.length>8)h+='<tr><td colspan="5"><button type="button" class="lk" id="perTodas">'+(PER_TODAS?'Mostrar só as 8 mais recentes':'Mostrar as '+lst.length+' fases')+'</button></td></tr>';
+  h+='</tbody></table></div><div class="acoes"><button type="button" class="bt" id="perNova">+ Fase nova</button><button type="button" class="bt pri" id="perGravar"'+(sujo?'':' disabled')+'>Gravar</button>'+
+   (sujo?'<button type="button" class="lk" id="perDesf">Desfazer alterações</button><span class="err">Alterações por gravar</span><span class="s">(a comparação abaixo já as mostra)</span>':'<span class="s">Tudo gravado na base de dados</span>')+'</div>';
+ }
+ if(PER_MSG)h+='<p class="err" role="alert">'+esc(PER_MSG)+(PER_MSG.indexOf('Recarrega')>=0?' <button type="button" class="lk" id="perRec">Recarregar (perde as alterações)</button>':'')+'</p>';
+ // comparação
+ let n=0,ok=0,nm=0,okm=0,rows='',ano=null;
+ Object.keys(SEMZ).forEach(s=>{const w=SEMZ[s],p=propDe(s,ed);if(w.classe&&p&&p!=='Teste/Prova'){n++;if(p===w.classe)ok++;}});
+ MESZ.slice().reverse().forEach(m=>{
+  const ss=semanasDoMes(m);if(!ss.length)return;
+  const ps=[...new Set(ss.map(s=>propDe(s,ed)).filter(Boolean))],pm=ps.length===1?ps[0]:null;
+  if(pm&&pm!=='Teste/Prova'&&m.fase){nm++;if(pm===m.fase)okm++;}
+  const bs=ss.filter(s=>SEMZ[s].classe&&propDe(s,ed)&&propDe(s,ed)!=='Teste/Prova'),bo=bs.filter(s=>SEMZ[s].classe===propDe(s,ed)).length;
+  if(m.ano!==ano){ano=m.ano;rows+='<tr><th colspan="5" style="color:#e6e6e6;font-size:13px;padding-top:14px">'+ano+'</th></tr>';}
+  const k=m.ano+'-'+m.mes,ab=PER_ABERTO.has(k);
+  rows+='<tr class="pm" data-k="'+k+'" tabindex="0" aria-expanded="'+ab+'"><td>'+(ab?'▾ ':'▸ ')+MESES_L[m.mes-1]+'</td><td>'+(ps.length>1?ps.map(fcor).join(' → '):fcor(pm))+'</td><td>'+fcor(m.fase)+'</td><td>'+(ps.length>1?'<span class="s">misto</span>':bateTxt(pm,m.fase))+'</td><td>'+(bs.length?bo+' de '+bs.length:'<span class="s">–</span>')+'</td></tr>';
+  if(ab)ss.slice().reverse().forEach(s=>{const w=SEMZ[s],p=propDe(s,ed),ini=ed.some(x=>x.seg===s);
+   const aj=w.classe&&w.classe_carga&&w.classe!==w.classe_carga?'pela carga '+w.classe_carga+'; '+w.moderadas+' RPE 5–7, '+w.sit_hiit+' SIT/HIIT':'';
+   rows+='<tr class="ps"><td>'+dtc(s)+'</td><td>'+fcor(p)+(ini?' <span class="s">início da fase</span>':'')+'</td><td>'+fcor(w.classe)+(w.estado==='em curso'?' <span class="s">em curso</span>':'')+'</td><td>'+bateTxt(p,w.classe)+'</td><td class="s">'+aj+'</td></tr>';});
+ });
+ h+='<h2>Proposta × feita</h2><div class="kpi"><div><b>'+(n?Math.round(100*ok/n):0)+' %</b><span>semanas em que a feita bate com a proposta ('+ok+' de '+n+')</span></div><div><b>'+(nm?Math.round(100*okm/nm):0)+' %</b><span>meses que batem ('+okm+' de '+nm+')</span></div></div>'+
+  '<div class="tw"><table><thead><tr><th>Mês</th><th>Proposta</th><th>Feita (fase do mês)</th><th>Bate?</th><th>Semanas que batem</th></tr></thead><tbody>'+rows+'</tbody></table></div>'+
+  '<p class="s">A fase proposta não muda a classificação: só compara. Teste/Prova não entra na comparação; um mês com mais de uma fase proposta fica «misto».</p></div>';
+ el.innerHTML=h;
+ const edit=()=>{if(PER_ED===null)PER_ED=FP.fases.map(x=>Object.assign({},x));return PER_ED;};
+ const ordena=()=>{PER_ED.sort((a,b)=>a.seg<b.seg?-1:1);};
+ const mover=(de,para)=>{para=dSeg(para);if(para===de)return;const e=edit();if(e.some(x=>x.seg===para)){PER_MSG='Já há uma fase a começar na semana de '+dtc(para)+'.';return;}
+  e.find(x=>x.seg===de).seg=para;ordena();};
+ el.querySelectorAll('[data-pf]').forEach(s=>s.onchange=()=>{edit().find(x=>x.seg===s.dataset.pf).fase=s.value;PER_MSG='';renderPer();});
+ el.querySelectorAll('[data-pi]').forEach(s=>s.onchange=()=>{PER_MSG='';if(s.value)mover(s.dataset.pi,s.value);renderPer();});
+ el.querySelectorAll('[data-pe]').forEach(s=>s.onchange=()=>{PER_MSG='';if(s.value)mover(s.dataset.pe,dMais(s.value,1));renderPer();});
+ el.querySelectorAll('[data-pd]').forEach(b=>b.onclick=()=>{PER_ED=edit().filter(x=>x.seg!==b.dataset.pd);PER_MSG='';renderPer();});
+ el.querySelectorAll('tr.pm').forEach(t=>{const tg=()=>{const k=t.dataset.k;PER_ABERTO.has(k)?PER_ABERTO.delete(k):PER_ABERTO.add(k);renderPer();};
+  t.onclick=tg;t.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();tg();}};});
+ const by=id=>document.getElementById(id);
+ if(by('perTodas'))by('perTodas').onclick=()=>{PER_TODAS=!PER_TODAS;renderPer();};
+ if(by('perNova'))by('perNova').onclick=()=>{const e=edit();let k=FP.semana||dSeg(new Date().toISOString().slice(0,10));while(e.some(x=>x.seg===k))k=dMais(k,7);e.push({seg:k,fase:'Base'});ordena();renderPer();};
+ if(by('perDesf'))by('perDesf').onclick=()=>{PER_ED=null;PER_MSG='';renderPer();};
+ if(by('perRec'))by('perRec').onclick=()=>{PER_MSG='';carregarFases();};
+ if(by('perGravar'))by('perGravar').onclick=async function(){this.disabled=true;
+  try{await postFases('gravar',{fases:PER_ED,versao:FP.versao});PER_ED=null;PER_MSG='';renderFaseProp();renderPer();}
+  catch(e){PER_MSG=e.message;renderPer();}};
+ if(by('perImp'))by('perImp').onclick=async function(){this.disabled=true;
+  try{await postFases('importar');PER_MSG='';renderFaseProp();renderPer();}catch(e){PER_MSG=e.message;renderPer();}};
+}
+if(typeof window!=='undefined')window.addEventListener('beforeunload',e=>{if(perSujo()){e.preventDefault();e.returnValue='';}});
 async function load(){
  buildHead();
+ const pf=carregarFases(true);
  const d=await fetch('/api/atividades').then(r=>r.json());
+ await pf;
  if(d.error){document.getElementById('sub').textContent='Erro: '+d.error;
   document.getElementById('semanas').innerHTML='<p class="sub">Não foi possível carregar as atividades.</p>';return;}
  data=d.activities||[];CORES=d.cores||{};CIC=d.ciclicos||[];
@@ -812,6 +943,7 @@ document.getElementById('vCal').onclick=function(){mudarVista('cal');};
 document.getElementById('vTab').onclick=function(){mudarVista('tab');};
 document.getElementById('vMes').onclick=function(){mudarVista('mes');};
 document.getElementById('vAno').onclick=function(){mudarVista('ano');};
+document.getElementById('vPer').onclick=function(){mudarVista('per');};
 document.getElementById('btnMais').onclick=function(){N_SEM+=8;renderCal();};
 document.getElementById('escala').innerHTML='RPE'+[1,2,3,4,5,6,7,8,9,10].map(function(k){
  return '<span class="sw" style="background:'+RPE_BG[k]+'">'+k+'</span>'+(RPE_TXT[k]?'<span>'+RPE_TXT[k]+'</span>':'');}).join('')+

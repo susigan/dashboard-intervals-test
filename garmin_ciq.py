@@ -163,6 +163,9 @@ def criar_tabela_janelas():
     if 'rr' not in tem:
         # RR crus da janela, só no modo teste da app (lista JSON, em ms)
         db._exec('ALTER TABLE garmin_ciq_janelas ADD COLUMN rr TEXT')
+    if 'passos' not in tem:
+        # passos dados na janela (contador do relógio): separa andar de parado
+        db._exec('ALTER TABLE garmin_ciq_janelas ADD COLUMN passos INTEGER')
 
 
 def calcular_janela(j):
@@ -185,16 +188,21 @@ def gravar_janela(j):
     cru = [int(v) for v in cru if _num(v) is not None][:800] if cru else None
     db._exec("""INSERT INTO garmin_ciq_janelas
                   (t, recebido_em, dur_s, n_rr, n_limpos, n_difs, soma_q,
-                   soma_rr, rmssd, rr_medio, fc, stress, bateria, rr)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                   soma_rr, rmssd, rr_medio, fc, stress, bateria, rr, passos)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT (t) DO NOTHING""",
              (t, datetime.now(timezone.utc).isoformat(timespec='seconds'),
               _num(j.get('d')), _num(j.get('n')), _num(j.get('nl')),
               _num(j.get('nd')), _num(j.get('sq')), _num(j.get('sr')),
               c['rmssd'], c['rr_medio'], c['fc'],
               _num(j.get('st')), _num(j.get('bat')),
-              json.dumps(cru) if cru else None))
+              json.dumps(cru) if cru else None, _inteiro(j.get('ps'))))
     return c
+
+
+def _inteiro(v):
+    v = _num(v)
+    return int(v) if v is not None and v >= 0 else None
 
 
 # ── Segundo plano (24 h, sem a app aberta) ──────────────────────────────
@@ -212,6 +220,9 @@ def criar_tabela_fundo():
         bb          DOUBLE PRECISION,
         resp        DOUBLE PRECISION
     )""")
+    if 'passos' not in {c['nome'] for c in db.colunas_de('garmin_ciq_fundo')}:
+        # passos desde a leitura anterior do segundo plano (na última caixa)
+        db._exec('ALTER TABLE garmin_ciq_fundo ADD COLUMN passos INTEGER')
 
 
 def gravar_fundo(bloco):
@@ -221,21 +232,23 @@ def gravar_fundo(bloco):
     if not isinstance(t0, int) or t0 < 1_600_000_000:
         raise ValueError('t (segundos Unix) em falta')
     series = {c: bloco.get(c) if isinstance(bloco.get(c), list) else []
-              for c in ('st', 'fc', 'bb', 'rs')}
+              for c in ('st', 'fc', 'bb', 'rs', 'pa')}
     n = min(max((len(v) for v in series.values()), default=0), 480)
     agora = datetime.now(timezone.utc).isoformat(timespec='seconds')
     gravadas = 0
     for i in range(n):
         vals = [(_num(series[c][i]) if i < len(series[c]) else None)
-                for c in ('st', 'fc', 'bb', 'rs')]
+                for c in ('st', 'fc', 'bb', 'rs', 'pa')]
+        if vals[4] is not None:
+            vals[4] = int(vals[4]) if vals[4] >= 0 else None
         # o relógio marca stress inválido (actividade, movimento) com < 0
         if vals[0] is not None and vals[0] < 0:
             vals[0] = None
         if all(v is None for v in vals):
             continue
         db._exec("""INSERT INTO garmin_ciq_fundo
-                      (t, recebido_em, stress, fc, bb, resp)
-                    VALUES (?, ?, ?, ?, ?, ?)
+                      (t, recebido_em, stress, fc, bb, resp, passos)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
                     ON CONFLICT (t) DO NOTHING""",
                  (t0 + 180 * i, agora, *vals))
         gravadas += 1
@@ -245,11 +258,11 @@ def gravar_fundo(bloco):
 def resumo_fundo(horas=24):
     import time
     desde = int(time.time()) - int(horas) * 3600
-    linhas = db._exec("""SELECT t, stress, fc, bb, resp FROM garmin_ciq_fundo
+    linhas = db._exec("""SELECT t, stress, fc, bb, resp, passos FROM garmin_ciq_fundo
                          WHERE t >= ? ORDER BY t""", (desde,), fetch='all') or []
     pontos = [{'utc': datetime.fromtimestamp(t, timezone.utc).strftime('%Y-%m-%d %H:%M'),
-               't': t, 'stress': st, 'fc': fc, 'bb': bb, 'resp': rs}
-              for t, st, fc, bb, rs in linhas]
+               't': t, 'stress': st, 'fc': fc, 'bb': bb, 'resp': rs, 'passos': ps}
+              for t, st, fc, bb, rs, ps in linhas]
     com_stress = sum(1 for p in pontos if p['stress'] is not None)
     return {'horas': horas, 'caixas': len(pontos), 'com_stress': com_stress,
             'cobertura_stress_pct': round(100 * com_stress / (horas * 20), 1),
@@ -345,15 +358,15 @@ def resumo_janelas(horas=24, com_rr=False):
     import time
     desde = int(time.time()) - int(horas) * 3600
     linhas = db._exec("""SELECT t, dur_s, n_rr, n_limpos, n_difs, rmssd,
-                                rr_medio, fc, stress, bateria, rr
+                                rr_medio, fc, stress, bateria, rr, passos
                          FROM garmin_ciq_janelas WHERE t >= ? ORDER BY t""",
                       (desde,), fetch='all') or []
     pontos = []
-    for t, d, n, nl, nd, rm, rrm, fc, st, bat, cru in linhas:
+    for t, d, n, nl, nd, rm, rrm, fc, st, bat, cru, ps in linhas:
         p = {'utc': datetime.fromtimestamp(t, timezone.utc).strftime('%Y-%m-%d %H:%M'),
              't': t, 'dur_s': d, 'n_rr': n, 'n_limpos': nl, 'n_difs': nd,
              'rmssd': rm, 'rr_medio': rrm, 'fc': fc, 'stress': st,
-             'bateria': bat}
+             'bateria': bat, 'passos': ps}
         if cru:
             lista = json.loads(cru)
             p['n_rr_cru'] = sum(1 for v in lista if v >= 0)

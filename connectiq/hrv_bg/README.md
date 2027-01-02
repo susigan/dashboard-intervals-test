@@ -82,7 +82,11 @@ leitura e junta-o em caixas de 3 min, na mesma grade das janelas:
 - stress da Garmin (o relógio não o calcula em actividade ou com movimento);
 - FC média;
 - Body Battery;
-- respiração do momento (uma por leitura).
+- respiração do momento (uma por leitura);
+- passos desde a leitura anterior (na última caixa da leitura).
+
+Com a app aberta, cada janela de 3 min leva também os passos dados nela
+(`ps`), para separar andar de estar parado nas curvas pós-treino.
 
 Guarda blocos de 1 h na mesma fila e envia-os com as janelas. Com a app
 aberta, o bloco espera até a app fechar (até 12 h). No servidor ficam em

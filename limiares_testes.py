@@ -97,3 +97,38 @@ def da_atividade(act, ivs, phist, hhist):
             'tempos_w': tempos(phist if isinstance(phist, list) else None, L['bp1_w'], L['bp2_w']),
             'tempos_fc': tempos(hhist if isinstance(hhist, list) else None, L['bp1_fc'], L['bp2_fc']),
             'intervalo': duro, 'classe': classe}
+
+
+def backtest(acts, desde, ate, offset, n, get_many):
+    """Zonas dos testes para um lote de atividades (Bike, Row, Ski), so' leitura.
+
+    Para comparar com o RPE: tempo em cada zona pela potencia e pela FC, e a
+    classe do intervalo mais duro. get_many e' api_client.icu_get_many."""
+    lista = sorted((a for a in acts if norm_tipo(a.get('type')) in LIMIARES
+                    and desde <= (a.get('start_date_local') or '')[:10] <= ate),
+                   key=lambda a: a.get('start_date_local') or '')
+    lote = lista[offset:offset + n]
+    pedidos = {}
+    for a in lote:
+        i = a.get('id')
+        pedidos[f'{i}|ivs'] = (f"/activity/{i}/intervals", None)
+        pedidos[f'{i}|pw'] = (f"/activity/{i}/power-histogram", None)
+        pedidos[f'{i}|hr'] = (f"/activity/{i}/hr-histogram", None)
+    res = get_many(pedidos) if pedidos else {}
+    itens = []
+    for a in lote:
+        i = a.get('id')
+        ivs, e1 = res.get(f'{i}|ivs', (None, 'sem resposta'))
+        pw, e2 = res.get(f'{i}|pw', (None, 'sem resposta'))
+        hr, e3 = res.get(f'{i}|hr', (None, 'sem resposta'))
+        z = da_atividade(a, ivs, pw, hr)
+        itens.append({'id': i, 'date': (a.get('start_date_local') or '')[:10],
+                      'type': z['modalidade'], 'rpe': a.get('icu_rpe'),
+                      'duration_min': round(num(a.get('moving_time')) / 60.0, 1),
+                      'tempos_w': z['tempos_w'], 'tempos_fc': z['tempos_fc'],
+                      'intervalo': z['intervalo'], 'classe': z['classe'],
+                      'erros': [e for e in (e1, e2, e3) if e] or None})
+    return {'total': len(lista), 'offset': offset, 'n': len(itens),
+            'faixas': {k: {c: list(v[c]) for c in ('bp1_w', 'bp2_w', 'bp1_fc', 'bp2_fc')}
+                       for k, v in LIMIARES.items()},
+            'itens': itens}

@@ -661,6 +661,21 @@ def api_debug_sheets():
     return tab_pmc.api_sheets_debug()
 
 
+@app.route('/api/zonas_testes/backtest')
+def api_zonas_testes_backtest():
+    """So' leitura: zonas Moxy x VST (potencia e FC) de um lote de atividades.
+
+    ?desde=2026-01-01&ate=2026-12-31&offset=0&n=30 (n no maximo 40)."""
+    import limiares_testes
+    from api_client import icu_get_many
+    n = max(1, min(40, request.args.get('n', default=30, type=int)))
+    return jsonify(limiares_testes.backtest(
+        fetch_activities(), request.args.get('desde', '2026-01-01'),
+        request.args.get('ate', '2026-12-31'),
+        max(0, request.args.get('offset', default=0, type=int)), n,
+        icu_get_many))
+
+
 @app.route('/api/atividades')
 def api_atividades():
     return tab_atividades.api_data()

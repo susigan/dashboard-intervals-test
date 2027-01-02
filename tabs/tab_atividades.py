@@ -6,6 +6,7 @@ import re
 import export
 import db as _db
 import carga_zonas
+import zonas_potencia
 
 _DATA_NOME = re.compile(r'^\d{4}-\d{2}-\d{2}$')
 
@@ -53,6 +54,8 @@ def api_data():
         })
 
     # Carga Z por semana e fase do mês: sempre com todas as atividades, antes de type/limit
+    # 2026 em diante: zonas por potência com as faixas datadas (gravadas)
+    faltam = zonas_potencia.aplicar(out)
     cz = carga_zonas.calcular(out, ciclicos=CICLICOS)
 
     limit = request.args.get('limit', type=int)
@@ -64,7 +67,7 @@ def api_data():
     todas_tags = sorted({t for r in out for t in r['tags']})
     return jsonify({'status': 'OK', 'total': len(out), 'cores': CORES_MOD, 'ciclicos': CICLICOS,
                     'tags': todas_tags, 'activities': out,
-                    'semanas': cz['semanas'], 'meses': cz['meses']})
+                    'semanas': cz['semanas'], 'meses': cz['meses'], 'zonas_faltam': faltam})
 
 
 LIMITE_IDS_CSV = 20000
@@ -283,6 +286,10 @@ BODY = r"""
 .det{margin:14px 0 0}
 .det summary{cursor:pointer;font-size:13px;color:#c9d1d9;padding:6px 0;min-height:32px}
 .controls[data-vista=mes] :is(#search,#typeFilter,#tagFilter,label.sel),.controls[data-vista=ano] :is(#search,#typeFilter,#tagFilter,label.sel){display:none}
+.zaviso{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin:8px 0;padding:8px 12px;border:1px solid #30363d;border-radius:8px;background:#161b22;font-size:13px;color:#c9d1d9}
+.zaviso[hidden]{display:none}
+.zaviso button{min-height:32px;padding:0 12px;border:1px solid #58A6FF;border-radius:6px;background:#22304a;color:#e6e6e6;font:inherit;cursor:pointer}
+.zaviso button:focus-visible{outline:2px solid #58A6FF;outline-offset:2px}
 .vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 :is(.act,.vista button,.mais):focus-visible{outline:2px solid #58A6FF;outline-offset:2px}
 </style>
@@ -304,6 +311,7 @@ BODY = r"""
   <span class="sub">Streams locais: reduzidos (até 1500 pontos), sem tempo e sem unidades</span>
   <span class="sub" id="msgCsv"></span>
 </div>
+<div class="zaviso" id="zonasAviso" role="status" hidden></div>
 <div class="count" id="count"></div>
 <div id="vistaCal">
   <div class="fase" id="faseBar" role="status" aria-live="polite"></div>
@@ -706,6 +714,22 @@ function buildHead(){
   var k=th.dataset.k;if(sortKey===k)sortAsc=!sortAsc;else{sortKey=k;sortAsc=false;}render();});
 }
 
+function avisoZonas(n){
+ const el=document.getElementById('zonasAviso');if(!el)return;
+ el.hidden=!n;if(!n)return;
+ el.innerHTML='<span>Zonas por potência: <b>'+n+'</b> treino'+(n>1?'s':'')+' de 2026 em diante ainda sem cálculo. Até lá contam como sem zonas na Carga Z.</span> <button type="button" id="btnZonas">Calcular zonas</button>';
+ document.getElementById('btnZonas').onclick=calcularZonas;
+}
+async function calcularZonas(){
+ const b=document.getElementById('btnZonas');b.disabled=true;
+ try{for(let i=0;i<60;i++){
+  const r=await fetch('/api/zonas/calcular',{method:'POST'}).then(x=>x.json());
+  if(r.erro){b.textContent='Erro: '+r.erro;return;}
+  b.textContent='A calcular… faltam '+r.faltam;
+  if(!r.faltam||!r.calculados)break;}
+  await load();
+ }catch(e){b.textContent='Erro ao calcular';b.disabled=false;}
+}
 async function load(){
  buildHead();
  const d=await fetch('/api/atividades').then(r=>r.json());
@@ -713,6 +737,7 @@ async function load(){
   document.getElementById('semanas').innerHTML='<p class="sub">Não foi possível carregar as atividades.</p>';return;}
  data=d.activities||[];CORES=d.cores||{};CIC=d.ciclicos||[];
  SEMZ={};(d.semanas||[]).forEach(w=>{SEMZ[w.seg]=w;});MESZ=d.meses||[];
+ avisoZonas(d.zonas_faltam||0);
  const datas=data.map(r=>r.date).filter(Boolean).sort();
  document.getElementById('sub').textContent=
   data.length+' sessões de '+(datas[0]||'?')+' a '+(datas[datas.length-1]||'?')+

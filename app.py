@@ -50,6 +50,11 @@ from tabs import (tab_volume, tab_atividades, tab_detalhe,
 
 if db.ENABLED:
     db.init_schema()
+    try:
+        import zonas_potencia
+        zonas_potencia.init_schema()
+    except Exception as _e:
+        print(f"Zonas por potência: tabelas não criadas ({_e})")
     print(f"Fonte de dados: {db.DRIVER} (com a API como fallback)")
     try:
         import garmin_sync
@@ -659,6 +664,33 @@ def api_metabol():
 def api_debug_sheets():
     """Estado da ligacao aos Google Sheets e colunas reconhecidas."""
     return tab_pmc.api_sheets_debug()
+
+
+@app.route('/api/zonas/faixas', methods=['GET', 'POST'])
+def api_zonas_faixas():
+    """GET: faixas com data de início. POST {modalidade, desde, bp1_w:[de,ate],
+    bp2_w:[de,ate], bp1_fc, bp2_fc, origem}: faixa nova (teste novo); só os
+    treinos dessa modalidade a partir de 'desde' voltam a ser calculados."""
+    import zonas_potencia as zp
+    if request.method == 'POST':
+        c = request.get_json(silent=True) or {}
+        try:
+            par = lambda k: tuple((list(c.get(k) or []) + [None, None])[:2])
+            zp.adicionar_faixa(c.get('modalidade'), str(c.get('desde') or ''), par('bp1_w'), par('bp2_w'),
+                               par('bp1_fc'), par('bp2_fc'), c.get('origem') or '')
+        except (ValueError, TypeError) as e:
+            return jsonify({'erro': str(e)}), 400
+    return jsonify({'faixas': zp.faixas()})
+
+
+@app.route('/api/zonas/calcular', methods=['POST'])
+def api_zonas_calcular():
+    """Calcula e grava as zonas por potência de até 30 treinos em falta."""
+    import zonas_potencia as zp
+    from api_client import icu_get_many
+    if not db.ENABLED:
+        return jsonify({'erro': 'sem base de dados'}), 503
+    return jsonify(zp.calcular_lote(fetch_activities(), icu_get_many, n=30))
 
 
 @app.route('/api/zonas_testes/backtest')

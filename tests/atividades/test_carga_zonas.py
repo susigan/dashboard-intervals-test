@@ -98,6 +98,22 @@ class Calcular(unittest.TestCase):
         self.assertEqual((w['moderadas'], w['sit_hiit']), (2, 1))
         self.assertEqual(w['classe'], 'Threshold')
 
+    def test_tags_de_teste(self):
+        for t in (['Moxy'], ['VST'], ['vt1'], ['test'], ['VTest'], ['5min'], ['2km'], ['500m'], ['10km'],
+                  'SFT,Moxy', ['MOxy'], [' 20min ']):
+            self.assertTrue(C.e_teste(t), t)
+        for t in (['SFT'], [], None, '', ['sft'], ['outdoor'], ['km'], ['5 series']):
+            self.assertFalse(C.e_teste(t), t)
+
+    def test_sessao_de_teste_nao_conta_como_hiit_nem_moderada(self):
+        sem = [atv('2026-02-24', z=(40, 30, 0)), atv('2026-02-25', z=(40, 5, 10)), atv('2026-02-26', z=(40, 5, 10))]
+        sem[0].update(rpe=6, tags=['Moxy'])
+        sem[1].update(rpe=8, sit_hiit=True, tags=['VST'])
+        sem[2].update(rpe=8, sit_hiit=True, tags=['SFT'])
+        r = C.calcular(semanas_iguais(self.SEG, 8) + sem, hoje=date(2026, 6, 1))
+        w = [x for x in r['semanas'] if x['seg'] == '2026-02-23'][0]
+        self.assertEqual((w['testes'], w['moderadas'], w['sit_hiit']), (2, 0, 1))
+
     def test_fase_do_mes_nao_muda_com_o_peso_de_z3(self):
         acts = semanas_iguais(self.SEG, 20)
         antes = C.calcular(acts, hoje=date(2026, 8, 1))['meses']

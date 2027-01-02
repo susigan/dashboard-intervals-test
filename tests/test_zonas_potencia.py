@@ -86,6 +86,38 @@ class Faixas(unittest.TestCase):
         self.assertEqual(zp.gravados()['e']['w'], [600, 900, 0])
         self.assertEqual(self.row('2026-09-10')[0]['bp1_w_de'], 149)   # faixa antiga intacta
 
+    def test_repeticoes_sit_hiit(self):
+        ivs = {'icu_intervals': [{'type': 'WORK', 'elapsed_time': 20, 'average_watts': 300}] * 4 +
+               [{'type': 'WORK', 'elapsed_time': 60, 'average_watts': 215}] * 2 +
+               [{'type': 'WORK', 'elapsed_time': 240, 'average_watts': 205}] * 2 +
+               [{'type': 'RECOVERY', 'elapsed_time': 20, 'average_watts': 400}]}
+        self.assertEqual(zp.reps_sit_hiit(ivs, 211), [4, 2, 2])
+        self.assertTrue(zp.e_sit_hiit([4, 0, 0]))
+        self.assertTrue(zp.e_sit_hiit([0, 0, 2]))
+        self.assertFalse(zp.e_sit_hiit([2, 2, 1]))
+
+    def test_juntar_repeticoes_sem_mexer_nas_zonas(self):
+        acts = [act('d', '2026-10-01')]
+        zp.calcular_lote(acts, falso)
+        db._exec("UPDATE zonas_atividade SET sit = NULL, hiit_curto = NULL, hiit_longo = NULL")
+        zonas = zp.gravados()['d']['w']
+        rows = [{'id': 'd', 'date': '2026-10-01', 'type': 'Row'}]
+        self.assertEqual(zp.aplicar(rows), 1)                          # falta a leitura dos intervalos
+        self.assertNotIn('sit_hiit', rows[0])
+        pedidos = []
+        def so_intervalos(p):
+            pedidos.extend(p)
+            return {k: ({'icu_intervals': [{'type': 'WORK', 'elapsed_time': 60, 'average_watts': 250}] * 4}, None)
+                    for k in p}
+        r = zp.calcular_lote(acts, so_intervalos)
+        self.assertEqual(pedidos, ['d|ivs'])                           # sem voltar a pedir os histogramas
+        self.assertEqual((r['calculados'], r['faltam']), (1, 0))
+        g = zp.gravados()['d']
+        self.assertEqual((g['w'], g['reps']), (zonas, [0, 4, 0]))
+        rows = [{'id': 'd', 'date': '2026-10-01', 'type': 'Row'}]
+        self.assertEqual(zp.aplicar(rows), 0)
+        self.assertTrue(rows[0]['sit_hiit'])
+
     def test_migra_versao_1(self):
         zp._inserir_faixa('Row', '2026-01-01', (149, 162), (211, 223), (None, None), (None, None), zp._ORIGEM_V1)
         db._exec("INSERT INTO zonas_atividade (activity_id, modalidade, data) VALUES ('v1', 'Row', '2026-03-01')")

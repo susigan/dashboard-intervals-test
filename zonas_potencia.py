@@ -6,7 +6,9 @@ faixas_zonas     uma linha por modalidade e data de inicio (BP1/BP2 em W e
 zonas_atividade  por treino, os segundos em leve/moderado/pesado pela
                  potencia (e pela FC, so' para referencia), com a faixa usada.
                  Calcula-se uma vez; nunca se recalcula, excepto os treinos a
-                 partir da data de uma faixa nova dessa modalidade.
+                 partir da data de uma faixa nova dessa modalidade. Guarda
+                 tambem as repeticoes SIT / HIIT curto / HIIT longo dos
+                 intervalos WORK (para a classe da semana na Carga Z).
 
 Faixas: uma por cada teste Moxy gravado (moxy_limiares), a valer desde a
 data do teste; nos testes de setembro de 2026 usam-se as faixas corrigidas
@@ -54,6 +56,10 @@ def init_schema():
     db._exec("""CREATE TABLE IF NOT EXISTS zonas_atividade (
         activity_id TEXT PRIMARY KEY, modalidade TEXT, data TEXT, faixa_id INTEGER,
         w1 REAL, w2 REAL, w3 REAL, fc1 REAL, fc2 REAL, fc3 REAL, calculado_em TEXT)""")
+    tem = {c['nome'] for c in db.colunas_de('zonas_atividade')}
+    for col in ('sit', 'hiit_curto', 'hiit_longo'):
+        if col not in tem:
+            db._exec(f'ALTER TABLE zonas_atividade ADD COLUMN {col} INTEGER')
     # 1.a versao punha as faixas de setembro de 2026 desde 2026-01-01: sai, com
     # as zonas que calculou (voltam a ser calculadas com as faixas de cada teste).
     if db._exec("SELECT 1 FROM faixas_zonas WHERE origem = ? AND desde = '2026-01-01'",
@@ -172,9 +178,28 @@ def adicionar_faixa(mod, desde, bp1_w, bp2_w, bp1_fc=(None, None), bp2_fc=(None,
 
 
 def gravados():
-    rows = db._exec("SELECT activity_id, w1, w2, w3, faixa_id FROM zonas_atividade",
-                    fetch='all') or []
-    return {r[0]: {'w': [r[1], r[2], r[3]], 'faixa_id': r[4]} for r in rows}
+    rows = db._exec("SELECT activity_id, w1, w2, w3, faixa_id, sit, hiit_curto, hiit_longo "
+                    "FROM zonas_atividade", fetch='all') or []
+    return {r[0]: {'w': [r[1], r[2], r[3]], 'faixa_id': r[4],
+                   'reps': None if r[5] is None else [r[5], r[6], r[7]]} for r in rows}
+
+
+def reps_sit_hiit(ivs, bp2):
+    """Repeticoes (SIT, HIIT curto, HIIT longo) nos intervalos WORK.
+
+    Backtest de 2027-01-02: 72 % de acordo com o tipo escrito no plano."""
+    lst = ivs.get('icu_intervals') if isinstance(ivs, dict) else ivs
+    w = [(num(x.get('elapsed_time')), num(x.get('average_watts'), None))
+         for x in (lst or []) if isinstance(x, dict) and x.get('type') == 'WORK']
+    w = [(s, p) for s, p in w if p and s >= 5]
+    return [sum(1 for s, p in w if s <= 45 and p >= 1.2 * bp2),
+            sum(1 for s, p in w if 45 < s <= 150 and p >= bp2),
+            sum(1 for s, p in w if 150 < s <= 480 and p >= 0.95 * bp2)]
+
+
+def e_sit_hiit(reps):
+    sit, curto, longo = reps
+    return sit >= 3 or curto >= 3 or longo >= 2
 
 
 def _candidatas(acts, lista):
@@ -187,32 +212,47 @@ def _candidatas(acts, lista):
     return sorted(out, key=lambda a: a.get('start_date_local') or '')
 
 
-def em_falta(acts, lista=None):
-    g = gravados()
-    return [a for a in _candidatas(acts, faixas() if lista is None else lista) if a['id'] not in g]
+def em_falta(acts, lista=None, g=None):
+    """Sem zonas, ou com zonas mas sem as repeticoes SIT/HIIT."""
+    g = gravados() if g is None else g
+    return [a for a in _candidatas(acts, faixas() if lista is None else lista)
+            if a['id'] not in g or g[a['id']]['reps'] is None]
 
 
 def calcular_lote(acts, get_many, n=40):
-    """Calcula e grava as zonas de ate' n treinos em falta. Nunca substitui."""
+    """Calcula e grava as zonas (e as repeticoes SIT/HIIT) de ate' n treinos
+    em falta. Zonas ja' gravadas nunca se substituem: so' se lhes juntam as
+    repeticoes."""
     try:
         sincronizar_testes()
     except Exception as e:
         print(f"Zonas por potencia: testes Moxy nao lidos ({e})")
     lista = faixas()
-    lote = em_falta(acts, lista)[:n]
+    g = gravados()
+    lote = em_falta(acts, lista, g)[:n]
     pedidos = {}
     for a in lote:
-        pedidos[a['id'] + '|pw'] = (f"/activity/{a['id']}/power-histogram", None)
-        pedidos[a['id'] + '|hr'] = (f"/activity/{a['id']}/hr-histogram", None)
+        pedidos[a['id'] + '|ivs'] = (f"/activity/{a['id']}/intervals", None)
+        if a['id'] not in g:
+            pedidos[a['id'] + '|pw'] = (f"/activity/{a['id']}/power-histogram", None)
+            pedidos[a['id'] + '|hr'] = (f"/activity/{a['id']}/hr-histogram", None)
     res = get_many(pedidos) if pedidos else {}
     feitos, erros = 0, []
     for a in lote:
         mod, data = norm_tipo(a.get('type')), a['start_date_local'][:10]
         f = faixa_de(lista, mod, data)
+        ivs, e_ivs = res.get(a['id'] + '|ivs', (None, 'sem resposta'))
+        reps = None if e_ivs else reps_sit_hiit(ivs, f['bp2_w_de'])
+        if a['id'] in g:
+            if e_ivs:
+                erros.append({'id': a['id'], 'erro': e_ivs})
+                continue
+            db._exec("UPDATE zonas_atividade SET sit = ?, hiit_curto = ?, hiit_longo = ? "
+                     "WHERE activity_id = ?", (*reps, a['id']))
+            feitos += 1
+            continue
         pw, e1 = res.get(a['id'] + '|pw', (None, 'sem resposta'))
         hr, _ = res.get(a['id'] + '|hr', (None, None))
-        if f is None:
-            continue
         if e1:
             erros.append({'id': a['id'], 'erro': e1})
             continue
@@ -221,9 +261,11 @@ def calcular_lote(acts, get_many, n=40):
         if f['bp1_fc_de'] and f['bp2_fc_de'] and isinstance(hr, list):
             fc = limiares_testes.tempos(hr, (f['bp1_fc_de'],), (f['bp2_fc_de'],))
         db._exec("""INSERT INTO zonas_atividade (activity_id, modalidade, data, faixa_id,
-                    w1, w2, w3, fc1, fc2, fc3, calculado_em) VALUES (?,?,?,?,?,?,?,?,?,?,?)
+                    w1, w2, w3, fc1, fc2, fc3, calculado_em, sit, hiit_curto, hiit_longo)
+                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                     ON CONFLICT (activity_id) DO NOTHING""",
-                 (a['id'], mod, data, f['id'], *w, *fc, datetime.utcnow().isoformat(timespec='seconds')))
+                 (a['id'], mod, data, f['id'], *w, *fc, datetime.utcnow().isoformat(timespec='seconds'),
+                  *(reps or (None, None, None))))
         feitos += 1
     return {'calculados': feitos, 'erros': erros, 'faltam': len(em_falta(acts, lista))}
 
@@ -232,7 +274,8 @@ def aplicar(rows):
     """Troca z1_sec/z2_sec/z3_sec dos treinos com faixa em vigor na sua data
     pelos segundos gravados. Sem calculo ainda: fica sem zonas (e conta em
     'faltam'). Sem faixa (antes do 1.o teste): fica com os campos da
-    Intervals.icu. Devolve quantos faltam."""
+    Intervals.icu. Marca 'sit_hiit' (True/False) quando as repeticoes
+    estao gravadas. Devolve quantos faltam (zonas ou repeticoes)."""
     if not db.ENABLED:
         return 0
     try:
@@ -249,6 +292,10 @@ def aplicar(rows):
         if z:
             r['z1_sec'], r['z2_sec'], r['z3_sec'] = z['w']
             r['zonas_fonte'] = 'testes'
+            if z['reps'] is None:
+                faltam += 1
+            else:
+                r['sit_hiit'] = e_sit_hiit(z['reps'])
         else:
             r['z1_sec'] = r['z2_sec'] = r['z3_sec'] = None
             r['zonas_fonte'] = 'por calcular'

@@ -404,10 +404,12 @@ function blocoCargaZ(seg){
  const dif=(w.var_carga_pct!=null||w.var_horas_min!=null)?'<div class="cz-d">'+
    (w.var_carga_pct!=null?sinal(w.var_carga_pct,x=>x+' %'):'–')+' · '+(w.var_horas_min!=null?sinal(w.var_horas_min,hm):'–')+' <span>vs semana anterior</span></div>':'';
  const cob=w.treinos&&w.com_zonas<w.treinos?'<div class="cz-c">'+w.com_zonas+' de '+w.treinos+' treinos com zonas</div>':'';
+ const aj=w.classe&&w.classe_carga&&w.classe!==w.classe_carga?'<div class="cz-c">pela carga: '+w.classe_carga+'; '+
+   w.moderadas+' sess'+(w.moderadas===1?'ão':'ões')+' RPE 5–7 e '+w.sit_hiit+' SIT/HIIT → '+w.classe+'</div>':'';
  const ref=w.referencia?'referência '+nf(w.referencia,0)+(w.corte_base?' · Base < '+nf(w.corte_base,2)+' /min':''):'sem referência: menos de 6 semanas válidas nas 12 anteriores';
  return '<div class="bl"><h3>Carga Z</h3><div class="cz"><span class="cl" style="color:'+cor+'">'+cl+'</span>'+
   (w.carga?'<span class="v">'+nf(w.carga,0)+'</span><span class="pm">'+(w.por_min!=null?nf(w.por_min,2)+' /min':'')+'</span>':'')+emCurso+'</div>'+
-  dif+cob+'<div class="cz-c">'+ref+'</div></div>';
+  dif+cob+aj+'<div class="cz-c">'+ref+'</div></div>';
 }
 function mesDaSemana(seg){const d=new Date(seg+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+3);return [d.getUTCFullYear(),d.getUTCMonth()+1];}
 function textoFase(a,m){
@@ -469,7 +471,7 @@ const COR_A='#58A6FF',FASES=['Base','Threshold','VO2','Recuperação'],FAB={Base
 const nfx=v=>nf(v,v<20&&v%1?1:0);
 const COLZ={
  zmin:{t:'Horas por zona',fmt:hm,div:60,seg:o=>[['Z1',o.z[0],ZCOR[0]],['Z2',o.z[1],ZCOR[1]],['Z3',o.z[2],ZCOR[2]],['sem zonas',Math.max(0,o.min-o.z[0]-o.z[1]-o.z[2]),'#484f58']]},
- carga:{t:'Carga Z por zona (Z1×1, Z2×2, Z3×3)',fmt:v=>nf(v,0),div:1,seg:o=>[['Z1 ×1',o.z[0],ZCOR[0]],['Z2 ×2',2*o.z[1],ZCOR[1]],['Z3 ×3',3*o.z[2],ZCOR[2]]]},
+ carga:{t:'Carga Z por zona (Z1×1, Z2×2, Z3×4)',fmt:v=>nf(v,0),div:1,seg:o=>[['Z1 ×1',o.z[0],ZCOR[0]],['Z2 ×2',2*o.z[1],ZCOR[1]],['Z3 ×4',4*o.z[2],ZCOR[2]]]},
  mod:{t:'Horas por modalidade',fmt:hm,div:60,seg:o=>o.ks.map(k=>[NOMES[k]||k,o.pm[k]||0,CORES[k]||COR_A])},
  km:{t:'km',fmt:v=>nf(v,0),div:1,seg:o=>[['km',o.km,COR_A]]},
  kj:{t:'kJ',fmt:v=>nf(v,0),div:1,seg:o=>[['kJ',o.kj,COR_A]]},
@@ -480,7 +482,7 @@ function agg(lista,mod){
  const o={n:0,nz:0,min:0,km:0,kj:0,z:[0,0,0],pm:{},ks:mod?[mod]:CIC.slice(),sem:0};
  lista.forEach(x=>{o.sem+=x.semanas_mes||0;const ms=(x.resumo||{}).modalidades||{};o.ks.forEach(k=>{const v=ms[k];if(!v)return;
   o.n+=v.n;o.nz+=v.nz||0;o.min+=v.min;o.km+=v.km;o.kj+=v.kj;o.pm[k]=(o.pm[k]||0)+v.min;(v.z||[0,0,0]).forEach((z,i)=>{o.z[i]+=z;});});});
- o.carga=o.z[0]+2*o.z[1]+3*o.z[2];o.cob=o.n?o.nz/o.n:1;return o;
+ o.carga=o.z[0]+2*o.z[1]+4*o.z[2];o.cob=o.n?o.nz/o.n:1;return o;
 }
 function porSemana(o){const f=1/Math.max(1,o.sem),r=Object.assign({},o);['n','nz','min','km','kj','carga'].forEach(k=>{r[k]=o[k]*f;});
  r.z=o.z.map(v=>v*f);r.pm={};Object.keys(o.pm).forEach(k=>{r.pm[k]=o.pm[k]*f;});return r;}
@@ -717,7 +719,7 @@ function buildHead(){
 function avisoZonas(n){
  const el=document.getElementById('zonasAviso');if(!el)return;
  el.hidden=!n;if(!n)return;
- el.innerHTML='<span>Zonas por potência: <b>'+n+'</b> treino'+(n>1?'s':'')+' desde o primeiro teste Moxy ainda sem cálculo. Até lá contam como sem zonas na Carga Z.</span> <button type="button" id="btnZonas">Calcular zonas</button>';
+ el.innerHTML='<span>Zonas por potência: <b>'+n+'</b> treino'+(n>1?'s':'')+' desde o primeiro teste Moxy por calcular (zonas ou repetições SIT/HIIT). Até lá, os sem zonas contam como sem zonas na Carga Z e nenhum conta como SIT/HIIT.</span> <button type="button" id="btnZonas">Calcular zonas</button>';
  document.getElementById('btnZonas').onclick=calcularZonas;
 }
 async function calcularZonas(){

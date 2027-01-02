@@ -8,9 +8,14 @@ zonas_atividade  por treino, os segundos em leve/moderado/pesado pela
                  Calcula-se uma vez; nunca se recalcula, excepto os treinos a
                  partir da data de uma faixa nova dessa modalidade.
 
-Leve abaixo do valor mais baixo do BP1; pesado a partir do valor mais baixo
-do BP2. Ate' 2025 a Carga Z continua com os campos Z1sec/Z2sec/Z3sec da
-Intervals.icu (tambem por potencia, com outros cortes).
+Faixas: uma por cada teste Moxy gravado (moxy_limiares), a valer desde a
+data do teste; nos testes de setembro de 2026 usam-se as faixas corrigidas
+Moxy x VST (limiares_testes.LIMIARES). Corrida: provisoria pelo RPE desde
+2026-01-01. Antes do primeiro teste de cada modalidade a Carga Z continua com
+os campos Z1sec/Z2sec/Z3sec da Intervals.icu (tambem por potencia).
+
+Leve abaixo do BP1; pesado a partir do BP2 (nos testes Moxy x VST, o valor
+mais baixo de cada faixa).
 """
 from datetime import datetime
 
@@ -18,16 +23,15 @@ import db
 import limiares_testes
 from api_client import norm_tipo, num
 
-DESDE = '2026-01-01'
 MODALIDADES = ('Bike', 'Row', 'Run', 'Ski')
 
-# Primeiras faixas: testes Moxy x VST de setembro de 2026 (Bike, Row, Ski) e,
-# na Corrida, provisorio pelo RPE de 44 corridas (kappa 0,73) ate' haver teste.
-INICIAIS = [(m, DESDE, L['bp1_w'], L['bp2_w'], L['bp1_fc'], L['bp2_fc'],
-             'Testes Moxy x VST, setembro de 2026')
-            for m, L in limiares_testes.LIMIARES.items()] + [
-    ('Run', DESDE, (340, 340), (405, 405), (None, None), (None, None),
-     'Provisorio: RPE de 44 corridas (kappa 0,73), ate haver teste')]
+# Corrida: provisorio pelo RPE de 44 corridas (kappa 0,73) ate' haver teste.
+INICIAIS = [('Run', '2026-01-01', (340, 340), (405, 405), (None, None), (None, None),
+             'Provisorio: RPE de 44 corridas (kappa 0,73), ate haver teste')]
+
+# Testes de setembro de 2026: faixas corrigidas Moxy x VST em vez das do Moxy so'.
+MOXY_VST = {'Bike': '2026-09-14', 'Row': '2026-09-10', 'Ski': '2026-09-07'}
+_ORIGEM_V1 = 'Testes Moxy x VST, setembro de 2026'   # 1.a versao: valia desde 2026-01-01
 
 _COLS_F = ('id', 'modalidade', 'desde', 'bp1_w_de', 'bp1_w_ate', 'bp2_w_de', 'bp2_w_ate',
            'bp1_fc_de', 'bp1_fc_ate', 'bp2_fc_de', 'bp2_fc_ate', 'origem', 'criado_em')
@@ -47,9 +51,63 @@ def init_schema():
     db._exec("""CREATE TABLE IF NOT EXISTS zonas_atividade (
         activity_id TEXT PRIMARY KEY, modalidade TEXT, data TEXT, faixa_id INTEGER,
         w1 REAL, w2 REAL, w3 REAL, fc1 REAL, fc2 REAL, fc3 REAL, calculado_em TEXT)""")
+    # 1.a versao punha as faixas de setembro de 2026 desde 2026-01-01: sai, com
+    # as zonas que calculou (voltam a ser calculadas com as faixas de cada teste).
+    if db._exec("SELECT 1 FROM faixas_zonas WHERE origem = ? AND desde = '2026-01-01'",
+                (_ORIGEM_V1,), fetch='one'):
+        db._exec("DELETE FROM faixas_zonas WHERE origem = ? AND desde = '2026-01-01'", (_ORIGEM_V1,))
+        db._exec("DELETE FROM zonas_atividade WHERE modalidade IN ('Bike', 'Row', 'Ski')")
     for f in INICIAIS:
         _inserir_faixa(*f)
+    try:
+        sincronizar_testes()
+    except Exception as e:      # BD Moxy ainda nao disponivel: tenta-se no calculo
+        print(f"Zonas por potencia: testes Moxy nao lidos ({e})")
     return True
+
+
+def _testes_moxy():
+    import drive_db_moxy_vst as mv
+    cn = mv.get_moxy_vst_conn()
+    try:
+        return mv.listar_moxy_limiares(cn)
+    finally:
+        cn.close()
+
+
+def faixas_dos_testes(linhas):
+    """(mod, desde, bp1_w, bp2_w, bp1_fc, bp2_fc, origem) de cada teste valido."""
+    out = []
+    for t in linhas:
+        mod, d = t.get('modalidade'), (t.get('data') or '')[:10]
+        if mod not in MODALIDADES or not d:
+            continue
+        if MOXY_VST.get(mod) == d:
+            L = limiares_testes.LIMIARES[mod]
+            out.append((mod, d, L['bp1_w'], L['bp2_w'], L['bp1_fc'], L['bp2_fc'],
+                        f"Teste Moxy x VST {d} ({t.get('activity_id')})"))
+            continue
+        b1, b2 = num(t.get('bp1_w')), num(t.get('bp2_w'))
+        if not (b1 and b2 and b1 < b2):
+            continue
+        fc = bool(t.get('fc_valida'))
+        f1, f2 = (num(t.get('bp1_bpm')) or None, num(t.get('bp2_bpm')) or None) if fc else (None, None)
+        out.append((mod, d, (b1, b1), (b2, b2), (f1, f1), (f2, f2),
+                    f"Teste Moxy {d} ({t.get('activity_id')})"))
+    return out
+
+
+def sincronizar_testes(linhas=None):
+    """Acrescenta uma faixa por cada teste Moxy ainda sem faixa. Nunca altera
+    as que ja' existem; devolve quantas entraram."""
+    existentes = {(f['modalidade'], f['desde']) for f in faixas()}
+    novas = 0
+    for f in faixas_dos_testes(_testes_moxy() if linhas is None else linhas):
+        if (f[0], f[1]) not in existentes:
+            adicionar_faixa(f[0], f[1], f[2], f[3], f[4], f[5], f[6])
+            existentes.add((f[0], f[1]))
+            novas += 1
+    return novas
 
 
 def _inserir_faixa(mod, desde, bp1_w, bp2_w, bp1_fc, bp2_fc, origem):
@@ -77,8 +135,6 @@ def adicionar_faixa(mod, desde, bp1_w, bp2_w, bp1_fc=(None, None), bp2_fc=(None,
     'desde' voltam a ser calculados; os anteriores ficam como estavam."""
     if mod not in MODALIDADES:
         raise ValueError('modalidade desconhecida')
-    if desde < DESDE:
-        raise ValueError(f'a data tem de ser {DESDE} ou depois')
     if any(f['modalidade'] == mod and f['desde'] == desde for f in faixas()):
         raise ValueError('ja ha uma faixa desta modalidade com esta data')
     if not (0 < bp1_w[0] < bp2_w[0]):
@@ -87,30 +143,35 @@ def adicionar_faixa(mod, desde, bp1_w, bp2_w, bp1_fc=(None, None), bp2_fc=(None,
     db._exec("DELETE FROM zonas_atividade WHERE modalidade = ? AND data >= ?", (mod, desde))
 
 
-def gravados(desde=DESDE):
-    rows = db._exec("SELECT activity_id, w1, w2, w3, faixa_id FROM zonas_atividade WHERE data >= ?",
-                    (desde,), fetch='all') or []
+def gravados():
+    rows = db._exec("SELECT activity_id, w1, w2, w3, faixa_id FROM zonas_atividade",
+                    fetch='all') or []
     return {r[0]: {'w': [r[1], r[2], r[3]], 'faixa_id': r[4]} for r in rows}
 
 
-def _candidatas(acts, desde=DESDE):
+def _candidatas(acts, lista):
+    """Treinos cíclicos com faixa em vigor na sua data."""
     out = []
     for a in acts:
         d = (a.get('start_date_local') or '')[:10]
-        if d >= desde and norm_tipo(a.get('type')) in MODALIDADES and a.get('id'):
+        if a.get('id') and faixa_de(lista, norm_tipo(a.get('type')), d):
             out.append(a)
     return sorted(out, key=lambda a: a.get('start_date_local') or '')
 
 
-def em_falta(acts, desde=DESDE):
-    g = gravados(desde)
-    return [a for a in _candidatas(acts, desde) if a['id'] not in g]
+def em_falta(acts, lista=None):
+    g = gravados()
+    return [a for a in _candidatas(acts, faixas() if lista is None else lista) if a['id'] not in g]
 
 
-def calcular_lote(acts, get_many, n=30, desde=DESDE):
+def calcular_lote(acts, get_many, n=40):
     """Calcula e grava as zonas de ate' n treinos em falta. Nunca substitui."""
+    try:
+        sincronizar_testes()
+    except Exception as e:
+        print(f"Zonas por potencia: testes Moxy nao lidos ({e})")
     lista = faixas()
-    lote = em_falta(acts, desde)[:n]
+    lote = em_falta(acts, lista)[:n]
     pedidos = {}
     for a in lote:
         pedidos[a['id'] + '|pw'] = (f"/activity/{a['id']}/power-histogram", None)
@@ -136,23 +197,25 @@ def calcular_lote(acts, get_many, n=30, desde=DESDE):
                     ON CONFLICT (activity_id) DO NOTHING""",
                  (a['id'], mod, data, f['id'], *w, *fc, datetime.utcnow().isoformat(timespec='seconds')))
         feitos += 1
-    return {'calculados': feitos, 'erros': erros, 'faltam': len(em_falta(acts, desde))}
+    return {'calculados': feitos, 'erros': erros, 'faltam': len(em_falta(acts, lista))}
 
 
-def aplicar(rows, desde=DESDE):
-    """Troca z1_sec/z2_sec/z3_sec dos treinos cíclicos de 'desde' em diante
+def aplicar(rows):
+    """Troca z1_sec/z2_sec/z3_sec dos treinos com faixa em vigor na sua data
     pelos segundos gravados. Sem calculo ainda: fica sem zonas (e conta em
-    'faltam'). Devolve quantos faltam."""
+    'faltam'). Sem faixa (antes do 1.o teste): fica com os campos da
+    Intervals.icu. Devolve quantos faltam."""
     if not db.ENABLED:
         return 0
     try:
-        g = gravados(desde)
+        g = gravados()
+        lista = faixas()
     except Exception as e:      # tabelas ainda nao criadas: fica como estava
         print(f"Zonas por potencia: sem leitura ({e})")
         return 0
     faltam = 0
     for r in rows:
-        if (r.get('date') or '') < desde or r.get('type') not in MODALIDADES:
+        if r.get('type') not in MODALIDADES or not faixa_de(lista, r['type'], r.get('date') or ''):
             continue
         z = g.get(r.get('id'))
         if z:

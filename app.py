@@ -685,12 +685,12 @@ def api_zonas_faixas():
 
 @app.route('/api/zonas/calcular', methods=['POST'])
 def api_zonas_calcular():
-    """Calcula e grava as zonas por potência de até 30 treinos em falta."""
+    """Calcula e grava as zonas por potência de até 40 treinos em falta."""
     import zonas_potencia as zp
     from api_client import icu_get_many
     if not db.ENABLED:
         return jsonify({'erro': 'sem base de dados'}), 503
-    return jsonify(zp.calcular_lote(fetch_activities(), icu_get_many, n=30))
+    return jsonify(zp.calcular_lote(fetch_activities(), icu_get_many, n=40))
 
 
 @app.route('/api/zonas_testes/backtest')

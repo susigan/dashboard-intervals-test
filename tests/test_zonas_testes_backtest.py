@@ -35,3 +35,15 @@ class Backtest(unittest.TestCase):
     def test_offset(self):
         r = L.backtest(ACTS, '2026-01-01', '2026-12-31', 1, 30, falso)
         self.assertEqual((r['total'], r['n']), (1, 0))
+
+
+class Bruto(unittest.TestCase):
+    def test_run_sem_testes_com_histogramas(self):
+        r = L.backtest(ACTS, '2026-01-01', '2026-12-31', 0, 30, falso, mods=['Run'], bruto=True)
+        self.assertEqual((r['total'], r['n']), (1, 1))
+        it = r['itens'][0]
+        self.assertEqual(it['type'], 'Run')
+        self.assertIsNone(it['tempos_w'])
+        self.assertEqual(it['power_histogram'][1]['secs'], 300)
+        self.assertEqual(it['work'][0]['w'], 215)
+        self.assertEqual(it['intervalo']['watts'], 215)

@@ -665,7 +665,9 @@ def api_debug_sheets():
 def api_zonas_testes_backtest():
     """So' leitura: zonas Moxy x VST (potencia e FC) de um lote de atividades.
 
-    ?desde=2026-01-01&ate=2026-12-31&offset=0&n=30 (n no maximo 40)."""
+    ?desde=2026-01-01&ate=2026-12-31&offset=0&n=30 (n no maximo 40)
+    &mods=Run (modalidades; por omissao as que tem testes) &bruto=1
+    (junta histogramas e intervalos WORK)."""
     import limiares_testes
     from api_client import icu_get_many
     n = max(1, min(40, request.args.get('n', default=30, type=int)))
@@ -673,7 +675,9 @@ def api_zonas_testes_backtest():
         fetch_activities(), request.args.get('desde', '2026-01-01'),
         request.args.get('ate', '2026-12-31'),
         max(0, request.args.get('offset', default=0, type=int)), n,
-        icu_get_many))
+        icu_get_many,
+        mods=[m for m in (request.args.get('mods') or '').split(',') if m] or None,
+        bruto=request.args.get('bruto') == '1'))
 
 
 @app.route('/api/atividades')

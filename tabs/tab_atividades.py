@@ -293,6 +293,7 @@ BODY = r"""
 .fprop{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin:0 0 8px;font-size:13px;color:#c9d1d9}
 .fprop select,.per select,.per input[type=date]{min-height:32px;background:#0d1117;color:#e6e6e6;border:1px solid #30363d;border-radius:6px;padding:0 6px;font:inherit;font-size:12.5px;color-scheme:dark}
 .fprop .s,.per .s{color:#8b949e;font-size:12px}
+.tb{display:inline-block;font-size:11px;padding:0 7px;border-radius:9px;background:#0f2540;color:#58A6FF;border:1px solid #1f4d80}
 .lk{background:none;border:0;color:#58A6FF;cursor:pointer;font:inherit;font-size:12.5px;padding:4px}
 .per h2{font-size:15px;color:#e6e6e6;margin:14px 0 8px}
 .per table{border-collapse:collapse;font-variant-numeric:tabular-nums;width:100%}
@@ -429,11 +430,12 @@ function blocoCargaZ(seg){
  const aj=w.classe&&w.classe_carga&&w.classe!==w.classe_carga?'<div class="cz-c">pela carga: '+w.classe_carga+'; '+
    w.moderadas+' sess'+(w.moderadas===1?'ão':'ões')+' RPE 5–7 e '+w.sit_hiit+' SIT/HIIT → '+w.classe+'</div>':'';
  const ref=w.referencia?'referência '+nf(w.referencia,0)+(w.corte_base?' · Base < '+nf(w.corte_base,2)+' /min':''):'sem referência: menos de 6 semanas válidas nas 12 anteriores';
- const pp=propDe(seg),pb=pp&&w.classe&&pp!=='Teste/Prova'?(pp===w.classe?' <span style="color:#3FB950">✓ bate</span>':' <span style="color:#F85149">✗ não bate</span>'):'';
+ const pp=propDe(seg),bt=bateSem(seg),pb=bt===null?'':bt?' <span style="color:#3FB950">✓ bate</span>':' <span style="color:#F85149">✗ não bate</span>';
+ const tst=w.testes?'<div class="cz-c"><span class="tb">Teste/Prova na semana</span> '+w.testes+' sess'+(w.testes===1?'ão':'ões')+' de teste (pelas tags)</div>':'';
  const prop=pp?'<div class="cz-c">proposta: <b style="color:'+(FPCOR[pp]||'#8b949e')+'">'+pp+'</b>'+pb+'</div>':'';
  return '<div class="bl"><h3>Carga Z</h3><div class="cz"><span class="cl" style="color:'+cor+'">'+cl+'</span>'+
   (w.carga?'<span class="v">'+nf(w.carga,0)+'</span><span class="pm">'+(w.por_min!=null?nf(w.por_min,2)+' /min':'')+'</span>':'')+emCurso+'</div>'+
-  dif+cob+aj+prop+'<div class="cz-c">'+ref+'</div></div>';
+  dif+cob+aj+tst+prop+'<div class="cz-c">'+ref+'</div></div>';
 }
 function mesDaSemana(seg){const d=new Date(seg+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+3);return [d.getUTCFullYear(),d.getUTCMonth()+1];}
 function textoFase(a,m){
@@ -796,7 +798,10 @@ function renderFaseProp(){
  if(ap)ap.onclick=async()=>{if(pend())return;try{await postFases('atual',{fase:null});renderFaseProp();render();}catch(e){msg('Erro: '+e.message);}};
 }
 function semanasDoMes(m){return Object.keys(SEMZ).filter(s=>{const [a,mm]=mesDaSemana(s);return a===m.ano&&mm===m.mes;}).sort();}
+// Teste/Prova bate quando a semana tem uma sessão de teste (tags); as outras fases, com a classe.
+function bateSem(s,ed){const w=SEMZ[s],p=propDe(s,ed);if(!w||!p)return null;if(p==='Teste/Prova')return (w.testes||0)>0;return w.classe?p===w.classe:null;}
 function bateTxt(p,c){if(!p||!c||p==='Teste/Prova')return '<span class="s">–</span>';return p===c?'<span class="ok">✓ bate</span>':'<span class="no">✗</span>';}
+const bateSemTxt=b=>b===null?'<span class="s">–</span>':b?'<span class="ok">✓ bate</span>':'<span class="no">✗</span>';
 const fcor=x=>x?'<b style="color:'+(FPCOR[x]||'#8b949e')+'">'+x+'</b>':'<span class="s">–</span>';
 function renderPer(){
  const el=document.getElementById('vistaPer');if(!el)return;
@@ -822,22 +827,22 @@ function renderPer(){
  if(PER_MSG)h+='<p class="err" role="alert">'+esc(PER_MSG)+(PER_MSG.indexOf('Recarrega')>=0?' <button type="button" class="lk" id="perRec">Recarregar (perde as alterações)</button>':'')+'</p>';
  // comparação
  let n=0,ok=0,nm=0,okm=0,rows='',ano=null;
- Object.keys(SEMZ).forEach(s=>{const w=SEMZ[s],p=propDe(s,ed);if(w.classe&&p&&p!=='Teste/Prova'){n++;if(p===w.classe)ok++;}});
+ Object.keys(SEMZ).forEach(s=>{const b=bateSem(s,ed);if(b!==null){n++;if(b)ok++;}});
  MESZ.slice().reverse().forEach(m=>{
   const ss=semanasDoMes(m);if(!ss.length)return;
   const ps=[...new Set(ss.map(s=>propDe(s,ed)).filter(Boolean))],pm=ps.length===1?ps[0]:null;
   if(pm&&pm!=='Teste/Prova'&&m.fase){nm++;if(pm===m.fase)okm++;}
-  const bs=ss.filter(s=>SEMZ[s].classe&&propDe(s,ed)&&propDe(s,ed)!=='Teste/Prova'),bo=bs.filter(s=>SEMZ[s].classe===propDe(s,ed)).length;
+  const bs=ss.filter(s=>bateSem(s,ed)!==null),bo=bs.filter(s=>bateSem(s,ed)).length;
   if(m.ano!==ano){ano=m.ano;rows+='<tr><th colspan="5" style="color:#e6e6e6;font-size:13px;padding-top:14px">'+ano+'</th></tr>';}
   const k=m.ano+'-'+m.mes,ab=PER_ABERTO.has(k);
   rows+='<tr class="pm" data-k="'+k+'" tabindex="0" aria-expanded="'+ab+'"><td>'+(ab?'▾ ':'▸ ')+MESES_L[m.mes-1]+'</td><td>'+(ps.length>1?ps.map(fcor).join(' → '):fcor(pm))+'</td><td>'+fcor(m.fase)+'</td><td>'+(ps.length>1?'<span class="s">misto</span>':bateTxt(pm,m.fase))+'</td><td>'+(bs.length?bo+' de '+bs.length:'<span class="s">–</span>')+'</td></tr>';
   if(ab)ss.slice().reverse().forEach(s=>{const w=SEMZ[s],p=propDe(s,ed),ini=ed.some(x=>x.seg===s);
    const aj=w.classe&&w.classe_carga&&w.classe!==w.classe_carga?'pela carga '+w.classe_carga+'; '+w.moderadas+' RPE 5–7, '+w.sit_hiit+' SIT/HIIT':'';
-   rows+='<tr class="ps"><td>'+dtc(s)+'</td><td>'+fcor(p)+(ini?' <span class="s">início da fase</span>':'')+'</td><td>'+fcor(w.classe)+(w.estado==='em curso'?' <span class="s">em curso</span>':'')+'</td><td>'+bateTxt(p,w.classe)+'</td><td class="s">'+aj+'</td></tr>';});
+   rows+='<tr class="ps"><td>'+dtc(s)+'</td><td>'+fcor(p)+(ini?' <span class="s">início da fase</span>':'')+'</td><td>'+fcor(w.classe)+(w.estado==='em curso'?' <span class="s">em curso</span>':'')+(w.testes?' <span class="tb">teste</span>':'')+'</td><td>'+bateSemTxt(bateSem(s,ed))+'</td><td class="s">'+aj+'</td></tr>';});
  });
  h+='<h2>Proposta × feita</h2><div class="kpi"><div><b>'+(n?Math.round(100*ok/n):0)+' %</b><span>semanas em que a feita bate com a proposta ('+ok+' de '+n+')</span></div><div><b>'+(nm?Math.round(100*okm/nm):0)+' %</b><span>meses que batem ('+okm+' de '+nm+')</span></div></div>'+
   '<div class="tw"><table><thead><tr><th>Mês</th><th>Proposta</th><th>Feita (fase do mês)</th><th>Bate?</th><th>Semanas que batem</th></tr></thead><tbody>'+rows+'</tbody></table></div>'+
-  '<p class="s">A fase proposta não muda a classificação: só compara. Teste/Prova não entra na comparação; um mês com mais de uma fase proposta fica «misto».</p></div>';
+  '<p class="s">A fase proposta não muda a classificação: só compara. Semana proposta como Teste/Prova bate quando tem uma sessão de teste (tags Moxy, VST, VT1, test, 5min, 2km…; SFT não conta). As sessões de teste não contam como SIT/HIIT nem como RPE 5–7. Um mês com mais de uma fase proposta fica «misto».</p></div>';
  el.innerHTML=h;
  const edit=()=>{if(PER_ED===null)PER_ED=FP.fases.map(x=>Object.assign({},x));return PER_ED;};
  const ordena=()=>{PER_ED.sort((a,b)=>a.seg<b.seg?-1:1);};

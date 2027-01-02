@@ -7,12 +7,17 @@ A classe da semana é acertada pelas sessões: RPE 5–7 (moderadas) e SIT/HIIT
 (campo 'sit_hiit', detetado nos intervalos por zonas_potencia).
 Não tem relação com icu_training_load, TRIMP ou XSS.
 """
+import re
 from datetime import date, timedelta
 
 PESOS = (1, 2, 4)          # Z1, Z2, Z3 (backtest contra o plano, 2027-01-02)
 PESOS_FASE_MES = (1, 2, 3)  # a fase do mês manteve a regra validada com 1/2/3
 RPE_MODERADO = (5, 7)       # sessão moderada (threshold/tempo), se não for SIT/HIIT
 MIN_SESSOES_AJUSTE = 2      # sessões por semana para o ajuste da classe
+# Sessão de teste pelas tags (decisão do utilizador, 2027-01-02): Moxy, VST, VT1,
+# tudo com «test», ou distância/tempo (5min, 2km, 500m). SFT nunca é teste.
+TAG_TESTE = re.compile(r'test|moxy|vst|vt1|^\d+(?:[.,]\d+)?\s*(?:min|km|m)$', re.I)
+TAGS_NAO_TESTE = {'SFT'}
 CORTE_RECUPERACAO = 0.75   # carga < 0,75 × referência → Recuperação
 JANELA_BASE = 26           # semanas anteriores usadas para o corte de Base (6 meses)
 QUANTIL_BASE = 0.25        # Base = carga por minuto abaixo do 1.º quartil dessas semanas
@@ -27,6 +32,13 @@ COBERTURA_MIN = 0.80       # fração mínima de treinos cíclicos com zonas
 CICLICOS_PADRAO = ('Bike', 'Row', 'Run', 'Ski')
 
 
+def e_teste(tags):
+    if isinstance(tags, str):
+        tags = tags.split(',')
+    return any(t.strip().upper() not in TAGS_NAO_TESTE and TAG_TESTE.search(t.strip())
+               for t in (tags or []) if t and t.strip())
+
+
 def _seg(d):
     return d - timedelta(days=d.weekday())
 
@@ -37,7 +49,7 @@ def _minutos(r):
 
 def _semana_vazia(seg):
     return {'seg': seg.isoformat(), 'treinos': 0, 'com_zonas': 0, 'min': [0.0, 0.0, 0.0],
-            'horas_cic_min': 0.0, 'dias': {}, 'moderadas': 0, 'sit_hiit': 0}
+            'horas_cic_min': 0.0, 'dias': {}, 'moderadas': 0, 'sit_hiit': 0, 'testes': 0}
 
 
 def _agrupar(acts, ciclicos):
@@ -50,7 +62,9 @@ def _agrupar(acts, ciclicos):
         s['treinos'] += 1
         s['horas_cic_min'] += float(r.get('duration_min') or 0)
         rpe = r.get('rpe')
-        if r.get('sit_hiit'):
+        if e_teste(r.get('tags')):
+            s['testes'] += 1              # teste: não conta como SIT/HIIT nem moderada
+        elif r.get('sit_hiit'):
             s['sit_hiit'] += 1
         elif isinstance(rpe, (int, float)) and RPE_MODERADO[0] <= rpe <= RPE_MODERADO[1]:
             s['moderadas'] += 1
@@ -199,6 +213,7 @@ def calcular(acts, hoje=None, ciclicos=CICLICOS_PADRAO):
             'var_horas_min': round(w['horas_cic_min'] - ant['horas_cic_min']) if ant else None,
             'dias_hit': w['hit'], 'dias_mit': w['mit'],
             'classe_carga': c_carga, 'moderadas': w['moderadas'], 'sit_hiit': w['sit_hiit'],
+            'testes': w['testes'],
         })
 
     # meses: a semana pertence ao mês da sua quinta-feira

@@ -1,10 +1,20 @@
-"""Zonas por potência com faixas datadas: estabilidade, faixa nova e aplicação. SQLite temporário."""
+"""Zonas por potência com faixas datadas: uma por teste Moxy, estabilidade e aplicação. SQLite temporário."""
 import os, sys, tempfile, unittest
+from unittest import mock
 os.environ['SQLITE_PATH'] = os.path.join(tempfile.mkdtemp(prefix='zp_'), 't.db')
 os.environ.pop('DATABASE_URL', None)
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 import db                      # noqa: E402
 import zonas_potencia as zp    # noqa: E402
+
+TESTES = [  # como /api/moxy/limiares_gravados
+    {'modalidade': 'Row', 'data': '2026-09-10', 'activity_id': 'r3', 'bp1_w': 162.7, 'bp2_w': 222.7, 'fc_valida': 1},
+    {'modalidade': 'Row', 'data': '2025-05-22', 'activity_id': 'r2', 'bp1_w': 196.2, 'bp2_w': 233.3,
+     'bp1_bpm': 161, 'bp2_bpm': 170, 'fc_valida': 1},
+    {'modalidade': 'Row', 'data': '2024-05-31', 'activity_id': 'r1', 'bp1_w': 160.0, 'bp2_w': 205.7,
+     'bp1_bpm': 144, 'bp2_bpm': 166, 'fc_valida': 0},
+    {'modalidade': 'Row', 'data': '2023-12-13', 'activity_id': 'r0', 'bp1_w': None, 'bp2_w': None},
+]
 
 
 def act(i, dia, tipo='Rowing'):
@@ -12,8 +22,8 @@ def act(i, dia, tipo='Rowing'):
 
 
 def falso(pedidos):
-    # 10 min a 140 W, 10 min a 180 W, 5 min a 230 W; FC toda a 130 bpm
-    return {k: ([{'min': 140, 'max': 140, 'secs': 600}, {'min': 180, 'max': 180, 'secs': 600},
+    # 10 min a 150 W, 10 min a 200 W, 5 min a 230 W; FC toda a 130 bpm
+    return {k: ([{'min': 150, 'max': 150, 'secs': 600}, {'min': 200, 'max': 200, 'secs': 600},
                  {'min': 230, 'max': 230, 'secs': 300}] if k.endswith('|pw')
                 else [{'min': 130, 'max': 130, 'secs': 1500}], None) for k in pedidos}
 
@@ -23,51 +33,68 @@ class Faixas(unittest.TestCase):
     def setUpClass(cls):
         db._conn = None
         db._connect()
-        zp.init_schema()
 
     def setUp(self):
+        p = mock.patch.object(zp, '_testes_moxy', lambda: TESTES)
+        p.start()
+        self.addCleanup(p.stop)
+        zp.init_schema()
         db._exec("DELETE FROM zonas_atividade")
         db._exec("DELETE FROM faixas_zonas")
         zp.init_schema()
 
-    def test_iniciais_e_nao_duplica(self):
-        zp.init_schema()
-        f = zp.faixas()
-        self.assertEqual(sorted(x['modalidade'] for x in f), ['Bike', 'Row', 'Run', 'Ski'])
-        run = [x for x in f if x['modalidade'] == 'Run'][0]
+    def row(self, desde):
+        return [f for f in zp.faixas() if f['modalidade'] == 'Row' and f['desde'] == desde]
+
+    def test_uma_faixa_por_teste(self):
+        zp.init_schema()                                               # não duplica
+        self.assertEqual([f['desde'] for f in zp.faixas() if f['modalidade'] == 'Row'],
+                         ['2024-05-31', '2025-05-22', '2026-09-10'])   # teste sem BP fica de fora
+        self.assertEqual(self.row('2026-09-10')[0]['bp1_w_de'], 149)   # Moxy x VST corrigido
+        self.assertEqual((self.row('2025-05-22')[0]['bp1_w_de'], self.row('2025-05-22')[0]['bp1_fc_de']), (196.2, 161))
+        self.assertIsNone(self.row('2024-05-31')[0]['bp1_fc_de'])      # FC não válida
+        run = [x for x in zp.faixas() if x['modalidade'] == 'Run'][0]
         self.assertEqual((run['bp1_w_de'], run['bp2_w_de'], run['desde']), (340, 405, '2026-01-01'))
 
-    def test_calculo_e_aplicacao(self):
-        acts = [act('a', '2026-03-01'), act('b', '2025-12-30')]
+    def test_cada_treino_usa_o_teste_em_vigor(self):
+        acts = [act('a', '2024-01-10'), act('b', '2024-08-01'), act('c', '2025-07-01'), act('d', '2026-10-01')]
         r = zp.calcular_lote(acts, falso)
-        self.assertEqual((r['calculados'], r['faltam']), (1, 0))        # 2025 fica de fora
-        rows = [{'id': 'a', 'date': '2026-03-01', 'type': 'Row', 'z1_sec': 1, 'z2_sec': 1, 'z3_sec': 1},
-                {'id': 'x', 'date': '2026-03-02', 'type': 'Bike', 'z1_sec': 5, 'z2_sec': 5, 'z3_sec': 5},
-                {'id': 'b', 'date': '2025-12-30', 'type': 'Row', 'z1_sec': 7, 'z2_sec': 8, 'z3_sec': 9}]
+        self.assertEqual((r['calculados'], r['faltam']), (3, 0))        # antes do 1.º teste fica de fora
+        g = zp.gravados()
+        self.assertEqual(g['b']['w'], [600, 600, 300])                 # 160/205,7
+        self.assertEqual(g['c']['w'], [600, 900, 0])                   # 196,2/233,3
+        self.assertEqual(g['d']['w'], [0, 1200, 300])                  # 149/211
+        rows = [{'id': 'a', 'date': '2024-01-10', 'type': 'Row', 'z1_sec': 7, 'z2_sec': 8, 'z3_sec': 9},
+                {'id': 'c', 'date': '2025-07-01', 'type': 'Row', 'z1_sec': 1, 'z2_sec': 1, 'z3_sec': 1},
+                {'id': 'x', 'date': '2025-07-02', 'type': 'Row', 'z1_sec': 5, 'z2_sec': 5, 'z3_sec': 5}]
         self.assertEqual(zp.aplicar(rows), 1)
-        self.assertEqual([rows[0][k] for k in ('z1_sec', 'z2_sec', 'z3_sec')], [600, 600, 300])  # Row 149/211
-        self.assertIsNone(rows[1]['z1_sec'])                           # por calcular
-        self.assertEqual(rows[2]['z3_sec'], 9)                         # 2025 intacto
+        self.assertEqual(rows[0]['z3_sec'], 9)                         # Intervals.icu intacto
+        self.assertEqual(rows[1]['z2_sec'], 900)
+        self.assertIsNone(rows[2]['z1_sec'])                           # por calcular
 
     def test_teste_novo_so_afeta_daqui_para_a_frente(self):
-        acts = [act('a', '2026-03-01'), act('c', '2026-10-01')]
+        acts = [act('c', '2025-07-01'), act('d', '2026-10-01'), act('e', '2027-02-01')]
         zp.calcular_lote(acts, falso)
         antes = zp.gravados()
-        zp.adicionar_faixa('Row', '2026-09-15', (175, 185), (235, 240), origem='teste novo')
+        novo = TESTES + [{'modalidade': 'Row', 'data': '2027-01-20', 'activity_id': 'r4',
+                          'bp1_w': 175, 'bp2_w': 235}]
+        self.assertEqual(zp.sincronizar_testes(novo), 1)
         g = zp.gravados()
-        self.assertEqual(g['a'], antes['a'])                           # antigo não muda
-        self.assertNotIn('c', g)                                       # volta a calcular
+        self.assertEqual((g['c'], g['d']), (antes['c'], antes['d']))   # antigos não mudam
+        self.assertNotIn('e', g)
         zp.calcular_lote(acts, falso)
-        g = zp.gravados()
-        self.assertEqual(g['c']['w'], [600, 900, 0])                   # cortes novos 175/235
-        self.assertEqual(g['a'], antes['a'])
-        velha = [f for f in zp.faixas() if f['modalidade'] == 'Row' and f['desde'] == '2026-01-01'][0]
-        self.assertEqual(velha['bp1_w_de'], 149)                       # faixa antiga intacta
+        self.assertEqual(zp.gravados()['e']['w'], [600, 900, 0])
+        self.assertEqual(self.row('2026-09-10')[0]['bp1_w_de'], 149)   # faixa antiga intacta
+
+    def test_migra_versao_1(self):
+        zp._inserir_faixa('Row', '2026-01-01', (149, 162), (211, 223), (None, None), (None, None), zp._ORIGEM_V1)
+        db._exec("INSERT INTO zonas_atividade (activity_id, modalidade, data) VALUES ('v1', 'Row', '2026-03-01')")
+        zp.init_schema()
+        self.assertEqual(self.row('2026-01-01'), [])
+        self.assertNotIn('v1', zp.gravados())
 
     def test_recusa(self):
         with self.assertRaises(ValueError):
-            zp.adicionar_faixa('Row', '2026-01-01', (1, 2), (3, 4))     # mesma data
-        with self.assertRaises(ValueError):
-            zp.adicionar_faixa('Row', '2025-05-01', (1, 2), (3, 4))     # antes de 2026
+            zp.adicionar_faixa('Row', '2025-05-22', (1, 2), (3, 4))     # mesma data
         with self.assertRaises(ValueError):
             zp.adicionar_faixa('Row', '2026-05-01', (300, 300), (200, 200))

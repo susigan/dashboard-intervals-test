@@ -717,12 +717,12 @@ function buildHead(){
 function avisoZonas(n){
  const el=document.getElementById('zonasAviso');if(!el)return;
  el.hidden=!n;if(!n)return;
- el.innerHTML='<span>Zonas por potência: <b>'+n+'</b> treino'+(n>1?'s':'')+' de 2026 em diante ainda sem cálculo. Até lá contam como sem zonas na Carga Z.</span> <button type="button" id="btnZonas">Calcular zonas</button>';
+ el.innerHTML='<span>Zonas por potência: <b>'+n+'</b> treino'+(n>1?'s':'')+' desde o primeiro teste Moxy ainda sem cálculo. Até lá contam como sem zonas na Carga Z.</span> <button type="button" id="btnZonas">Calcular zonas</button>';
  document.getElementById('btnZonas').onclick=calcularZonas;
 }
 async function calcularZonas(){
  const b=document.getElementById('btnZonas');b.disabled=true;
- try{for(let i=0;i<60;i++){
+ try{for(let i=0;i<120;i++){
   const r=await fetch('/api/zonas/calcular',{method:'POST'}).then(x=>x.json());
   if(r.erro){b.textContent='Erro: '+r.erro;return;}
   b.textContent='A calcular… faltam '+r.faltam;

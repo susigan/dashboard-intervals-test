@@ -147,3 +147,25 @@ def test_fundo_grava_uma_linha_por_caixa(monkeypatch, tmp_path):
     assert r['pontos'][-1]['resp'] == 14.5
     assert gq.gravar_fundo({'k': 'bg', 't': t0, 'st': [99]}) == 1   # repetido
     assert gq.resumo_fundo(2)['pontos'][0]['stress'] == 25          # não muda
+
+
+def test_passos_por_janela_e_no_fundo(monkeypatch, tmp_path):
+    _base(monkeypatch, tmp_path)
+    gq.criar_tabela_janelas()
+    gq.criar_tabela_janelas()           # segunda vez: a coluna já existe
+    agora = (int(time.time()) // 180) * 180
+    gq.gravar_janela({'t': agora - 360, 'd': 180, 'n': 180, 'nl': 180,
+                      'nd': 170, 'sq': 170 * 100, 'sr': 180 * 800, 'ps': 42})
+    gq.gravar_janela({'t': agora - 180, 'd': 180, 'n': 180, 'nl': 180,
+                      'nd': 170, 'sq': 170 * 100, 'sr': 180 * 800})
+    p = gq.resumo_janelas(1)['pontos']
+    assert [x['passos'] for x in p] == [42, None]
+    gq.criar_tabela_fundo()
+    gq.criar_tabela_fundo()
+    t0 = agora - 3600
+    assert gq.gravar_fundo({'k': 'bg', 't': t0, 'st': [20, 30], 'fc': [60, 61],
+                            'pa': [None, 130]}) == 2
+    f = gq.resumo_fundo(2)['pontos']
+    assert [x['passos'] for x in f] == [None, 130]
+    # bloco antigo, sem "pa": continua a gravar
+    assert gq.gravar_fundo({'k': 'bg', 't': t0 + 360, 'st': [25]}) == 1

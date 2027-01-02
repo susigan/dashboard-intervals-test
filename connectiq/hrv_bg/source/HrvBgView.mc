@@ -1,3 +1,4 @@
+import Toybox.ActivityMonitor;
 import Toybox.Application;
 import Toybox.Background;
 import Toybox.Graphics;
@@ -46,6 +47,7 @@ class HrvBgView extends WatchUi.View {
     private var _tIni as Number = 0;      // System.getTimer() no início da janela
     private var _ultCob as Number? = null; // % do tempo coberto por batimentos
     private var _timer as Timer.Timer? = null;
+    private var _passosIni as Number? = null; // passos do dia no início da janela
 
     function initialize() {
         View.initialize();
@@ -131,6 +133,13 @@ class HrvBgView extends WatchUi.View {
         _ant = 0;
         _tIni = System.getTimer();
         _cru = [] as Array<Number>;
+        _passosIni = _passos();
+    }
+
+    // passos do dia até agora (o relógio já conta; zera à meia-noite)
+    private function _passos() as Number? {
+        var info = ActivityMonitor.getInfo();
+        return (info has :steps) ? info.steps : null;
     }
 
     private function _fecharJanela(agora as Number) as Void {
@@ -142,6 +151,11 @@ class HrvBgView extends WatchUi.View {
                  "nd" => _nd, "sq" => _sq, "sr" => _sr,
                  "bat" => System.getSystemStats().battery.toNumber()}
                 as Dictionary<String, Application.PropertyValueType>;
+        // passos dados na janela: separa andar de estar parado
+        var p = _passos();
+        if (p != null && _passosIni != null) {
+            j["ps"] = (p >= _passosIni) ? p - _passosIni : p;
+        }
         try {
             var it = SensorHistory.getStressHistory({:period => 1});
             if (it != null) {

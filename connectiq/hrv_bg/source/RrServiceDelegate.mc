@@ -107,6 +107,15 @@ class RrServiceDelegate extends System.ServiceDelegate {
         }
         var info = ActivityMonitor.getInfo();
         var resp = (info has :respirationRate) ? info.respirationRate : null;
+        // passos desde a leitura anterior (vão para a última caixa, como a
+        // respiração); o contador do dia zera à meia-noite
+        var passos = (info has :steps) ? info.steps : null;
+        var pAnt = Application.Storage.getValue("bg_passos");
+        var pa = (passos != null && pAnt instanceof Number)
+            ? ((passos >= pAnt) ? passos - pAnt : passos) : null;
+        if (passos != null) {
+            Application.Storage.setValue("bg_passos", passos);
+        }
         var comSt = 0;
         for (var i = 0; i < n; i++) {
             if (st[i] != null) {
@@ -121,6 +130,9 @@ class RrServiceDelegate extends System.ServiceDelegate {
             var tam0 = (v["st"] as Array).size();
             if (tam0 > 0 && (v["t"] as Number) + CAIXA * tam0 == ini) {
                 b = v;
+                if (!(b["pa"] instanceof Array)) {   // bloco da versão anterior
+                    b["pa"] = new [tam0] as Array<Application.PropertyValueType>;
+                }
             } else if (tam0 > 0) {
                 Fila.enfileirar(v);   // houve um salto: fecha o anterior
             }
@@ -131,6 +143,7 @@ class RrServiceDelegate extends System.ServiceDelegate {
             (b["fc"] as Array).add(fc[i]);
             (b["bb"] as Array).add(bb[i]);
             (b["rs"] as Array).add(i == n - 1 ? resp : null);
+            (b["pa"] as Array).add(i == n - 1 ? pa : null);
             var tam = (b["st"] as Array).size();
             // com a app aberta é ela que mexe na fila: o bloco espera
             if ((tam >= BLOCO && !aberta) || tam >= BLOCO_MAX) {
@@ -146,7 +159,7 @@ class RrServiceDelegate extends System.ServiceDelegate {
     }
 
     private function _blocoNovo(t as Number) as Dictionary {
-        return {"k" => "bg", "t" => t, "st" => [], "fc" => [], "bb" => [], "rs" => []}
+        return {"k" => "bg", "t" => t, "st" => [], "fc" => [], "bb" => [], "rs" => [], "pa" => []}
                as Dictionary<String, Application.PropertyValueType>;
     }
 
